@@ -46,7 +46,7 @@ struct HostKeySheet: View {
 
     private var unknownStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading(content.title)
+            SheetHeading(content.title)
             paragraph(content.body)
             VStack(alignment: .leading, spacing: 6) {
                 row(content.addressLabel, content.address)
@@ -68,7 +68,7 @@ struct HostKeySheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.red)
                     .accessibilityLabel(content.warningLabel)
-                heading(content.title)
+                SheetHeading(content.title)
             }
             paragraph(content.body)
             // The request does not say of which type the trusted key is.
@@ -86,13 +86,12 @@ struct HostKeySheet: View {
                 Button(content.disconnectTitle) { send(.cancel) }.keyboardShortcut(.defaultAction)
             }
         }
-        // A button has one shortcut, and Esc disconnects as well.
-        .background { escape(content.disconnectTitle) { send(.cancel) } }
+        .onEscape(content.disconnectTitle) { send(.cancel) }
     }
 
     private func confirmationStep(_ changed: HostKeySheetContent.Changed) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading(changed.confirmTitle)
+            SheetHeading(changed.confirmTitle)
             paragraph(changed.confirmText)
             HStack(spacing: 8) {
                 Spacer()
@@ -100,16 +99,7 @@ struct HostKeySheet: View {
                 Button(changed.confirmButton, role: .destructive) { send(.replace) }
             }
         }
-        .background { escape(changed.backTitle) { move(toConfirmation: false) } }
-    }
-
-    private func escape(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(verbatim: title).font(.headline).lineLimit(4).truncationMode(.middle)
-            .fixedSize(horizontal: false, vertical: true).help(title).accessibilityAddTraits(.isHeader)
+        .onEscape(changed.backTitle) { move(toConfirmation: false) }
     }
 
     private func paragraph(_ text: String) -> some View {

@@ -152,6 +152,9 @@ public final class ListingModel {
             interrupt(as: .disconnected(.failed(.connectionLost)))
         case (.connected, .disconnected):
             relist()
+        // Its request ended with the old session or with the connection, and no other event starts it again.
+        case (.connected, .error(.cancelled)):
+            refresh()
         default:
             break
         }

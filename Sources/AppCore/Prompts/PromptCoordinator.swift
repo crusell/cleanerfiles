@@ -178,6 +178,11 @@ public final class PromptCoordinator: EngineRequestHandler {
         }
     }
 
+    /// After a wait: the connection still goes on with this attempt.
+    private func isCurrent(_ attempt: ConnectionAttempt, of connection: ConnectionID) -> Bool {
+        attempts[connection] === attempt && isOpen(connection)
+    }
+
     // MARK: - Attention
 
     /// Some connection needs the user, and no window asks.
@@ -221,7 +226,7 @@ public final class PromptCoordinator: EngineRequestHandler {
         case .password, .keyPassphrase: return await secret(for: request, of: target, during: attempt)
         case .oneTimeCode:
             let question = CredentialQuestion(
-                request: request, connection: target.spec, keyPath: nil, offersRemember: false, note: nil)
+                request: request, connection: target.spec, offersRemember: false, note: nil)
             guard case .credential(let code, _) = await ask(.credential(question), of: connection, during: attempt)
             else { return .cancelled }
             return .secret(code)
@@ -244,7 +249,7 @@ public final class PromptCoordinator: EngineRequestHandler {
         if count == 1, attempt.mayUseKeychain(for: request.kind), let reference {
             // Any error means that nothing is stored; until M8-T04 that is always `missingEntitlement`.
             let lookup = try? await credentials.secret(for: reference)
-            guard !Task.isCancelled, attempts[connection] === attempt, isOpen(connection) else { return .cancelled }
+            guard !Task.isCancelled, isCurrent(attempt, of: connection) else { return .cancelled }
             switch lookup {
             case .found(let secret):
                 if attempt.takeKeychainAnswer(request.kind) { return .secret(secret) }
@@ -255,13 +260,13 @@ public final class PromptCoordinator: EngineRequestHandler {
 
         // ssh asks three times and may then log in in another way, so a wrong third answer could look right.
         let question = CredentialQuestion(
-            request: request, connection: target.spec, keyPath: request.keyPath,
-            offersRemember: reference != nil && count < 3, note: note)
+            request: request, connection: target.spec, offersRemember: reference != nil && count < 3,
+            note: note)
         guard
             case .credential(let secret, let remember) = await ask(
                 .credential(question), of: connection, during: attempt)
         else { return .cancelled }
-        if remember, question.offersRemember, let reference, attempts[connection] === attempt, isOpen(connection),
+        if remember, question.offersRemember, let reference, isCurrent(attempt, of: connection),
             attempt.secretRequests == number
         {
             attempt.remembered = ConnectionAttempt.Remembered(

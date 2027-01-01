@@ -51,7 +51,7 @@ struct Unit_App_PromptQueue {
         .credential(
             CredentialQuestion(
                 request: CredentialRequest(kind: kind, fileSystem: .connection(connection), prompt: prompt),
-                connection: ConnectionSpec(id: connection, protocol: .sftp, host: "example.org"), keyPath: nil,
+                connection: ConnectionSpec(id: connection, protocol: .sftp, host: "example.org"),
                 offersRemember: false, note: note))
     }
 

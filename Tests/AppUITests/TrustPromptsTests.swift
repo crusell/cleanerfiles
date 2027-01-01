@@ -9,95 +9,24 @@ import VFS
 @testable import AppCore
 @testable import AppUI
 
-/// A sheet in a panel that is never ordered in, driven by key equivalents only.
-@MainActor private final class Panel {
-    private let panel: NSPanel
-
-    init(_ view: some View) {
-        NSApplication.shared.setActivationPolicy(.prohibited)
-        let hosting = NSHostingController(rootView: view)
-        hosting.sizingOptions = .preferredContentSize
-        panel = NSPanel(contentViewController: hosting)
-        panel.styleMask = .titled
-        panel.isReleasedWhenClosed = false
-        panel.setContentSize(hosting.view.fittingSize)
-    }
-
-    var isVisible: Bool { panel.isVisible || panel.isKeyWindow }
-
-    func press(
-        _ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []
-    ) {
-        panel.layoutIfNeeded()
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: panel.windowNumber,
-            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
-            keyCode: keyCode)!
-        _ = panel.performKeyEquivalent(with: event)
-    }
-
-    func pressReturn() { press("\r", keyCode: 36) }
-    func pressEscape() { press("\u{1b}", keyCode: 53) }
-
-    // MARK: Accessibility
-
-    private static func value(_ name: String, of element: NSObject) -> Any? {
-        let selector = NSSelectorFromString(name)
-        return element.responds(to: selector) ? element.perform(selector)?.takeUnretainedValue() : nil
-    }
-
-    /// Every element with its texts. SwiftUI makes them only when an assistive app asks, so the test process asks itself.
-    private var elements: [(object: NSObject, texts: [String])] {
-        func collect(_ object: Any) -> [(object: NSObject, texts: [String])] {
-            guard let element = object as? NSObject else { return [] }
-            let texts = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"]
-                .compactMap { Self.value($0, of: element) as? String }
-            return [(element, texts)]
-                + (Self.value("accessibilityChildren", of: element) as? [Any] ?? []).flatMap(collect)
-        }
-        _ = NSApplication.shared.perform(
-            NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-        panel.layoutIfNeeded()
-        return panel.contentView.map(collect) ?? []
-    }
-
-    var texts: [String] { elements.flatMap(\.texts) }
-
-    /// Nil without such a button.
-    private func button(_ title: String) -> NSObject? {
-        elements.first {
-            Self.value("accessibilityRole", of: $0.object) as? String == NSAccessibility.Role.button.rawValue
-                && $0.texts.contains(title)
-        }?.object
-    }
-
-    func hasButton(_ title: String) -> Bool { button(title) != nil }
-
-    /// What a click does, without a mouse. A disabled button does nothing.
-    func press(button title: String) throws {
-        _ = try #require(button(title), "No button \(title)")
-            .perform(NSSelectorFromString("accessibilityPerformPress"))
-    }
-}
-
 /// A host key sheet with its guard on a clock of the test.
 @MainActor private final class Fixture {
     let clock = ManualClock()
     let inputGuard: InputGuard
     private(set) var decisions: [HostKeyDecision] = []
     private(set) var copied: [String] = []
-    private(set) var panel: Panel!
+    private(set) var panel: NSPanel!
 
     init(_ request: HostKeyRequest, confirming: Bool = false) {
         inputGuard = InputGuard(clock: clock)
-        panel = Panel(
+        panel = .neverShown(
             HostKeySheet(
                 request: request, inputGuard: inputGuard, confirming: confirming,
                 copy: { [unowned self] in copied.append($0) },
                 answer: { [unowned self] in decisions.append($0) }))
     }
 
-    var isVisible: Bool { panel.isVisible }
+    var isVisible: Bool { panel.isVisible || panel.isKeyWindow }
     func pressReturn() { panel.pressReturn() }
     func pressEscape() { panel.pressEscape() }
 
@@ -126,17 +55,6 @@ import VFS
     /// Lets the view follow a change.
     func settle() async throws {
         try await Task.sleep(for: .milliseconds(100))
-    }
-}
-
-/// Long enough for a loaded machine.
-@MainActor private func wait(
-    _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool
-) async throws {
-    let deadline = ContinuousClock.now + .seconds(20)
-    while !condition() {
-        try #require(ContinuousClock.now < deadline, what, sourceLocation: sourceLocation)
-        try await Task.sleep(for: .milliseconds(5))
     }
 }
 
@@ -216,7 +134,7 @@ struct Unit_App_TrustPrompts {
             + String(repeating: "x", count: 10_000)
         let question = CredentialQuestion(
             request: CredentialRequest(kind: .oneTimeCode, fileSystem: .connection(spec.id), prompt: prompt),
-            connection: spec, keyPath: nil, offersRemember: false, note: nil)
+            connection: spec, offersRemember: false, note: nil)
         let quote = try #require(CredentialSheetContent(question, locale: britain).quote)
         #expect(quote.hasPrefix("“\u{2068}**bold** [link](https://example.com)"))
         #expect(quote.hasSuffix("\u{2069}”"))
@@ -227,14 +145,15 @@ struct Unit_App_TrustPrompts {
             })
         #expect(quote.utf8.count - "\u{2068}“”\u{2069}".utf8.count <= 512)
         // The view shows the same characters, so it has made no markup of them.
-        let panel = Panel(CredentialSheet(content: CredentialSheetContent(question), submit: { _, _ in }, cancel: {}))
-        #expect(panel.texts.contains { $0.contains("deploy") })
-        #expect(panel.texts.contains { $0.contains("**bold** [link](https://example.com)") })
+        let panel = NSPanel.neverShown(
+            CredentialSheet(content: CredentialSheetContent(question), submit: { _, _ in }, cancel: {}))
+        #expect(panel.elements.texts.contains { $0.contains("deploy") })
+        #expect(panel.elements.texts.contains { $0.contains("**bold** [link](https://example.com)") })
     }
 
     @Test("VoiceOver reads the address, the type and the fingerprint of a new key")
     func unknownElements() {
-        let texts = Fixture(request(.unknown)).panel.texts
+        let texts = Fixture(request(.unknown)).panel.elements.texts
         for part in ["web01.example.com\u{2069}, port 2222", "ED25519", offered] {
             #expect(texts.contains { $0.contains(part) }, "\(part)")
         }
@@ -243,7 +162,7 @@ struct Unit_App_TrustPrompts {
     @Test(
         "VoiceOver reads both keys of a changed one, and the type of the offered key only, which is all that is known")
     func changedElements() throws {
-        let texts = Fixture(changed()).panel.texts
+        let texts = Fixture(changed()).panel.elements.texts
         let trustedKey = try #require(texts.firstIndex { $0.contains(trusted) })
         let offeredHeading = try #require(texts.firstIndex(of: "Offered key"))
         let type = try #require(texts.firstIndex { $0.contains("ED25519") })
@@ -260,14 +179,14 @@ struct Unit_App_TrustPrompts {
         ])
     func buttons(title: String, decision: HostKeyDecision?) async throws {
         let fixture = Fixture(request(.unknown))
-        try fixture.panel.press(button: title)
+        try fixture.panel.elements.press(button: title)
         fixture.inputGuard.start()
         try await fixture.settle()
-        try fixture.panel.press(button: title)
+        try fixture.panel.elements.press(button: title)
         try await fixture.settle()
         #expect(fixture.decisions.isEmpty && fixture.copied.isEmpty)
         try await fixture.pass()
-        try fixture.panel.press(button: title)
+        try fixture.panel.elements.press(button: title)
         try await fixture.settle()
         #expect(fixture.decisions == (decision.map { [$0] } ?? []))
         #expect(fixture.copied == (decision == nil ? [offered] : []))
@@ -277,21 +196,21 @@ struct Unit_App_TrustPrompts {
     func replaceButtons() async throws {
         let fixture = Fixture(changed())
         let panel = try #require(fixture.panel)
-        for title in ["Replace Trusted Key…", "Copy Details", "Disconnect"] { try panel.press(button: title) }
+        for title in ["Replace Trusted Key…", "Copy Details", "Disconnect"] { try panel.elements.press(button: title) }
         try await fixture.settle()
-        #expect(!panel.hasButton("Replace and Connect") && fixture.decisions.isEmpty && fixture.copied.isEmpty)
+        #expect(!panel.elements.hasButton("Replace and Connect") && fixture.decisions.isEmpty && fixture.copied.isEmpty)
 
         try await fixture.open()
-        try panel.press(button: "Copy Details")
-        try panel.press(button: "Replace Trusted Key…")
-        try await wait("The confirmation step") { panel.hasButton("Replace and Connect") }
+        try panel.elements.press(button: "Copy Details")
+        try panel.elements.press(button: "Replace Trusted Key…")
+        try await wait("The confirmation step") { panel.elements.hasButton("Replace and Connect") }
         #expect(!fixture.inputGuard.isOpen && fixture.copied.count == 1)
         try await fixture.settle()
-        try panel.press(button: "Replace and Connect")
+        try panel.elements.press(button: "Replace and Connect")
         try await fixture.settle()
         #expect(fixture.decisions.isEmpty)
         try await fixture.pass()
-        try panel.press(button: "Replace and Connect")
+        try panel.elements.press(button: "Replace and Connect")
         try await wait("An answer") { !fixture.decisions.isEmpty }
         #expect(fixture.decisions == [.replace])
     }

@@ -28,9 +28,7 @@ struct CredentialSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: content.title).font(.headline).lineLimit(4).truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true).help(content.title)
-                    .accessibilityAddTraits(.isHeader)
+                SheetHeading(content.title)
                 Text(verbatim: content.subtitle).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
                     .help(content.subtitle)
             }

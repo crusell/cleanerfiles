@@ -11,61 +11,25 @@ import VFS
 
 /// The sheet in a panel that is never ordered in, and what it answered.
 @MainActor private final class Fixture {
-    private let panel: NSPanel
+    private(set) var panel: NSPanel!
     private(set) var submitted: [(secret: String, remember: Bool)] = []
     private(set) var cancelled = 0
 
     init(_ question: CredentialQuestion) {
-        NSApplication.shared.setActivationPolicy(.prohibited)
-        let box = Box()
-        let hosting = NSHostingController(
-            rootView: CredentialSheet(
+        panel = .neverShown(
+            CredentialSheet(
                 content: CredentialSheetContent(question),
-                submit: { secret, remember in box.submit?(secret, remember) }, cancel: { box.cancel?() }))
-        hosting.sizingOptions = .preferredContentSize
-        panel = NSPanel(contentViewController: hosting)
-        panel.styleMask = .titled
-        panel.isReleasedWhenClosed = false
-        panel.setContentSize(hosting.view.fittingSize)
-        box.submit = { [unowned self] secret, remember in
-            submitted.append((secret.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }, remember))
-        }
-        box.cancel = { [unowned self] in cancelled += 1 }
-    }
-
-    @MainActor private final class Box {
-        var submit: ((Secret, Bool) -> Void)?
-        var cancel: (() -> Void)?
+                submit: { [unowned self] secret, remember in
+                    submitted.append((secret.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }, remember))
+                }, cancel: { [unowned self] in cancelled += 1 }))
     }
 
     var isVisible: Bool { panel.isVisible || panel.isKeyWindow }
 
-    var field: NSSecureTextField? {
-        func find(_ view: NSView) -> NSSecureTextField? {
-            view as? NSSecureTextField ?? view.subviews.lazy.compactMap(find).first
-        }
-        return panel.contentView.flatMap(find)
-    }
-
-    func type(_ text: String) throws {
-        panel.layoutIfNeeded()
-        let field = try #require(field)
-        #expect(panel.makeFirstResponder(field))
-        let editor = try #require(field.currentEditor() as? NSTextView)
-        editor.insertText(text, replacementRange: editor.selectedRange())
-    }
-
-    private func press(_ characters: String, keyCode: UInt16) {
-        panel.layoutIfNeeded()
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
-            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
-            keyCode: keyCode)!
-        _ = panel.performKeyEquivalent(with: event)
-    }
-
-    func pressReturn() { press("\r", keyCode: 36) }
-    func pressEscape() { press("\u{1b}", keyCode: 53) }
+    var field: NSSecureTextField? { panel.secureField }
+    func type(_ text: String) throws { try panel.type(text) }
+    func pressReturn() { panel.pressReturn() }
+    func pressEscape() { panel.pressEscape() }
 
     /// Lets the view follow a change.
     func settle() async throws {
@@ -74,14 +38,14 @@ import VFS
 }
 
 private func question(
-    _ kind: CredentialKind, user: String? = "deploy", keyPath: String? = nil, offersRemember: Bool = true,
+    _ kind: CredentialKind, user: String? = "deploy", offersRemember: Bool = true,
     note: CredentialQuestion.Note? = nil, prompt: String = "Code: "
 ) -> CredentialQuestion {
     var spec = ConnectionSpec(protocol: .sftp, host: "web01.example.com")
     spec.user = user
     return CredentialQuestion(
         request: CredentialRequest(kind: kind, fileSystem: .connection(spec.id), prompt: prompt), connection: spec,
-        keyPath: keyPath, offersRemember: offersRemember, note: note)
+        offersRemember: offersRemember, note: note)
 }
 
 private func content(_ question: CredentialQuestion) -> CredentialSheetContent {
@@ -112,7 +76,7 @@ struct Unit_App_CredentialSheet {
 
     @Test("A passphrase names the file of the key")
     func passphrase() {
-        let content = content(question(.keyPassphrase, keyPath: "/home/x/.ssh/id_ed25519"))
+        let content = content(question(.keyPassphrase, prompt: "Enter passphrase for key '/home/x/.ssh/id_ed25519': "))
         #expect(content.title == "Enter the Passphrase for “\u{2068}id_ed25519\u{2069}”")
         #expect(content.fieldLabel == "Passphrase" && content.submitTitle == "Connect")
         #expect(content.rememberTitle != nil)

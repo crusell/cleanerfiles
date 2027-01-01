@@ -1,5 +1,4 @@
 import AppCore
-import Diagnostics
 import Foundation
 import VFS
 
@@ -22,11 +21,7 @@ struct CredentialSheetContent: Equatable {
     let cancelTitle: String
     let submitTitle: String
 
-    init(_ question: CredentialQuestion) {
-        self.init(question, locale: .current)
-    }
-
-    init(_ question: CredentialQuestion, locale: Locale) {
+    init(_ question: CredentialQuestion, locale: Locale = .current) {
         func text(_ key: String.LocalizationValue) -> String {
             String(localized: key, bundle: .module, locale: locale)
         }
@@ -39,36 +34,40 @@ struct CredentialSheetContent: Equatable {
         warningLabel = text("credential.warning")
         cancelTitle = text("credential.cancel")
 
-        var message: String?
+        /// Otherwise it is good for one time only.
+        let isStored: Bool
+        let rejected: String
         switch question.request.kind {
         case .password:
             title = text("credential.password.title \(userName ?? host)")
             fieldLabel = text("credential.password.field")
-            message = text("credential.password.rejected")
+            rejected = text("credential.password.rejected")
+            isStored = true
         case .keyPassphrase:
-            if let file = question.keyPath?.split(separator: "/").last {
+            if let file = question.request.keyPath?.split(separator: "/").last {
                 title = text("credential.passphrase.title \(VisibleName.isolated(String(file)))")
             } else {
                 title = text("credential.passphrase.titleWithoutFile")
             }
             fieldLabel = text("credential.passphrase.field")
-            message = text("credential.passphrase.rejected")
+            rejected = text("credential.passphrase.rejected")
+            isStored = true
         // Another kind has no sheet of its own yet, and is safest as a code: not remembered.
         case .oneTimeCode, .s3SecretKey, .s3SessionToken, .archivePassword:
             title = text("credential.code.title")
             fieldLabel = text("credential.code.field")
-            message = text("credential.code.rejected")
+            rejected = text("credential.code.rejected")
+            isStored = false
         }
-        let isStored = question.request.kind == .password || question.request.kind == .keyPassphrase
         submitTitle = isStored ? text("credential.connect") : text("credential.continue")
         rememberTitle = isStored && question.offersRemember ? text("credential.remember") : nil
         quote =
             isStored
-            ? nil : text("credential.code.quote \("\u{2068}\(ServerText.cleaned(question.request.prompt))\u{2069}")")
+            ? nil : text("credential.code.quote \(VisibleName.isolated(serverText: question.request.prompt))")
         quoteSource = isStored ? nil : text("credential.code.source")
-        self.message =
+        message =
             switch question.note {
-            case .rejected: message
+            case .rejected: rejected
             case .endpointChanged: text("credential.endpointChanged")
             case nil: nil
             }

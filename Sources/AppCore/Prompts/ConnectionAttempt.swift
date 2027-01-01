@@ -65,7 +65,7 @@ final class ConnectionAttempt {
 extension CredentialRequest {
     /// The path in the exact prompt of ssh for a passphrase. nil for any other text, which must not reach the Keychain
     /// (security.md section 5.7).
-    var keyPath: String? {
+    public var keyPath: String? {
         // By scalars, because a path can begin with one that joins the quotation mark before it.
         let (start, end) = ("Enter passphrase for key '".unicodeScalars, "': ".unicodeScalars)
         let text = prompt.unicodeScalars

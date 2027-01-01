@@ -44,7 +44,7 @@ struct ConflictSheet: View {
     private var choiceStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                heading(content.title)
+                SheetHeading(content.title)
                 if let subtitle = content.subtitle {
                     Text(subtitle).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).help(subtitle)
                         .accessibilityLabel(subtitle)
@@ -73,7 +73,7 @@ struct ConflictSheet: View {
 
     private func confirmationStep(_ step: ConflictSheetContent.Confirmation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading(step.title)
+            SheetHeading(step.title)
             Text(step.text).fixedSize(horizontal: false, vertical: true)
             if isForAll, let applyToAllText = step.applyToAllText {
                 Text(applyToAllText).fixedSize(horizontal: false, vertical: true)
@@ -84,21 +84,10 @@ struct ConflictSheet: View {
                 Button(step.confirmTitle, role: .destructive) { send(step.decision) }
             }
         }
-        // A button has one shortcut, and Esc goes back as well.
-        .background {
-            Button(step.backTitle) { confirming = false }
-                .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
+        .onEscape(step.backTitle) { confirming = false }
     }
 
     private var isForAll: Bool { applyToAll && content.applyToAllTitle != nil }
-
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.headline).lineLimit(4).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
-            .help(title).accessibilityLabel(title).accessibilityAddTraits(.isHeader)
-    }
 
     private func send(_ decision: ConflictDecision) {
         guard !answered else { return }

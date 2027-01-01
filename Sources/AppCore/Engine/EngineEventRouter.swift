@@ -85,8 +85,6 @@ public final class EngineEventRouter {
             guard connections.change(change.connection, to: change.state) else { return drop("connectionStateChanged") }
             for (fileSystem, listing) in listings() where fileSystem.connectionID == change.connection {
                 listing.connectionStateChanged(change.state)
-                // Its request ended with the old session or with the connection, and no other event starts it again.
-                if change.state == .connected, listing.state == .error(.cancelled) { listing.reload() }
             }
         case .connectionNotice(let notice):
             if !connections.show(notice) { drop("connectionNotice") }

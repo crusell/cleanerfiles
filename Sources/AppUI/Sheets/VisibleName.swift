@@ -7,4 +7,9 @@ enum VisibleName {
     static func isolated(_ name: String) -> String {
         "\u{2068}\(ServerText.escaped(name))\u{2069}"
     }
+
+    /// For a text of a server, which can have more than one line and is cut when it is long.
+    static func isolated(serverText text: String) -> String {
+        "\u{2068}\(ServerText.cleaned(text))\u{2069}"
+    }
 }

@@ -360,44 +360,9 @@ struct Unit_App_ConflictSheet {
         window.layoutIfNeeded()
     }
 
-    func press(_ characters: String, keyCode: UInt16) {
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
-            keyCode: keyCode)!
-        _ = window.performKeyEquivalent(with: event)
-    }
-
-    func pressReturn() { press("\r", keyCode: 36) }
-    func pressEscape() { press("\u{1b}", keyCode: 53) }
-
-    /// Presses the button with this title through accessibility. SwiftUI makes its elements only when an assistive
-    /// app asks for them, so the test process asks itself. The elements are objects of SwiftUI's own, which do not
-    /// conform to `NSAccessibilityProtocol` for Swift.
-    func press(button title: String) throws {
-        _ = NSApplication.shared.perform(
-            NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        let button = try #require(Self.button(title, in: window.contentView), "No button \(title)")
-        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
-    }
-
-    private static func button(_ title: String, in object: Any?) -> NSObject? {
-        guard let element = object as? NSObject else { return nil }
-        func value(_ name: String) -> Any? {
-            let selector = NSSelectorFromString(name)
-            return element.responds(to: selector) ? element.perform(selector)?.takeUnretainedValue() : nil
-        }
-        if value("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue,
-            value("accessibilityLabel") as? String == title || value("accessibilityTitle") as? String == title
-        {
-            return element
-        }
-        for child in value("accessibilityChildren") as? [Any] ?? [] {
-            if let found = Self.button(title, in: child) { return found }
-        }
-        return nil
-    }
+    func pressReturn() { window.pressReturn() }
+    func pressEscape() { window.pressEscape() }
+    func press(button title: String) throws { try window.elements.press(button: title) }
 }
 
 @MainActor

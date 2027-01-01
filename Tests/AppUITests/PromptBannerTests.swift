@@ -41,9 +41,7 @@ import VFS
             fileView.widthAnchor.constraint(equalTo: stack.widthAnchor),
             controller.view.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
-        // SwiftUI makes its elements only when an assistive app asks for them, so the test process asks itself.
-        _ = NSApplication.shared.perform(
-            NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        AccessibleElement.startAssistiveApp()
     }
 
     var height: CGFloat {
@@ -56,37 +54,11 @@ import VFS
         height == 0 && controller.view.fittingSize.height == 0 && fileView.frame.height == 400 && elements.isEmpty
     }
 
-    private static func value(_ name: String, of element: NSObject) -> Any? {
-        let selector = NSSelectorFromString(name)
-        return element.responds(to: selector) ? element.perform(selector)?.takeUnretainedValue() : nil
-    }
-
-    /// Every element that the pane exposes for the banner, with its texts. The view of the files has none.
-    private var elements: [(object: NSObject, texts: [String])] {
-        func collect(_ object: Any) -> [(object: NSObject, texts: [String])] {
-            guard let element = object as? NSObject else { return [] }
-            let texts = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"]
-                .compactMap { Self.value($0, of: element) as? String }
-            return [(element, texts)]
-                + (Self.value("accessibilityChildren", of: element) as? [Any] ?? []).flatMap(collect)
-        }
-        return (stack.accessibilityChildren() ?? []).flatMap(collect)
-    }
-
-    var texts: [String] { elements.flatMap(\.texts) }
-
-    private var review: NSObject? {
-        elements.first {
-            Self.value("accessibilityRole", of: $0.object) as? String == NSAccessibility.Role.button.rawValue
-                && $0.texts.contains("Review")
-        }?.object
-    }
-
-    var hasReview: Bool { review != nil }
-
-    func pressReview() throws {
-        _ = try #require(review, "No Review button").perform(NSSelectorFromString("accessibilityPerformPress"))
-    }
+    /// What the pane exposes for the banner. The view of the files has nothing.
+    private var elements: [AccessibleElement] { AccessibleElement.all(in: stack.accessibilityChildren() ?? []) }
+    var texts: [String] { elements.texts }
+    var hasReview: Bool { elements.hasButton("Review") }
+    func pressReview() throws { try elements.press(button: "Review") }
 }
 
 @MainActor
@@ -103,7 +75,7 @@ struct Unit_App_PromptBanner {
     private func place(_ fixture: PromptFixture, width: CGFloat = 500) throws -> Placed {
         let folder = try folder(of: fixture)
         let chrome = PaneChrome(coordinator: fixture.coordinator)
-        return Placed(try #require(chrome.banner(for: .content, in: folder)), width: width)
+        return Placed(try #require(chrome.banner(for: .content, in: folder, current: nil)), width: width)
     }
 
     private func content(_ fixture: PromptFixture) -> PromptBannerContent {
@@ -111,20 +83,33 @@ struct Unit_App_PromptBanner {
     }
 
     private func expectBanner(_ fixture: PromptFixture, _ placed: Placed, _ what: Comment) async throws {
-        try await fixture.wait(what) { placed.height > 0 && !placed.texts.isEmpty }
+        try await wait(what) { placed.height > 0 && !placed.texts.isEmpty }
+    }
+
+    @Test("The banner stays while the pane is on the same connection")
+    func sameBanner() async throws {
+        let fixture = await PromptFixture()
+        let chrome = PaneChrome(coordinator: fixture.coordinator)
+        let remote = try folder(of: fixture)
+        let banner = try #require(chrome.banner(for: .loading, in: remote, current: nil))
+        #expect(chrome.banner(for: .content, in: remote, current: banner) === banner)
+        let other = try folder(of: fixture, on: .connection(ConnectionID()))
+        #expect(chrome.banner(for: .content, in: other, current: banner) !== banner)
     }
 
     @Test("A local folder and a window without a coordinator have no banner; an archive on a server has one")
     func folders() async throws {
         let fixture = await PromptFixture()
         let chrome = PaneChrome(coordinator: fixture.coordinator)
-        #expect(chrome.banner(for: .content, in: fixture.window.folders.first) == nil)
+        #expect(chrome.banner(for: .content, in: fixture.window.folders.first, current: nil) == nil)
         let remote = try folder(of: fixture)
-        #expect(chrome.banner(for: .content, in: remote) != nil)
-        #expect(chrome.banner(for: .loading, in: remote) != nil)
-        #expect(PaneChrome().banner(for: .content, in: remote) == nil)
+        #expect(chrome.banner(for: .content, in: remote, current: nil) != nil)
+        #expect(chrome.banner(for: .loading, in: remote, current: nil) != nil)
+        #expect(PaneChrome().banner(for: .content, in: remote, current: nil) == nil)
         let file = Location(fileSystem: .connection(fixture.spec.id), path: try VFSPath.root.appending("a.zip"))
-        #expect(chrome.banner(for: .content, in: try folder(of: fixture, on: .archive(container: file))) != nil)
+        #expect(
+            chrome.banner(for: .content, in: try folder(of: fixture, on: .archive(container: file)), current: nil)
+                != nil)
     }
 
     @Test("Without anything to say it has no height and no element, and the same controller grows and shrinks")
@@ -145,8 +130,8 @@ struct Unit_App_PromptBanner {
         #expect(!placed.window.isVisible && fixture.screen.begun == 0)
 
         try placed.pressReview()
-        try await fixture.wait("The sheet") { fixture.screen.sheet != nil }
-        try await fixture.wait("Gone during the sheet") { placed.isAbsent }
+        try await wait("The sheet") { fixture.screen.sheet != nil }
+        try await wait("Gone during the sheet") { placed.isAbsent }
         try await fixture.passGuard { try fixture.screen.pressReturn() }
         #expect(await decision.value == .trust)
         try await fixture.settle()
@@ -171,17 +156,17 @@ struct Unit_App_PromptBanner {
             return pane.children.lazy.compactMap { $0 as? PromptBannerController }.first
         }
         try await fixture.connect(from: .background)
-        try await fixture.wait("The pane asks for its banner") { banner() != nil }
+        try await wait("The pane asks for its banner") { banner() != nil }
         try await fixture.settle()
         #expect(banner()?.view.frame.height == 0)
         let first = banner()
         let decision = fixture.askHostKey()
-        try await fixture.wait("It opens") { (banner()?.view.frame.height ?? 0) > 0 }
+        try await wait("It opens") { (banner()?.view.frame.height ?? 0) > 0 }
         #expect(banner() === first && first?.view.frame.width == 500 && pane.view.frame.height == 400)
         decision.cancel()
         _ = await decision.value
         fixture.report(.connecting)
-        try await fixture.wait("It closes") { banner()?.view.frame.height == 0 }
+        try await wait("It closes") { banner()?.view.frame.height == 0 }
         #expect(!window.isVisible)
     }
 
@@ -198,10 +183,10 @@ struct Unit_App_PromptBanner {
         try await fixture.settle()
         #expect(placed.hasReview && fixture.connects == 1)
         try placed.pressReview()
-        try await fixture.wait("A new connect") { fixture.connects == 2 }
-        try await fixture.wait("No banner") { placed.isAbsent }
+        try await wait("A new connect") { fixture.connects == 2 }
+        try await wait("No banner") { placed.isAbsent }
         let next = fixture.askHostKey()
-        try await fixture.wait("Its question comes to the window") { fixture.screen.sheet != nil }
+        try await wait("Its question comes to the window") { fixture.screen.sheet != nil }
         next.cancel()
         #expect(await next.value == .cancel)
     }
@@ -212,7 +197,7 @@ struct Unit_App_PromptBanner {
         let placed = try place(fixture)
         try await fixture.connect(from: .window(fixture.window.model.id))
         let decision = fixture.askHostKey()
-        try await fixture.wait("A sheet") { fixture.screen.sheet != nil }
+        try await wait("A sheet") { fixture.screen.sheet != nil }
         #expect(placed.isAbsent)
         decision.cancel()
         #expect(await decision.value == .cancel)
@@ -221,7 +206,7 @@ struct Unit_App_PromptBanner {
         fixture.report(.disconnected(.failed(.connectionLost)))
         #expect(content(fixture).rows.map(\.kind) == [.lostQuestion])
         try await fixture.connect(from: .window(fixture.window.model.id))
-        try await fixture.wait("Gone") { placed.isAbsent }
+        try await wait("Gone") { placed.isAbsent }
     }
 
     @Test("The text of a notice is quoted, on one line and without control characters")
@@ -241,7 +226,7 @@ struct Unit_App_PromptBanner {
         try await expectBanner(fixture, placed, "The notice")
         #expect(placed.height < 120, "At most four lines")
         fixture.report(.connected)
-        try await fixture.wait("Gone with the next state") { placed.isAbsent }
+        try await wait("Gone with the next state") { placed.isAbsent }
     }
 
     @Test("A key that was not saved has a text of the app, which wraps in a narrow pane")
@@ -259,7 +244,7 @@ struct Unit_App_PromptBanner {
         #expect(row.text.contains("could not be saved") && row.text.contains("2222"))
         #expect(row.text.contains("a\\u{202E}b.example.com") && !row.text.contains("\u{202E}"))
         try await expectBanner(fixture, wide, "The wide one")
-        try await fixture.wait("The narrow one has more lines") { narrow.height > wide.height + 20 }
+        try await wait("The narrow one has more lines") { narrow.height > wide.height + 20 }
         #expect(narrow.window.frame.width == 260 && narrow.controller.view.frame.width == 260)
     }
 
@@ -269,7 +254,7 @@ struct Unit_App_PromptBanner {
         try await fixture.connect(from: .background)
         #expect(content(fixture).rows.isEmpty)
         let decision = fixture.askHostKey()
-        try await fixture.wait("Attention") { fixture.coordinator.needsAttention }
+        try await wait("Attention") { fixture.coordinator.needsAttention }
         #expect(fixture.connections.show(ConnectionNotice(connection: fixture.spec.id, text: "Hello")))
         #expect(content(fixture).rows.map(\.kind) == [.attention, .notice])
         func item() -> TransfersToolbarContent {

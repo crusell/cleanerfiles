@@ -295,7 +295,7 @@ struct Unit_App_CredentialPrompts {
         #expect(await fixture.ask(.password, spec).value == .secret("stored"))
         let question = try await fixture.answer(
             .keyPassphrase, spec, prompt: passphrasePrompt(paths[1]), with: "typed")
-        #expect(question.note == nil && question.keyPath == "/keys/two" && question.offersRemember)
+        #expect(question.note == nil && question.request.keyPath == "/keys/two" && question.offersRemember)
         #expect(fixture.reads == 2, "What may not be used is not read either")
     }
 
@@ -367,7 +367,7 @@ struct Unit_App_CredentialPrompts {
         // One character more than the prompt of ssh.
         let question = try await fixture.answer(
             kind, spec, prompt: passphrasePrompt("/keys/one") + " ", with: "typed")
-        #expect(!question.offersRemember && question.keyPath == nil && question.note == nil)
+        #expect(!question.offersRemember && question.request.keyPath == nil && question.note == nil)
         // Not even when the sheet says so.
         #expect(fixture.erased.values == ["typed"])
         fixture.report(spec, .connected)
@@ -382,7 +382,7 @@ struct Unit_App_CredentialPrompts {
         try await fixture.connect(spec)
         let question = try await fixture.answer(
             .keyPassphrase, spec, prompt: passphrasePrompt("/keys/one"), with: "typed")
-        #expect(!question.offersRemember && question.keyPath == "/keys/one")
+        #expect(!question.offersRemember && question.request.keyPath == "/keys/one")
         #expect(fixture.keychain.calls.isEmpty)
     }
 

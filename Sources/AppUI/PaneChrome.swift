@@ -11,8 +11,9 @@ struct PaneChrome: PaneChromeProvider {
     var coordinator: PromptCoordinator?
 
     /// Without anything to say it has no height, and it follows the connection by itself.
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
+    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? {
         guard let coordinator, let connection = folder.tab.location.fileSystem.connectionID else { return nil }
+        if let current = current as? PromptBannerController, current.banner.connection == connection { return current }
         return PromptBannerController(
             PromptBanner(connection: connection, window: folder.window.id, coordinator: coordinator))
     }

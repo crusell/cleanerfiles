@@ -1,6 +1,5 @@
 import AppCore
 import AppKit
-import Diagnostics
 import EngineProtocol
 import SwiftUI
 import VFS
@@ -33,7 +32,7 @@ struct PromptBannerContent: Equatable {
     private static func row(for notice: ConnectionNotice) -> Row {
         switch notice.kind {
         case .text:
-            let text = "\u{2068}\(ServerText.cleaned(notice.text))\u{2069}"
+            let text = VisibleName.isolated(serverText: notice.text)
             return Row(kind: .notice, text: String(localized: "banner.notice \(text)", bundle: .module))
         case .hostKeyNotSaved(let host, let port):
             let (name, number) = (VisibleName.isolated(host), String(port))
@@ -98,7 +97,7 @@ final class PromptBannerController: NSViewController {
         override func isAccessibilityElement() -> Bool { false }
     }
 
-    private let banner: PromptBanner
+    let banner: PromptBanner
 
     init(_ banner: PromptBanner) {
         self.banner = banner

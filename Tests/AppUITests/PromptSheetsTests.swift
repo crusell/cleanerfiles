@@ -65,34 +65,10 @@ import VFS
         NotificationCenter.default.post(name: name, object: parent)
     }
 
-    private func press(_ characters: String, keyCode: UInt16) throws {
-        let sheet = try #require(sheet)
-        sheet.layoutIfNeeded()
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
-            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
-            keyCode: keyCode)!
-        _ = sheet.performKeyEquivalent(with: event)
-    }
+    func pressReturn() throws { try #require(sheet).pressReturn() }
+    func pressEscape() throws { try #require(sheet).pressEscape() }
 
-    func pressReturn() throws { try press("\r", keyCode: 36) }
-    func pressEscape() throws { try press("\u{1b}", keyCode: 53) }
-
-    static func secureField(in panel: NSPanel?) -> NSSecureTextField? {
-        func find(_ view: NSView) -> NSSecureTextField? {
-            view as? NSSecureTextField ?? view.subviews.lazy.compactMap(find).first
-        }
-        return panel?.contentView.flatMap(find)
-    }
-
-    func type(_ text: String) throws {
-        let sheet = try #require(sheet)
-        sheet.layoutIfNeeded()
-        let field = try #require(Self.secureField(in: sheet))
-        #expect(sheet.makeFirstResponder(field))
-        let editor = try #require(field.currentEditor() as? NSTextView)
-        editor.insertText(text, replacementRange: editor.selectedRange())
-    }
+    func type(_ text: String) throws { try #require(sheet).type(text) }
 }
 
 /// A main window with its presenter over a queue of a fake engine.
@@ -213,17 +189,6 @@ import VFS
         }
     }
 
-    /// Long enough for a loaded machine.
-    func wait(
-        _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool
-    ) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !condition() {
-            try #require(ContinuousClock.now < deadline, what, sourceLocation: sourceLocation)
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     /// Lets what is under way happen, before something is expected not to have happened.
     func settle() async throws {
         try await Task.sleep(for: .milliseconds(100))
@@ -239,18 +204,18 @@ struct Unit_App_PromptSheets {
         let screen = fixture.screen
         #expect(screen.sheet == nil)
         fixture.raise(fixture.question(1))
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         let first = screen.sheet
         fixture.raise(fixture.question(2, name: "b.txt"))
         try await fixture.settle()
         #expect(screen.begun == 1 && screen.sheet === first)
         try screen.pressReturn()
-        try await fixture.wait("The next sheet") { screen.begun == 2 }
+        try await wait("The next sheet") { screen.begun == 2 }
         #expect(screen.ended == 1 && screen.sheet !== first)
         #expect(fixture.resolutions.map(\.itemID) == [1])
         #expect(fixture.presenter.shown?.itemID == 2)
         try screen.pressReturn()
-        try await fixture.wait("No sheet") { screen.sheet == nil }
+        try await wait("No sheet") { screen.sheet == nil }
         try await fixture.settle()
         #expect(screen.begun == 2 && fixture.resolutions.map(\.itemID) == [1, 2])
     }
@@ -260,19 +225,19 @@ struct Unit_App_PromptSheets {
         let fixture = await PromptFixture()
         let screen = fixture.screen
         fixture.raise(fixture.question())
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         let sheet = screen.sheet
         fixture.raise(fixture.question(size: 20))
-        try await fixture.wait("The new question") { fixture.presenter.shown == fixture.question(size: 20) }
+        try await wait("The new question") { fixture.presenter.shown == fixture.question(size: 20) }
         #expect(screen.sheet === sheet && screen.begun == 1)
         // The answer is under way when the next question arrives.
         try screen.pressReturn()
         fixture.raise(fixture.question(size: 30))
-        try await fixture.wait("The newest question") { fixture.presenter.shown == fixture.question(size: 30) }
+        try await wait("The newest question") { fixture.presenter.shown == fixture.question(size: 30) }
         #expect(screen.sheet === sheet && fixture.resolutions.isEmpty)
         try screen.pressReturn()
-        try await fixture.wait("No sheet") { screen.sheet == nil }
-        try await fixture.wait("One answer") { fixture.resolutions.count == 1 }
+        try await wait("No sheet") { screen.sheet == nil }
+        try await wait("One answer") { fixture.resolutions.count == 1 }
     }
 
     @Test("The sheet waits while another sheet is attached or the window is hidden, and comes afterwards")
@@ -285,17 +250,17 @@ struct Unit_App_PromptSheets {
         #expect(screen.begun == 0)
         screen.hasOtherSheet = false
         screen.post(NSWindow.didEndSheetNotification)
-        try await fixture.wait("After the other sheet") { screen.sheet != nil }
+        try await wait("After the other sheet") { screen.sheet != nil }
 
         // Quit When Transfers Finish orders the window out.
         screen.isShown = false
         screen.post(NSWindow.didChangeOcclusionStateNotification)
-        try await fixture.wait("Gone with its window") { screen.sheet == nil }
+        try await wait("Gone with its window") { screen.sheet == nil }
         try await fixture.settle()
         #expect(screen.begun == 1 && fixture.resolutions.isEmpty)
         screen.isShown = true
         screen.post(NSWindow.didDeminiaturizeNotification)
-        try await fixture.wait("Back with its window") { screen.sheet != nil }
+        try await wait("Back with its window") { screen.sheet != nil }
         #expect(screen.begun == 2 && fixture.resolutions.isEmpty)
     }
 
@@ -305,7 +270,7 @@ struct Unit_App_PromptSheets {
         let screen = fixture.screen
         screen.key = nil
         fixture.raise(fixture.question(1))
-        try await fixture.wait("No window is key") { screen.sheet != nil }
+        try await wait("No window is key") { screen.sheet != nil }
         // It stays when another window becomes key.
         screen.key = screen.other
         screen.post(NSWindow.didChangeOcclusionStateNotification)
@@ -314,12 +279,12 @@ struct Unit_App_PromptSheets {
 
         fixture.raise(fixture.question(2))
         try screen.pressReturn()
-        try await fixture.wait("The first one is answered") { screen.sheet == nil }
+        try await wait("The first one is answered") { screen.sheet == nil }
         try await fixture.settle()
         #expect(screen.begun == 1, "Another window is key")
         screen.key = screen.parent
         screen.post(NSWindow.didBecomeKeyNotification)
-        try await fixture.wait("The parent is key") { screen.sheet != nil }
+        try await wait("The parent is key") { screen.sheet != nil }
         #expect(screen.begun == 2)
     }
 
@@ -327,9 +292,9 @@ struct Unit_App_PromptSheets {
     func engineLost() async throws {
         let fixture = await PromptFixture()
         fixture.raise(fixture.question())
-        try await fixture.wait("A sheet") { fixture.screen.sheet != nil }
+        try await wait("A sheet") { fixture.screen.sheet != nil }
         fixture.transfers.engineChanged(to: .interrupted)
-        try await fixture.wait("No sheet") { fixture.screen.sheet == nil }
+        try await wait("No sheet") { fixture.screen.sheet == nil }
         try await fixture.settle()
         #expect(fixture.resolutions.isEmpty)
     }
@@ -339,13 +304,13 @@ struct Unit_App_PromptSheets {
         let fixture = await PromptFixture()
         let screen = fixture.screen
         fixture.raise(fixture.question())
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         try screen.pressEscape()
-        try await fixture.wait("Put aside") { screen.sheet == nil }
+        try await wait("Put aside") { screen.sheet == nil }
         try await fixture.settle()
         #expect(screen.begun == 1 && fixture.resolutions.isEmpty)
         fixture.conflicts.resolve(fixture.job.id, in: fixture.window.model.id)
-        try await fixture.wait("Back") { screen.sheet != nil }
+        try await wait("Back") { screen.sheet != nil }
         #expect(screen.begun == 2 && fixture.resolutions.isEmpty)
     }
 
@@ -353,16 +318,16 @@ struct Unit_App_PromptSheets {
     func over() async throws {
         let fixture = await PromptFixture()
         fixture.raise(fixture.question())
-        try await fixture.wait("A sheet") { fixture.screen.sheet != nil }
+        try await wait("A sheet") { fixture.screen.sheet != nil }
         fixture.prompts.cancelAll()
-        try await fixture.wait("No sheet") { fixture.screen.sheet == nil }
+        try await wait("No sheet") { fixture.screen.sheet == nil }
         fixture.raise(fixture.question(2))
         try await fixture.settle()
         #expect(fixture.screen.begun == 1 && fixture.resolutions.isEmpty)
 
         let other = await PromptFixture()
         other.raise(other.question())
-        try await other.wait("A sheet") { other.screen.sheet != nil }
+        try await wait("A sheet") { other.screen.sheet != nil }
         other.presenter.takeDown()
         #expect(other.screen.sheet == nil)
         other.screen.post(NSWindow.didBecomeKeyNotification)
@@ -374,7 +339,7 @@ struct Unit_App_PromptSheets {
     func panel() async throws {
         let fixture = await PromptFixture()
         fixture.raise(fixture.question())
-        try await fixture.wait("A sheet") { fixture.screen.sheet != nil }
+        try await wait("A sheet") { fixture.screen.sheet != nil }
         let sheet = try #require(fixture.screen.sheet)
         #expect(sheet.canBecomeKey)
         #expect(!sheet.canBecomeMain)
@@ -394,7 +359,7 @@ struct Unit_App_PromptSheets {
         try await fixture.settle()
         #expect(requests == 0, "A window is open")
         fixture.window.willClose()
-        try await fixture.wait("Asked") { requests == 1 }
+        try await wait("Asked") { requests == 1 }
         fixture.raise(fixture.question(2))
         try await fixture.settle()
         #expect(requests == 1)
@@ -419,12 +384,12 @@ struct Unit_App_PromptSheets {
         let otherPresenter = PromptSheetPresenter(main: otherWindow, surroundings: otherScreen.surroundings)
         try await fixture.connect(from: .window(otherWindow.model.id))
         let decision = fixture.askHostKey()
-        try await fixture.wait("A sheet") { otherScreen.sheet != nil }
+        try await wait("A sheet") { otherScreen.sheet != nil }
         try await fixture.settle()
         #expect(otherScreen.begun == 1 && fixture.screen.begun == 0)
         #expect(otherScreen.sheet?.isVisible == false)
         decision.cancel()
-        try await fixture.wait("No sheet") { otherScreen.sheet == nil }
+        try await wait("No sheet") { otherScreen.sheet == nil }
         otherPresenter.takeDown()
     }
 
@@ -434,7 +399,7 @@ struct Unit_App_PromptSheets {
         let screen = fixture.screen
         try await fixture.connect(from: .window(fixture.window.model.id))
         let decision = fixture.askHostKey()
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         #expect(screen.sheet?.frame.width == HostKeySheet.contentWidth + 40)
         await screen.clock.waitForSleeper()
         #expect(screen.clock.sleeps == [InputGuard.delay])
@@ -454,7 +419,7 @@ struct Unit_App_PromptSheets {
         let fixture = await PromptFixture()
         try await fixture.connect(from: .window(fixture.window.model.id))
         let decision = fixture.askHostKey(Self.changed)
-        try await fixture.wait("A sheet") { fixture.screen.sheet != nil }
+        try await wait("A sheet") { fixture.screen.sheet != nil }
         try await fixture.passGuard {
             if isReturn { try fixture.screen.pressReturn() } else { try fixture.screen.pressEscape() }
         }
@@ -467,13 +432,13 @@ struct Unit_App_PromptSheets {
         let screen = fixture.screen
         try await fixture.connect(from: .window(fixture.window.model.id))
         let first = fixture.askHostKey()
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         let sheet = screen.sheet
         await screen.clock.waitForSleeper()
         screen.clock.advance(by: InputGuard.delay)
         let second = fixture.askHostKey(Self.changed)
         first.cancel()
-        try await fixture.wait("Another sheet") { screen.begun == 2 && screen.sheet != nil }
+        try await wait("Another sheet") { screen.begun == 2 && screen.sheet != nil }
         #expect(screen.sheet !== sheet)
         try screen.pressReturn()
         try await fixture.settle()
@@ -488,7 +453,7 @@ struct Unit_App_PromptSheets {
         let screen = fixture.screen
         try await fixture.connect(from: .window(fixture.window.model.id))
         let reply = fixture.askPassword()
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         #expect(screen.sheet?.frame.width == CredentialSheet.contentWidth + 40)
         let sheet = screen.sheet
         try screen.type("correct horse")
@@ -496,11 +461,11 @@ struct Unit_App_PromptSheets {
         // Not in an expectation, whose message would show it.
         let isRight = await reply.value == "correct horse"
         #expect(isRight)
-        let isEmptied = PromptScreen.secureField(in: sheet)?.stringValue.isEmpty ?? true
+        let isEmptied = sheet?.secureField?.stringValue.isEmpty ?? true
         #expect(isEmptied)
         #expect(fixture.storedItems == 0)
         fixture.report(.connected)
-        try await fixture.wait("Stored") { fixture.storedItems == 1 }
+        try await wait("Stored") { fixture.storedItems == 1 }
     }
 
     enum End: CaseIterable { case void, windowClosed, engineLost }
@@ -513,7 +478,7 @@ struct Unit_App_PromptSheets {
         let screen = fixture.screen
         try await fixture.connect(from: .window(fixture.window.model.id))
         let reply = fixture.askPassword()
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         let sheet = screen.sheet
         try screen.type("half a secret")
         switch end {
@@ -525,8 +490,8 @@ struct Unit_App_PromptSheets {
             EngineEventRouter(connections: fixture.connections) { [] }.receive(.status(.interrupted))
             reply.cancel()
         }
-        try await fixture.wait("No sheet") { screen.sheet == nil }
-        let isEmptied = PromptScreen.secureField(in: sheet)?.stringValue.isEmpty ?? true
+        try await wait("No sheet") { screen.sheet == nil }
+        let isEmptied = sheet?.secureField?.stringValue.isEmpty ?? true
         #expect(isEmptied, "The text went with the sheet")
         if end == .windowClosed {
             #expect(fixture.coordinator.needsAttention(fixture.spec.id), "It waits for Review now")
@@ -554,7 +519,7 @@ struct Unit_App_PromptSheets {
         #expect(screen.begun == 0 && screen.clock.sleeperCount == 0, "Another window is key")
         screen.key = screen.parent
         screen.post(NSWindow.didBecomeKeyNotification)
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         decision.cancel()
         #expect(await decision.value == .cancel)
     }
@@ -564,15 +529,15 @@ struct Unit_App_PromptSheets {
         let fixture = await PromptFixture()
         let screen = fixture.screen
         fixture.raise(fixture.question())
-        try await fixture.wait("A sheet") { screen.sheet != nil }
+        try await wait("A sheet") { screen.sheet != nil }
         let sheet = screen.sheet
         try await fixture.connect(from: .window(fixture.window.model.id))
         let reply = fixture.askPassword()
         try await fixture.settle()
         #expect(screen.sheet === sheet && screen.begun == 1)
         try screen.pressReturn()
-        try await fixture.wait("The next sheet") { screen.begun == 2 }
-        #expect(fixture.presenter.shown == nil && PromptScreen.secureField(in: screen.sheet) != nil)
+        try await wait("The next sheet") { screen.begun == 2 }
+        #expect(fixture.presenter.shown == nil && screen.sheet?.secureField != nil)
         try screen.pressEscape()
         let isCancelled = await reply.value == nil
         #expect(isCancelled)
@@ -584,11 +549,11 @@ struct Unit_App_PromptSheets {
         let (screen, coordinator, connection) = (fixture.screen, fixture.coordinator, fixture.spec.id)
         try await fixture.connect(from: .background)
         let first = fixture.askHostKey()
-        try await fixture.wait("Attention") { coordinator.needsAttention(connection) }
+        try await wait("Attention") { coordinator.needsAttention(connection) }
         try await fixture.settle()
         #expect(screen.begun == 0)
         coordinator.review(connection, in: fixture.window.model.id)
-        try await fixture.wait("The sheet") { screen.sheet != nil }
+        try await wait("The sheet") { screen.sheet != nil }
         #expect(!coordinator.needsAttention && fixture.connects == 1)
         try await fixture.passGuard { try screen.pressEscape() }
         #expect(await first.value == .cancel)
@@ -596,15 +561,15 @@ struct Unit_App_PromptSheets {
         fixture.report(.disconnected(.failed(.hostKeyRejected)))
         try await fixture.connect(from: .background)
         let second = fixture.askHostKey()
-        try await fixture.wait("Attention") { coordinator.needsAttention }
+        try await wait("Attention") { coordinator.needsAttention }
         await fixture.passLimit()
         #expect(await second.value == .cancel)
         fixture.report(.disconnected(.failed(.hostKeyRejected)))
         #expect(coordinator.needsAttention(connection) && screen.begun == 1 && fixture.connects == 2)
         coordinator.review(connection, in: fixture.window.model.id)
-        try await fixture.wait("A new connect") { fixture.connects == 3 }
+        try await wait("A new connect") { fixture.connects == 3 }
         let third = fixture.askHostKey()
-        try await fixture.wait("Its question comes to the window") { screen.begun == 2 }
+        try await wait("Its question comes to the window") { screen.begun == 2 }
         third.cancel()
         #expect(await third.value == .cancel)
     }
