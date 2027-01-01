@@ -6,7 +6,7 @@ import VFS
 @testable import SSHTransport
 
 /// A login on `sshd-main` with a key that only a private agent holds, never the user's own agent.
-@Suite(.tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(1)), .serverEvidence("sshd-main"))
+@Suite(.tags(.ssh), .requires(.sshMain), .requiresPasswordLogin, .timeLimit(.minutes(1)), .serverEvidence("sshd-main"))
 struct Integration_SSH_Agent {
     /// Where the path of the agent comes from.
     enum Source: CaseIterable {
