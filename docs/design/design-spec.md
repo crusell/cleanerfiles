@@ -419,7 +419,7 @@ States for 11.1 and 11.2: the sheet appears only once the server's key is known,
 
 ### 11.3 TLS certificate problems (FTPS, WebDAV, S3-compatible)
 
-Same pattern as 11.2 using the system certificate trust sheet (`SFCertificateTrustPanel`) where possible: shows the certificate, the reason (expired, name mismatch, untrusted issuer), default **Cancel**, secondary **Show Certificate**, and **Continue** only for self-signed or untrusted-issuer cases, never for a changed pinned certificate without the second confirmation.
+Same pattern as 11.2, in a sheet of the app: the request holds summaries only, so the system certificate trust sheet (`SFCertificateTrustPanel`) cannot be used. Shows the reason (untrusted issuer, name mismatch, expired or not yet valid), address and port, and the SHA-256, name, issuer and dates of validity of the server's certificate; names are quoted. Buttons: **Cancel** (default, Return and Esc), **Show Certificate** / **Hide Certificate** (the details of every certificate that the server sent, in the sheet) and **Continue** (no key equivalent) for each of these reasons, as security.md section 7.2 decides. A changed pinned certificate has its own title and a warning symbol, and **Continue…** opens a second step whose default is **Cancel**.
 
 ### 11.4 Credential prompts
 

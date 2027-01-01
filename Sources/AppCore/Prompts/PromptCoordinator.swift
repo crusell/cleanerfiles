@@ -1,3 +1,4 @@
+import ConnectionStore
 import Credentials
 import Diagnostics
 import EngineClient
@@ -5,6 +6,8 @@ import EngineProtocol
 import Foundation
 import Observation
 import VFS
+
+private let log = Log(.appCore)
 
 /// Connects for the app and answers the questions that the engine then has (ui.md section 8; security.md sections 5.5
 /// and 6). `PromptQueue` decides which window shows a question.
@@ -18,7 +21,10 @@ public final class PromptCoordinator: EngineRequestHandler {
     private struct Target {
         let spec: ConnectionSpec
         let isSaved: Bool
-        let certificatePin: Data?
+        /// The one that the engine was given, which is not always the stored one.
+        var certificatePin: Data?
+        /// The engine has reported that pin as stale.
+        var isPinStale = false
     }
 
     public let prompts: PromptQueue
@@ -28,11 +34,16 @@ public final class PromptCoordinator: EngineRequestHandler {
     @ObservationIgnored package var send: @Sendable (Request) async throws -> Reply = { _ in
         throw VFSError.connectionLost
     }
+    /// The stored pins. Without it nothing is stored.
+    @ObservationIgnored package var certificatePins: (any CertificatePinStore)?
 
     private var targets: [ConnectionID: Target] = [:]
     @ObservationIgnored private var attempts: [ConnectionID: ConnectionAttempt] = [:]
     /// Connections with a background request that nobody has reviewed in time.
     private var unanswered: Set<ConnectionID> = []
+    /// The leaf that the user accepted last, for the address in `targets`. The engine makes a new link with the pin that
+    /// it was given first, for example after an idle disconnect, and then asks again.
+    @ObservationIgnored private var acceptedLeaves: [ConnectionID: Data] = [:]
     private var lost: Set<ConnectionID> = []
     /// Connections whose session with the engine was given up. The next session must connect them again.
     @ObservationIgnored private var toRenew: Set<ConnectionID> = []
@@ -48,14 +59,31 @@ public final class PromptCoordinator: EngineRequestHandler {
     // MARK: - Connecting
 
     /// Returns when the connection is connected. Questions of this attempt go to the window of `origin`.
+    /// `certificatePin` is the one that is stored now, or nil for an ad-hoc connection.
     public func connect(
         _ spec: ConnectionSpec, isSaved: Bool, certificatePin: Data? = nil, origin: PromptOrigin
     ) async throws {
-        let target = Target(spec: spec, isSaved: isSaved, certificatePin: certificatePin)
+        var target = Target(spec: spec, isSaved: isSaved, certificatePin: certificatePin)
+        if let current = targets[spec.id], isOpen(spec.id), current.spec.forEngine == spec.forEngine,
+            isCovered(certificatePin, by: current)
+        {
+            // With another pin the engine would end the connection.
+            target.certificatePin = current.certificatePin
+            target.isPinStale = current.isPinStale
+        }
         try await perform(target, begin(target, origin: origin))
     }
 
+    /// The stored pin is the one that the engine was given, or has changed only because of this login.
+    private func isCovered(_ pin: Data?, by current: Target) -> Bool {
+        if pin == current.certificatePin { return true }
+        let id = current.spec.id
+        guard attempts[id]?.followsOtherValues == false else { return false }
+        return pin == nil ? current.isPinStale : pin == acceptedLeaves[id]
+    }
+
     public func disconnect(_ connection: ConnectionID) async throws {
+        acceptedLeaves[connection] = nil
         if targets[connection] != nil {
             replaceAttempt(of: connection, with: ConnectionAttempt(origin: .background, awaitsEngine: false))
         }
@@ -86,6 +114,7 @@ public final class PromptCoordinator: EngineRequestHandler {
             replaceAttempt(of: id, with: attempt)
         }
         if hasOtherValues { attempt.followsOtherValues = true }
+        if let old = targets[id], !old.spec.hasAddress(of: target.spec) { acceptedLeaves[id] = nil }
         targets[id] = target
         toRenew.remove(id)
         unanswered.remove(id)
@@ -124,6 +153,7 @@ public final class PromptCoordinator: EngineRequestHandler {
     // MARK: - Changes of the state
 
     private func stateChanged(of connection: ConnectionID, from old: ConnectionState, to state: ConnectionState) {
+        if case .disconnected(let reason) = state, reason != .idle { acceptedLeaves[connection] = nil }
         guard let attempt = attempts[connection] else { return }
         attempt.hasReport = true
         if state == .connecting { attempt.followsOtherValues = false }
@@ -214,8 +244,24 @@ public final class PromptCoordinator: EngineRequestHandler {
             // Otherwise it is the second click of two.
             wasUnanswered || attempts[connection]?.origin != .window(window)
         {
-            let attempt = begin(target, origin: .window(window))
-            Task { try? await perform(target, attempt) }
+            if target.isSaved, !isOpen(connection), let certificatePins {
+                connectAgain(target, in: window, with: certificatePins)
+            } else {
+                let attempt = begin(target, origin: .window(window))
+                Task { try? await perform(target, attempt) }
+            }
+        }
+    }
+
+    /// With the pin that is stored now. Does nothing if something else has begun before that was read.
+    private func connectAgain(_ target: Target, in window: WindowID, with pins: any CertificatePinStore) {
+        let id = target.spec.id
+        let last = attempts[id]
+        Task {
+            let pin = await pins.certificatePin(for: id)
+            guard attempts[id] === last, !isOpen(id) else { return }
+            let target = Target(spec: target.spec, isSaved: true, certificatePin: pin)
+            try? await perform(target, begin(target, origin: .window(window)))
         }
     }
 
@@ -295,8 +341,31 @@ public final class PromptCoordinator: EngineRequestHandler {
         }
     }
 
-    /// The sheet comes with M5-T10.
-    public func confirmCertificate(_ request: CertificateRequest) async -> CertificateDecision { .cancel }
+    /// Continue stores the leaf as the pin of a saved connection (security.md section 7.2). For an ad-hoc one it counts
+    /// only until the connection ends.
+    public func confirmCertificate(_ request: CertificateRequest) async -> CertificateDecision {
+        let connection = request.connection
+        guard isOpen(connection), let asked = targets[connection]?.spec, let attempt = attempts[connection],
+            !attempt.followsOtherValues, request.host == asked.host, request.port == asked.port ?? request.port,
+            let leaf = request.chain.first?.sha256, leaf.count == 32, !Task.isCancelled
+        else { return .cancel }
+        if acceptedLeaves[connection] == leaf { return .accept }
+        guard case .certificate(.accept) = await ask(.certificate(request), of: connection, during: attempt),
+            // Otherwise the app has given this login up, and the engine has yet to hear of it.
+            isCurrent(attempt, of: connection), !attempt.followsOtherValues,
+            let target = targets[connection], target.spec.hasAddress(of: asked)
+        else { return .cancel }
+        // Before the pin is stored, so that a `connect` with it is known.
+        acceptedLeaves[connection] = leaf
+        if target.isSaved, let certificatePins {
+            do {
+                try await certificatePins.storeCertificatePin(leaf, acceptedFor: target.spec)
+            } catch {
+                log.error("Cannot store a certificate exception: \(.public(String(reflecting: type(of: error))))")
+            }
+        }
+        return .accept
+    }
 
     /// Asks the user. The end of the task means that the question is void.
     private func ask(
@@ -322,6 +391,26 @@ public final class PromptCoordinator: EngineRequestHandler {
         case .credential, .hostKey, .certificate: break
         }
         return answer
+    }
+}
+
+extension PromptCoordinator: EngineEventReceiver {
+    /// `certificatePinIsStale`: the system trusts the certificate again, so the pin that was sent goes.
+    public func receive(_ event: EngineEvent) -> Bool {
+        guard case .certificatePinIsStale(let connection) = event, let target = targets[connection] else {
+            return false
+        }
+        // While the old login of a `connect` with other values is there, it speaks of the pin of that one.
+        guard let pin = target.certificatePin, attempts[connection]?.followsOtherValues == false else { return true }
+        targets[connection]?.isPinStale = true
+        Task { [certificatePins] in
+            do {
+                try await certificatePins?.deleteCertificatePin(pin, for: connection)
+            } catch {
+                log.error("Cannot delete a stale certificate pin: \(.public(String(reflecting: type(of: error))))")
+            }
+        }
+        return true
     }
 }
 

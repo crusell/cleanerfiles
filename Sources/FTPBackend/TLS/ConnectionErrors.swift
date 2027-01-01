@@ -11,6 +11,11 @@ import VFS
 
 // What an error of a socket or of TLS means, on the control connection and on the data connections.
 
+extension VFSError {
+    static let unverifiedCertificate = certificateRejected(reason: "the certificate could not be verified")
+    static let otherCertificate = certificateRejected(reason: "the data connection has another certificate")
+}
+
 /// Why a connection to `host` could not be made.
 func connectError(_ error: any Error, host: String) -> VFSError {
     guard let failure = error as? NIOConnectionError else { return sessionError(error) }
@@ -25,23 +30,22 @@ func connectError(_ error: any Error, host: String) -> VFSError {
 
 /// Why a connection that was made has failed.
 func sessionError(_ error: any Error) -> VFSError {
-    let unverified = VFSError.certificateRejected(reason: "the certificate could not be verified")
     switch error {
     case let error as VFSError:
         return error
     case NIOSSLError.unableToValidateCertificate, NIOSSLError.noCertificateToValidate:
-        return unverified
+        return .unverifiedCertificate
     case NIOSSLError.handshakeFailed(.sslError(let stack)):
         if stack.contains(.eofDuringHandshake) { return .connectionLost }
         let text = stack.map(\.description).joined()
-        if text.contains("CERTIFICATE_VERIFY_FAILED") { return unverified }
+        if text.contains("CERTIFICATE_VERIFY_FAILED") { return .unverifiedCertificate }
         // Found by us or reported by the server.
         if text.contains("UNSUPPORTED_PROTOCOL") || text.contains("PROTOCOL_VERSION") {
             return .certificateRejected(reason: "TLS version")
         }
         return .other(domain: "tls", code: 0, message: "TLS handshake failed")
     case let error as NIOSSLExtraError:
-        if error == .failedToValidateHostname { return unverified }
+        if error == .failedToValidateHostname { return .unverifiedCertificate }
         return .other(domain: "tls", code: 0, message: "TLS could not be started")
     default:
         return .connectionLost

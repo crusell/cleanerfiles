@@ -451,6 +451,77 @@ struct Unit_App_ConnectionStoreLibrary {
         }
     }
 
+    private func ftp() -> ConnectionSpec {
+        var spec = ConnectionSpec(name: "a", protocol: .ftp, host: "h")
+        spec.port = 21
+        return spec
+    }
+
+    @Test("An accepted certificate is stored only for the saved server that it was accepted for")
+    func storeAcceptedPin() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = ftp()
+        try await library.storeCertificatePin(pin, acceptedFor: server)
+        #expect(!FileManager.default.fileExists(atPath: folder.url.path), "The connection is not saved")
+
+        try await library.save(server)
+        let edits: [@Sendable (inout ConnectionSpec) -> Void] = [
+            { $0.host = "old" }, { $0.port = 2121 }, { $0.port = nil }, { $0.protocol = .webdav },
+        ]
+        for edit in edits {
+            var accepted = server
+            edit(&accepted)
+            try await library.storeCertificatePin(pin, acceptedFor: accepted)
+            #expect(await library.certificatePin(for: server.id) == nil)
+        }
+        #expect(folder.data("trust.json") == nil)
+
+        var renamed = server
+        renamed.name = "b"
+        renamed.user = "me"
+        try await library.storeCertificatePin(pin, acceptedFor: renamed)
+        for reader in [library, try folder.open()] {
+            #expect(await reader.certificatePin(for: server.id) == pin)
+        }
+    }
+
+    @Test("A pin that is not a SHA-256 is refused", arguments: [0, 31, 33])
+    func pinOfWrongLength(_ count: Int) async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = ftp()
+        try await library.save(server)
+        try await library.storeCertificatePin(pin, acceptedFor: server)
+        await #expect(throws: VFSError.unsupported(operation: "storeCertificatePin")) {
+            try await library.storeCertificatePin(Data(repeating: 1, count: count), acceptedFor: server)
+        }
+        #expect(await library.certificatePin(for: server.id) == pin)
+    }
+
+    @Test("Deleting a stale pin leaves a newer one and the acknowledgement")
+    func deleteStalePin() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = ftp()
+        try await library.deleteCertificatePin(pin, for: server.id)
+        try await library.save(server)
+        try await library.acknowledgeUnencrypted(server.id)
+        let newer = Data(repeating: 8, count: 32)
+        try await library.storeCertificatePin(newer, acceptedFor: server)
+
+        try await library.deleteCertificatePin(pin, for: server.id)
+        #expect(await library.certificatePin(for: server.id) == newer)
+        try await library.deleteCertificatePin(newer, for: server.id)
+        for reader in [library, try folder.open()] {
+            #expect(await reader.certificatePin(for: server.id) == nil)
+            #expect(await reader.hasAcknowledgedUnencrypted(server.id))
+        }
+    }
+
     @Test("A new host is not saved while the old trust cannot be removed")
     func trustNotRemoved() async throws {
         let folder = Folder()

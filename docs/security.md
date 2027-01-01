@@ -373,7 +373,7 @@ Whole lines that name the host are removed, for every key type, so other names o
 
 ### 7.1 Evaluation
 
-Every TLS connection (FTPS control and data, WebDAV over HTTPS, S3) is checked by the system trust evaluation (`SecTrustEvaluateWithError`) with the server policy for the host name the user configured. `HTTPTransport` gets this from `URLSession`. A hook takes its place only when the caller gives one; it then has to do the whole evaluation, with the chain that the hook receives. `FTPBackend` is a portable module that may not import Security, so `EngineService` injects a verification function that performs the same evaluation on the chain swift-nio-ssl received. By default swift-nio-ssl would use the system trust evaluation as well (spike S3); the injected function is what lets section 7.2 apply. The decision logic of section 7.2 exists once, in `EngineService`.
+Every TLS connection (FTPS control and data, WebDAV over HTTPS, S3) is checked by the system trust evaluation (`SecTrustEvaluateWithError`) with the server policy for the host name the user configured. `HTTPTransport` gets this from `URLSession`. A hook takes its place only when the caller gives one; it then has to do the whole evaluation, with the chain that the hook receives. `FTPBackend` is a portable module that may not import Security, so `EngineService` injects a verification function that performs the same evaluation on the chain swift-nio-ssl received. By default swift-nio-ssl would use the system trust evaluation as well (spike S3); the injected function is what lets section 7.2 apply. The decision logic of section 7.2 exists once, in `EngineService` (`CertificateTrust`). The function decides about the whole certificate, the host name included, in place of swift-nio-ssl. An evaluation that fails refuses. One that is cancelled or takes longer than 15 s accepts nothing either, but ends as `cancelled` or `timedOut`: it says nothing about the certificate, so the connection can be tried again. The time in which the user is asked does not count. The system cannot tell whether a certificate of an unknown issuer is revoked, and it reports no failure when it gets no answer about a revocation.
 
 On an FTPS data connection that resumes the control connection's TLS session, no certificate is checked again and the verification function does not run (spike S3): the connection inherits the result of the control connection. When the server does not resume, the function runs again. TLS sessions are therefore never offered outside the control connection that received them.
 
@@ -387,14 +387,18 @@ When evaluation fails, the engine sends `confirmCertificate(chain summary)` and 
 | Host name mismatch | Yes |
 | Expired or not yet valid | Yes |
 | Revoked | No |
+| Any other finding of the system, for example a validity that is too long under a trusted issuer | No; no sheet appears and the connection fails |
 | Protocol below TLS 1.2, or handshake failure | No |
 | Any failure on an Amazon endpoint (host ends in `.amazonaws.com`) | No |
 
+- If there are several failures, one without an exception decides; otherwise the sheet names the first of untrusted issuer, host name and dates. Behind an untrusted issuer the host name and the dates are not looked at any more. The same holds for anything behind dates that never overlap within the chain.
 - The default button is **Cancel** (Return and Esc). **Continue** has no key equivalent.
 - Continue stores a pin: the SHA-256 of the leaf certificate in DER form, in `ConnectionStore`, for that connection only. Pins are not synced and not exported. There is no global "accept all certificates" setting and no per-host wildcard. Changing the protocol, host or port of the connection deletes the pin.
 - Later connections: the engine does not store pins, so the app sends the stored SHA-256 with `connect(ConnectionSpec, certificatePin)`. If system evaluation succeeds, connect; when a pin was sent, the engine sends the event `certificatePinIsStale(ConnectionID)` and the app deletes the pin. If it fails and the leaf hash equals the pin, connect. If it fails and a pin exists but differs, show the "certificate has changed" variant, where continuing needs the same second confirmation as replacing a host key (default **Cancel**).
 - For FTPS an exception accepted for the control connection, stored or for this session only, also covers its data connections, without a second prompt. A resumed data connection inherits it; one with a full handshake must present the same leaf certificate as the control connection, otherwise the transfer fails with `certificateRejected` before any file data is sent or handed out, also when the certificate would be trusted on its own.
-- Ad-hoc connections can accept an exception for the current session only; nothing is stored.
+- Only the certificate accepted last is excused. The one that it replaced counts as changed when it comes back. A certificate that the system trusted before is not excused when it fails later.
+- Nobody is asked when a connection is made again after a loss, when a further session is opened, or when an FTPS session logs in again by itself: an exception that the connection already has still counts, and any other failure is `certificateRejected`.
+- Ad-hoc connections can accept an exception for the current session only; nothing is stored. The app remembers the certificate accepted last for a connection, saved or not, and answers a repeated question about it without a sheet after an idle disconnect. That memory ends with any other disconnect, and with another protocol, host or port.
 
 ### 7.3 Client behaviour that supports this
 

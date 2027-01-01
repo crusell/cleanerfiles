@@ -6,8 +6,6 @@ import VFS
 
 /// Puts the prompt that `PromptQueue` has for one main window up as its sheet (ui.md sections 8 and 9.2). It never
 /// answers, never activates the app and never makes a window key or main.
-///
-/// Certificates have no sheet before M5-T10, and `PromptCoordinator` refuses their requests until then.
 @MainActor final class PromptSheetPresenter: NSObject {
     /// The state of the windows, which tests replace.
     struct Surroundings {
@@ -55,6 +53,7 @@ import VFS
 
     private struct Root: View {
         enum Content {
+            case certificate(CertificateSheet)
             case conflict(ConflictSheet)
             case credential(CredentialSheet)
             case hostKey(HostKeySheet)
@@ -66,6 +65,7 @@ import VFS
         var body: some View {
             Group {
                 switch content {
+                case .certificate(let sheet): sheet
                 case .conflict(let sheet): sheet
                 case .credential(let sheet): sheet
                 case .hostKey(let sheet): sheet
@@ -125,8 +125,7 @@ import VFS
         switch prompt.content {
         case .conflict(let conflict):
             return main.conflicts.map { Question(prompt: prompt, remaining: $0.remaining(besides: conflict)) }
-        case .request(.credential), .request(.hostKey): return Question(prompt: prompt)
-        case .request(.certificate): return nil
+        case .request: return Question(prompt: prompt)
         }
     }
 
@@ -156,7 +155,10 @@ import VFS
 
     private func present(_ question: Question, on parent: NSWindow) {
         var inputGuard: InputGuard?
-        if case .request(.hostKey) = question.prompt.content { inputGuard = InputGuard(clock: surroundings.clock) }
+        switch question.prompt.content {
+        case .request(.hostKey), .request(.certificate): inputGuard = InputGuard(clock: surroundings.clock)
+        case .request(.credential), .conflict: break
+        }
         guard let content = content(for: question, inputGuard: inputGuard) else { return }
         let hosting = NSHostingController(rootView: Root(content: content, generation: 0))
         hosting.sizingOptions = .preferredContentSize
@@ -198,7 +200,12 @@ import VFS
                 HostKeySheet(
                     request: request, inputGuard: inputGuard, copy: surroundings.copy,
                     answer: { answer($0 == .cancel ? .cancel : .hostKey($0)) }))
-        case .request(.certificate): return nil
+        case .request(.certificate(let request)):
+            guard let inputGuard else { return nil }
+            return .certificate(
+                CertificateSheet(
+                    request: request, inputGuard: inputGuard,
+                    answer: { answer($0 == .cancel ? .cancel : .certificate($0)) }))
         }
     }
 

@@ -1,6 +1,6 @@
-# Passwords and host keys
+# Passwords, host keys and certificates
 
-When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server. The question appears as a sheet on the window that started the connection.
+When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server because of its host key or certificate. The question appears as a sheet on the window that started the connection.
 
 ## Passwords and key passphrases
 
@@ -37,6 +37,28 @@ The server may have been reinstalled, or somebody may be trying to intercept you
 - **Replace Trusted Key…** asks once more, and **Cancel** there goes back. Choose **Replace and Connect** only if the administrator has confirmed the new key. The old key is forgotten, and you cannot undo this.
 
 If the old key is in a file that CleanerFiles does not write to, such as `~/.ssh/known_hosts`, there is no button to replace it. The sheet names the file and the line. Correct that file yourself.
+
+## Certificate warnings
+
+A connection that is protected with TLS has a certificate, with which the server proves which computer it is. This Mac checks it. If the check fails, nothing is sent to log you in, and a sheet gives the reason:
+
+- The issuer is not trusted, or the server signed the certificate itself.
+- The certificate is for another name than the address you connected to.
+- The certificate has expired or is not valid yet.
+
+The sheet shows the server's address and, for its certificate, the SHA-256 fingerprint, the name, the issuer and the dates. **Show Certificate** opens the details of every certificate that the server sent.
+
+Choose **Cancel**, unless you know why the check fails and the server's administrator has confirmed the fingerprint. **Return** and **Esc** choose **Cancel** too.
+
+**Continue** accepts this certificate for this connection only, not for other connections or other certificates. A saved connection remembers it on this Mac, and it is not exported. A connection that is not saved does not store it, so you may be asked again. If you change the protocol, host or port of a connection, the remembered certificate is forgotten.
+
+Some problems cannot be accepted. CleanerFiles then shows no such sheet and does not connect: when the certificate has been revoked or has a fault that is not in the list above, when the connection cannot be protected properly, and for any problem with an Amazon address (one that ends in `.amazonaws.com`).
+
+## When a certificate has changed
+
+A warning sign and this title mean that the certificate is not the one you accepted before, and that this Mac does not trust it. The server may have a new certificate, or somebody may be trying to intercept your connection. Ask the administrator for the new fingerprint before you go on.
+
+**Return** and **Esc** choose **Cancel**. **Continue…** asks once more, and **Cancel** there goes back. Choose **Continue** there only if the administrator has confirmed the new certificate.
 
 ## The banner above a pane
 
