@@ -2,7 +2,7 @@
 
 **A native dual-pane file manager for macOS: your Mac on one side, your servers on the other.**
 
-> **In development.** There is no release yet, and the app only browses local folders. What works today is listed under [Status](#status).
+> **In development.** There is no release yet, and the app works with local folders only. The first releases will be a beta for a while. What works today is listed under [Status](#status).
 
 ## What it will do
 

@@ -2594,6 +2594,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `grep -rn 'cleanerfiles\b.*ed\|SPARKLE\|generate_appcast' .github/workflows` finds nothing: no workflow touches the update key.
   - [ ] After the first real release: `curl -sIL https://github.com/crusell/cleanerfiles/releases/latest/download/appcast.xml` ends in status 200, and the body equals `build/release/appcast.xml`.
   - [ ] Manual checklist item "Automatic update" of `testing.md` section 16 passes with the two builds of the test mode, including the wait during a transfer and the three refusals (changed appcast, changed zip archive, lower version).
+- **Decided by the product owner (2027-01-01)**: the first releases are a beta for a while. The app, its Help and the release notes say so. Before the first release, settle how the version number shows it.
 - **Out of scope**: A release workflow in CI, or the EdDSA key anywhere but the login keychain and its offline backup; delta updates, beta channels and phased roll-outs (deferred, ADR 0019); release notes beyond a plain list embedded in the appcast.
 
 ## 5. Deferred (not in v1)
