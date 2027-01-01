@@ -349,6 +349,9 @@ struct Unit_App_PromptBanner {
         let fixture = await PromptFixture()
         let placed = try place(fixture)
         try await connected(fixture)
+        // The pane connects when it first shows a server that is not open, which would count as well.
+        let tab = fixture.window.folders.first.tab
+        try await wait("The pane shows the folder") { tab.shownVisit == tab.visit }
         fixture.coordinator.allowRelaunch = { [engine = fixture.engine.engine, connections = fixture.connections] in
             engine.allowRelaunch()
             Task { @MainActor in connections.engineChanged(to: .idle) }

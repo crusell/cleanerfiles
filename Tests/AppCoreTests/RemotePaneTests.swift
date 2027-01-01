@@ -319,7 +319,8 @@ struct Unit_App_PaneStateRemote {
         let main = try app.launch()
         let opening = Task { await main.open(spec, isSaved: true, in: other == .isTarget ? .otherPane : .activePane) }
         let call = try await app.engine.next(.connect(spec, certificatePin: app.pin))
-        #expect(app.searched.values.isEmpty)
+        // The panes look for their own folder, for its bookmark.
+        #expect(!app.searched.values.contains("/site"))
         let second = main.model.panes.second.currentTab
         if other == .changes { second.navigate(to: try location()) }
         if other == .connectFails {
