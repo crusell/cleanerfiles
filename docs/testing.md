@@ -894,6 +894,8 @@ There is no release workflow. Releases are made on the product owner's Mac with 
 
 Notes on runners: `xcode-27` is the only hosted image with macOS 27 and Xcode 27; there is no `macos-27` label according to [research/testing.md](research/testing.md). The first run of `ci.yml` (2026-12-28) confirmed that `xcode-27` works. That image is on macOS 27.0.1, so tests built with a deployment target above 27.0 cannot run there; the deployment target is 27.0 (ADR 0016).
 
+Until `M9-T09`, `ci.yml` has two kinds of job in place of `macos`, both on `xcode-27`. `tests` builds with warnings as errors and the import check and runs the tests in three jobs side by side: `transfers` (`TransferEngineTests`), `windows` (`AppCoreTests`, `AppUITests`, `PaneUITests`) and `others` (every other target, so a new target needs no change). `bundle` runs the lint, both bundles, the entitlement checks and the `XPC_` tests. The runners have three cores, and tests with time limits failed there when they ran side by side, so each `tests` job uses `--no-parallel`. `XPC_Engine_EventCoalescing` is left out, because it measures a rate and refuses to on a machine that busy: run it locally after a change to the event path. The tests that need servers are skipped in CI, so they too are run locally. The whole run takes 20 to 40 minutes, and a newer push to the same branch cancels it. The first green run of this shape is [53197977295](https://github.com/crusell/cleanerfiles/actions/runs/53197977295) (2027-01-01).
+
 Swift on `ubuntu-24.04-arm`: Linux jobs install the pinned toolchain 6.4.4 with swiftly, and the packages `libsqlite3-dev` and `pkg-config`:
 
 ```sh
