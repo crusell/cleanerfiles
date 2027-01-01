@@ -14,6 +14,7 @@ extension TransferQueue {
 
         // Its lister may not have returned yet. Then nothing of the job may be made twice.
         let record = active[id] ?? makeRecord(of: job)
+        try loadRenames(of: record)
         active[id] = record
         record.tally = OutcomeTally(ended)
         // Also if there was nothing to do.

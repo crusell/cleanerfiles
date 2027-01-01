@@ -40,7 +40,8 @@ extension TransferQueue {
     /// but a marker folder of an earlier engine goes: only the start of the next run would have removed it. A run that
     /// is stopped removes its own.
     func mayLeavePartialData(_ item: TransferItem, before: TransferItem?, of record: ActiveJob) -> Bool {
-        item.isCopyOfOneEntry && (runOfItem[item.item.id] != nil || item.hasPartialData)
+        (item.isCopyOfOneEntry || item.item.action == .rename)
+            && (runOfItem[item.item.id] != nil || item.hasPartialData)
             || record.isFromJournal && before?.wasInterrupted == true && item.owesCleanUp
     }
 
@@ -49,7 +50,11 @@ extension TransferQueue {
         // One without a claim either gets it or is no leftover any more.
         while haltError == nil,
             let item = record.leftovers.values
-                .filter({ runOfItem[$0.item.id] == nil && isConnected($0.destinations) })
+                .filter({
+                    runOfItem[$0.item.id] == nil && isConnected($0.destinations)
+                        // Another item of its cycle can still be running.
+                        && ($0.item.action != .rename || record.runs.isEmpty)
+                })
                 .min(by: { $0.item.id < $1.item.id })
         {
             if record.claimed[item.item.id] != nil || claimLeftover(item, of: record) { return item }
@@ -60,6 +65,8 @@ extension TransferQueue {
     /// If somebody else has a claim or data at one of the places, nothing there is provably the item's own. Then this is
     /// false, and the clean-up is void. False also if the queue has halted.
     func claimLeftover(_ item: TransferItem, of record: ActiveJob) -> Bool {
+        // It writes only to names that it finds free.
+        if item.item.action == .rename { return true }
         let (id, keys) = (item.item.id, item.claimKeys)
         partialData?.remove(id)
         if keys.allSatisfy({ claims[$0] == nil }), partialData?.touched(by: keys).isEmpty != false {
@@ -77,7 +84,17 @@ extension TransferQueue {
         do {
             let fileSystem = try await sessions.browseSession(destination.fileSystem)
             guard haltError == nil else { return }
-            try await performer.discard(item, on: fileSystem)
+            if item.item.action != .rename {
+                try await performer.discard(item, on: fileSystem)
+            } else if try await takeBackCancelled(item, of: record, on: fileSystem) == .stays {
+                // It is still owed. The next start of the queue tries again.
+                var item = item
+                var details = ItemDetails(item)
+                details.warn(ItemWarning.keptTemporaryName)
+                item.apply(details)
+                if saveEnded(item, of: record) { release(item, of: record) }
+                return schedule()
+            }
         } catch {
             if haltError != nil { return }
             if (error as? VFSError)?.canMeanLostConnection == true, !isConnected(item.destinations) { return }
@@ -99,7 +116,10 @@ extension TransferQueue {
         // Without a result it was not performed in this run, but perhaps in an earlier one. One that has found its name
         // taken has said what is left. A marker folder can be left without anything else.
         let result = run.results[id].flatMap { $0.conflict == nil ? $0 : nil }
-        let isNothingLeft = result.map { $0.state == .done } ?? !(item.hasPartialData || item.wasInterrupted)
+        // A rename leaves nothing but the temporary name.
+        let isNothingLeft =
+            item.item.action == .rename && !item.hasPartialData
+            || result.map { $0.state == .done } ?? !(item.hasPartialData || item.wasInterrupted)
         if isNothingLeft { settle(item, of: run.job) }
     }
 
@@ -153,6 +173,8 @@ extension TransferItem {
     /// Of an item that was cancelled, or that failed and is removed. An interrupted one can have left a marker folder,
     /// also one that is a directory itself.
     var owesCleanUp: Bool {
+        // A failed one has said where its file is, and only Retry goes on from there.
+        if item.action == .rename { return item.state == .cancelled && step == .renamedToTemp }
         guard item.destination != nil, item.action == .copy || item.action == .moveByRename else { return false }
         return wasInterrupted || isCopyOfOneEntry && hasPartialData
     }

@@ -298,6 +298,10 @@ final class FakePerformer: ItemPerformer {
         try await onDiscard(item)
     }
 
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> ParkedFile { .isGone }
+
     private func run(_ work: ItemWork) async throws {
         let performance = Performance(item: work.item, phase: work.phase)
         let id = performance.id

@@ -1086,6 +1086,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder still has contents." } }
       }
     },
+    "transfer.reason.engine.blockedByEarlierFailure" : {
+      "comment" : "Transfer panel: why a transfer failed (blockedByEarlierFailure).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Blocked by an earlier failure: the item that has the new name could not be renamed." } }
+      }
+    },
     "transfer.reason.engine.copyDiffers" : {
       "comment" : "Transfer panel: why a transfer failed (copyDiffers).",
       "extractionState" : "manual",
@@ -1126,6 +1133,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The target of the symbolic link could not be read." } }
+      }
+    },
+    "transfer.reason.engine.newNamesCollide" : {
+      "comment" : "Transfer panel: why a transfer failed (newNamesCollide).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Two of the new names differ only in case, which this location does not allow." } }
       }
     },
     "transfer.reason.engine.replacedHoldsSource" : {
@@ -1427,6 +1441,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the dates do not show which file is newer." } }
+      }
+    },
+    "transfer.warning.keptTemporaryName" : {
+      "comment" : "Transfer panel: warning of an item (keptTemporaryName).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Look for the item in its folder under a temporary name that begins with .cfm-rename-." } }
       }
     },
     "transfer.warning.replacedFileNotRemoved" : {

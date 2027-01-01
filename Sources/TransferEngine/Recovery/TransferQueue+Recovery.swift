@@ -49,6 +49,7 @@ extension TransferQueue {
             let id = job.job.id
             let items = (items[id] ?? []).sorted { $0.item.id < $1.item.id }
             let record = makeRecord(of: job)
+            try loadRenames(of: record)
             let expanded = items.filter(\.isExpanded).map(\.item.id)
             record.unlisted = unlisted.intersection(items.map(\.item.id))
             takeOver(job, items, listed: expanded.filter { !unlisted.contains($0) }, by: record)

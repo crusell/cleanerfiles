@@ -22,6 +22,11 @@ extension VFSError {
     /// A journal says only that some have no item, not why.
     static let sourcesNotListed = execution(10, "Not every source was listed")
 
+    /// The item that holds the new name has failed.
+    static let blockedByEarlierFailure = execution(11, "Another item of the batch could not leave the name")
+    /// Nothing of the batch is renamed.
+    static let newNamesCollide = execution(12, "Two new names of the batch are one name here")
+
     /// The written data is not what was read. It is written once more.
     var isMismatch: Bool { self == .copyHasWrongSize || self == .copyDiffers }
 
@@ -53,6 +58,8 @@ enum ItemWarning {
     static let symlinkSkipped = "symlinkSkipped"
     /// The date, the permissions or the lock of the source could not be kept.
     static let attributesDropped = "attributesDropped"
+    /// The file could get neither its new nor its old name, and has one that begins with `FileName.renamePrefix`.
+    static let keptTemporaryName = "keptTemporaryName"
 }
 
 extension FileSystem {

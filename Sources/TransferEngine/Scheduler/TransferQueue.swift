@@ -101,6 +101,7 @@ package actor TransferQueue: ExpansionOwner {
 
         lastPosition = last + 1
         let record = ActiveJob(job, expansion: planned == nil ? makeExpansion(of: id) : nil)
+        if case .renameBatch = spec.operation { record.renames = RenamePlan(items) }
         active[id] = record
         takeOver(job, items, by: record)
         // Ends a job without items.
@@ -231,6 +232,8 @@ package actor TransferQueue: ExpansionOwner {
             if item.item.state == .needsDecision { record.openConflict(of: item) }
             if item.item.state == .awaitingChildren { record.noteFolder(of: item) }
             affected.append(id)
+            record.renames?.note(item)
+            affected += record.renames?.waiters(of: id) ?? []
             if item.item.state == .awaitingChildren { affected += record.children[id] ?? [] }
             if item.item.state.isTerminal {
                 record.noteOutcome(of: item)
@@ -268,7 +271,9 @@ package actor TransferQueue: ExpansionOwner {
         guard runOfItem[id] == nil, record.deadlines[id] == nil, let item = record.items[id] else { return }
         let isReady =
             switch item.item.state {
-            case .pending: item.mayStart(under: record.liveParent(of: item))
+            case .pending:
+                item.mayStart(under: record.liveParent(of: item))
+                    && record.renames?.mayStart(item, among: record.items) != false
             case .awaitingChildren: record.order.mayFinish(id)
             case .running, .needsDecision, .verifying, .paused, .waitingForConnection, .retryWait, .done, .skipped,
                 .failed, .cancelled:
@@ -439,6 +444,8 @@ final class ActiveJob {
     /// The directories that the journal has as still to list.
     var unlisted: Set<JobItemID> = []
     var order = DirectoryOrder()
+    /// Only of a batch rename.
+    var renames: RenamePlan?
     /// When each item that waits for another attempt may start. Without an entry it need not wait.
     var deadlines: [JobItemID: Duration] = [:]
     /// The furthest byte that the failed attempts of an item got to, until it ends.

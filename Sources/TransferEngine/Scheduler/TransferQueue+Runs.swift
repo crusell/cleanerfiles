@@ -306,11 +306,13 @@ extension TransferQueue {
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
                     quarantinesDownloads: quarantinesDownloads,
-                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id))
+                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id),
+                    renameTurn: run.job.renames?.turn(of: id, among: run.job.items) ?? RenameTurn())
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
                 } catch {
+                    await takeBack(after: error, id, of: run, on: source)
                     record(error, for: item, of: run)
                 }
                 // The session can be lost, even if the connection is there again by now. On a full disk the others
@@ -355,7 +357,7 @@ extension TransferQueue {
 
     /// The journal first, then memory. Throws if the item has ended or the queue has halted. Only of a cancelled item
     /// that is still to be cleaned up are the details saved all the same.
-    private func save(_ details: ItemDetails, of id: JobItemID, in job: JobID) throws {
+    func save(_ details: ItemDetails, of id: JobItemID, in job: JobID) throws {
         if let haltError { throw haltError }
         guard let record = active[job] else { throw CancellationError() }
         guard record.items[id]?.item.state.isTerminal == false else {
@@ -403,6 +405,8 @@ extension TransferQueue {
             result.isInterrupted =
                 error.map { run.control.stop != nil || VFSError(recording: $0).isInterruption } ?? false
         }
+        // It waits for the rest of its cycle.
+        if item.item.action == .rename, details?.step == .renamedToTemp { result.state = Self.unperformed(run.phase) }
         if outcome.isAttempt { count(&result, for: item, of: run) }
         noteStop(of: item.item.id, in: run)
         run.results[item.item.id] = result
@@ -561,7 +565,9 @@ extension TransferQueue {
         guard let keys = record.claimed[id], runOfItem[id] == nil, record.leftovers[id] == nil else { return }
         if let item = record.items[id], !item.item.state.isTerminal, item.item.state != .awaitingChildren {
             let mayGo = item.item.state == .needsDecision || item.claimKeys != keys
-            guard mayGo, !item.hasPartialData, item.step == .none else { return }
+            // One with a temporary name waits for others of its batch, which can need what counts as the same name.
+            let waitsForCycle = item.item.action == .rename && item.step == .renamedToTemp
+            guard waitsForCycle || mayGo && !item.hasPartialData && item.step == .none else { return }
         }
         dropClaim(of: id, in: record)
     }
@@ -595,6 +601,13 @@ extension JobChange {
         if state == .waitingForConnection, isConnected { state = .pending }
         if state == .pending, job.job.state == .paused { state = .paused }
         if let details = result.details { save(details, of: id) }
+        if state == .failed, let item = liveItem(id), item.item.action == .rename, item.step == .renamedToTemp,
+            !isNotFound(result.error)
+        {
+            var details = ItemDetails(item)
+            details.warn(ItemWarning.keptTemporaryName)
+            save(details, of: id)
+        }
         if let attempt = result.attempt { count(attempt, of: id) }
         try update(id) {
             $0.bytesDone = result.bytesDone
@@ -606,6 +619,8 @@ extension JobChange {
         if state == .failed { try fail(id, with: result.error) }
     }
 }
+
+private func isNotFound(_ error: VFSError?) -> Bool { if case .notFound? = error { true } else { false } }
 
 extension JobPriorityClass {
     fileprivate var rank: Int {
