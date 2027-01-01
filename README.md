@@ -22,7 +22,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
 | Archives: listing and reading files in zip, tar and 7z, also zips with a password (no interface yet) | Done |
-| Saved connections: storage, import and export (no interface yet) | Done |
+| Saved connections: the Connections window with SFTP and SCP forms, groups, Test Connection, Connect, import and export (SCP cannot connect yet, and the hosts of `~/.ssh/config` cannot be imported yet) | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it, which starts it again after a crash (no interface uses it yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic | Done |
@@ -40,12 +40,12 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Copying local files and Move to Trash | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject | Done |
 | FTP and FTPS: signing in to a server, TLS, reading server replies and folder listings, data connections in passive and active mode, encrypted for FTPS with the TLS session of the sign-in, and browsing, uploading, downloading with resume, renaming and deleting (not yet usable in the app) | Done |
-| SSH: logging in through the system's `ssh` with a password, a key, a certificate, an agent or a one-time code, also through a jump host, checking and remembering host keys, and opening channels (not connected to the app yet) | Done |
+| SSH: logging in through the system's `ssh` with a password, a key, a certificate, an agent or a one-time code, also through a jump host, checking and remembering host keys, and opening channels | Done |
 | Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
-| SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (not yet usable in the app) | Done |
+| SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (opened from the Connections window) | Done |
 | S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks, and waiting as long as a busy server asks (not yet usable in the app) | Done |
 | Server connections in the background engine: connect and disconnect, one set of sessions per connection, reconnection, and the transfer queue using them (SFTP is the only protocol connected to it so far) | Done |
-| Prompts for passwords, passphrases, one-time codes and host keys (no way to open a server connection in the app yet) | Done |
+| Prompts for passwords, passphrases, one-time codes and host keys | Done |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
 ## Build from source

@@ -374,9 +374,9 @@ Two entry points:
 
 ### 10.1 Connections window
 
-Left: searchable source list of saved connections, grouped (user-defined groups, collapsible, drag to reorder and regroup). Each row: protocol symbol, name, secondary line `PROTOCOL · user`, status mark. Footer buttons: add (+, with a protocol menu), more (duplicate, delete, export, import from `~/.ssh/config`). Right: the editor form for the selected connection. Changes save automatically on field commit (no Save button); ⌘Z undoes field edits. Double-click a row or press Return to connect in the active pane of the frontmost main window.
+Left: searchable source list of saved connections, grouped (user-defined groups, collapsible, drag to reorder and regroup). Each row: protocol symbol, name, secondary line `PROTOCOL · user`, status mark. Footer buttons: add (+, with a protocol menu), more (duplicate, delete, export, import from `~/.ssh/config`). Right: the editor form for the selected connection. Changes save automatically on field commit (no Save button); ⌘Z undoes field edits until another connection is selected. Double-click a row or press Return to connect in the active pane of the frontmost main window.
 
-Editor footer: **Test Connection** (leading), **Duplicate**, **Connect** (default, trailing). The test result appears as an inline banner above the footer: neutral with a green check on success ("Test succeeded. Connected in 0.4 s, server OpenSSH 9.9."), red with the reason and a detail link on failure. While testing, the button shows a spinner and reads "Testing…"; it can be cancelled.
+Editor footer: **Test Connection** (leading), **Duplicate**, **Connect** (default, trailing). The test result appears as an inline banner above the footer: neutral with a green check on success ("Connection succeeded." with "Connected in 0.4 s." below it; the server version is not shown), red with the reason and a detail link on failure. While testing, the button shows a spinner and reads "Testing…"; it can be cancelled.
 
 ### 10.2 Fields by protocol
 
@@ -400,7 +400,7 @@ Field rules: validation on commit, never while typing. An invalid field gets the
 |---|---|
 | Empty (no saved connections) | List shows a centred hint: "No Connections", "Add a server, or import hosts from ~/.ssh/config.", buttons Add Connection and Import…. The editor area is empty. |
 | Loading (testing or connecting) | Inline spinner in the footer button; the row's status mark pulses orange. The form stays editable; editing cancels the test. |
-| Error (test or connect failed) | Red inline banner with the reason in plain words and a "Show Details" link (raw server message, copyable). Field-specific failures also mark the field (wrong port, unknown host). |
+| Error (test or connect failed) | Red inline banner with the reason in plain words and a "Show Details" link (the name of the error case, selectable; never server text). Field-specific failures also mark the field (wrong port, unknown host). |
 | Offline (no network) | Neutral banner at the top of the list: "No network connection. Saved connections can be edited; connecting will resume when the network returns." Connect stays enabled and fails fast with the same message. |
 
 ## 11. Trust and credential prompts
