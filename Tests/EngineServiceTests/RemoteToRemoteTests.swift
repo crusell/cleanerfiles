@@ -50,43 +50,48 @@ struct Integration_Transfer_RemoteToRemote {
 
     /// testing.md section 9. The source is hundreds of times faster than the destination, and what the engine would read
     /// ahead of it would be in its memory. An exit test, so that nothing else adds to what is measured.
-    @Test(
-        .enabled(if: ProcessInfo.processInfo.environment["CFM_TEST_NIGHTLY"] == "1"), .faultReset)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CFM_TEST_NIGHTLY"] == "1"))
     func aSlowDestinationDoesNotFillTheMemory() async throws {
-        let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {
-            try await withSFTPPool(to: [.sshMain, .sshSFTPGo]) { test in
-                let (main, other) = (test.remoteIDs[0], test.remoteIDs[1])
-                let (files, folder) = (try await test.remote(), try test.remoteFolder())
-                try await TreeBuilder.build(
-                    (0..<4).map { TreeNode("\($0)", .file(size: 64 << 20, seed: 1)) }, in: folder, on: files)
-                let toxiproxy = try #require(Toxiproxy.current)
-                try await toxiproxy.add(.bandwidth(kilobytesPerSecond: 512, .upstream), to: "sftpgo")
+        let toxiproxy = try #require(Toxiproxy.current)
+        try await withCleanup {
+            let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {
+                try await withSFTPPool(to: [.sshMain, .sshSFTPGo]) { test in
+                    let (main, other) = (test.remoteIDs[0], test.remoteIDs[1])
+                    let (files, folder) = (try await test.remote(), try test.remoteFolder())
+                    try await TreeBuilder.build(
+                        (0..<4).map { TreeNode("\($0)", .file(size: 64 << 20, seed: 1)) }, in: folder, on: files)
+                    let toxiproxy = try #require(Toxiproxy.current)
+                    try await toxiproxy.add(.bandwidth(kilobytesPerSecond: 512, .upstream), to: "sftpgo")
 
-                let sources = try (0..<4).map { Location(fileSystem: main, path: try folder.appending("\($0)")) }
-                let id = try await test.submit(Self.copy(sources, to: other, test))
-                let baseline = residentMemory()
-                var peak = baseline
-                let end = ContinuousClock.now + .seconds(60)
-                while ContinuousClock.now < end {
-                    try await Task.sleep(for: .milliseconds(100))
-                    peak = max(peak, residentMemory())
+                    let sources = try (0..<4).map { Location(fileSystem: main, path: try folder.appending("\($0)")) }
+                    let id = try await test.submit(Self.copy(sources, to: other, test))
+                    let baseline = residentMemory()
+                    var peak = baseline
+                    let end = ContinuousClock.now + .seconds(60)
+                    while ContinuousClock.now < end {
+                        try await Task.sleep(for: .milliseconds(100))
+                        peak = max(peak, residentMemory())
+                    }
+                    let job = try await test.job(id)
+                    let partial = try await test.remote(other).entries(test.remoteFolder(other))
+                    let arrived = partial.reduce(0) { $0 + ($1.size ?? 0) }
+                    // For the clean-up.
+                    try await toxiproxy.reset()
+                    let growth = peak - baseline
+                    print(
+                        "Integration_Transfer_RemoteToRemote: \(arrived >> 20) MiB arrived in 60 s, resident memory "
+                            + "\(baseline >> 20) MiB, grew by \(growth >> 20) MiB")
+                    #expect(job.state == .running)
+                    // So the limit held, and the transfer went on under it. The listing waited behind the data.
+                    #expect((16 << 20..<64 << 20).contains(arrived))
+                    #expect(growth < 64 << 20)
                 }
-                let job = try await test.job(id)
-                let partial = try await test.remote(other).entries(test.remoteFolder(other))
-                let arrived = partial.reduce(0) { $0 + ($1.size ?? 0) }
-                // For the clean-up.
-                try await toxiproxy.reset()
-                let growth = peak - baseline
-                print(
-                    "Integration_Transfer_RemoteToRemote: \(arrived >> 20) MiB arrived in 60 s, resident memory "
-                        + "\(baseline >> 20) MiB, grew by \(growth >> 20) MiB")
-                #expect(job.state == .running)
-                // So the limit held, and the transfer went on under it. The listing waited behind the data.
-                #expect((16 << 20..<64 << 20).contains(arrived))
-                #expect(growth < 64 << 20)
             }
+            if let result { print(String(decoding: result.standardOutputContent, as: UTF8.self), terminator: "") }
+        } cleanup: {
+            // Also when the process of the exit test was cut off.
+            try await toxiproxy.reset()
         }
-        if let result { print(String(decoding: result.standardOutputContent, as: UTF8.self), terminator: "") }
     }
 
     private static func copy(
