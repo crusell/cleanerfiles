@@ -213,10 +213,15 @@ struct Unit_App_ConnectionBadge {
 
         // The field of Go to Folder takes the place of the whole bar.
         app.pathBar.beginGoToFolder()
-        #expect(app.badge.isHidden)
+        app.window.update()
+        #expect(app.badge.isHidden && app.pathBar.field.frame.width == bar.bounds.width - 16)
+        // The pane sets it at every change of its folder.
+        let connection = app.pathBar.connection
+        app.pathBar.connection = connection
         try #require(app.pathBar.field.currentEditor() as? NSTextView)
             .doCommand(by: #selector(NSResponder.cancelOperation))
-        #expect(!app.badge.isHidden)
+        app.window.update()
+        #expect(!app.badge.isHidden && app.pathBar.pathControl.frame.maxX <= app.badge.frame.minX)
 
         app.model.pane(.first).currentTab.goBack()
         try await eventually { app.badge.isHidden }

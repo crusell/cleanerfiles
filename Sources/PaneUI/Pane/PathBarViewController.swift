@@ -359,7 +359,7 @@ final class PathBarViewController: NSViewController {
             field.stringValue = new.text
             field.isHidden = false
             pathControl.isHidden = true
-            badge.isHidden = true
+            showBadge()
         }
         field.selectText(nil)
     }
@@ -401,7 +401,7 @@ final class PathBarViewController: NSViewController {
         field.abortEditing()
         field.isHidden = true
         pathControl.isHidden = false
-        badge.isHidden = connection == nil
+        showBadge()
     }
 }
 
