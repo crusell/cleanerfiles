@@ -196,7 +196,7 @@ struct Unit_Engine_SFTPLink {
 
     // MARK: Helpers
 
-    /// Notes which servers there are when only the master has a channel.
+    /// Notes the server of the master's channel.
     private struct WatchedLink: BackendLink {
         let link: SFTPLink
         let client: Client
@@ -204,9 +204,11 @@ struct Unit_Engine_SFTPLink {
 
         func connect(prompts: ConnectionPrompts) async throws {
             try await link.connect(prompts: prompts)
-            // The channel of the master opens a little after the login.
-            try await waitUntil { (try? await client.sftpServers().count) == 1 }
-            serversOfMaster.append(try await client.sftpServers())
+            // The master's channel and the first session, which the link opened to see that the server has SFTP.
+            // Every channel's server is a child of the same `sshd`, so only the order tells them apart: the master's
+            // came first, and this `sshd` numbers its processes in order.
+            try await waitUntil { (try? await client.sftpServers().count) == 2 }
+            serversOfMaster.append([try #require(try await client.sftpServers().min())])
         }
 
         func openSession() async throws -> BackendSession { try await link.openSession() }
