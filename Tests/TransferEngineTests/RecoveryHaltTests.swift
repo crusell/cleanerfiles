@@ -140,8 +140,14 @@ struct Unit_Transfer_RecoveryHalt: SchedulerFixtures {
                 try await test.queue.submit(spec(), items: [file("a", to: far)]),
                 try await test.queue.submit(spec(), items: [file("b")]),
             ]
+            await test.performer.started(1)
             for job in jobs { try await test.queue.pause(job) }
-            #expect(await test.queue.wait { $0.runs.isEmpty })
+            // The performer ends only when the second for the pause is over.
+            #expect(
+                await test.queue.wait {
+                    test.time.advance(by: .seconds(1))
+                    return $0.runs.isEmpty
+                })
             await test.queue.beforeEachWrite { throw DatabaseError(code: 8) }
             for _ in 0..<2 {
                 await #expect(throws: DatabaseError(code: 8)) { try await test.queue.resume(jobs[0]) }
