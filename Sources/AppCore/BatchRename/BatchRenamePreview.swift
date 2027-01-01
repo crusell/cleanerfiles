@@ -18,7 +18,9 @@ public enum BatchRenameProblem: Hashable, Sendable {
 }
 
 /// One row of the preview.
-public struct BatchRenameRow: Equatable, Sendable {
+public struct BatchRenameRow: Equatable, Sendable, Identifiable {
+    /// The place of the item in the pane's sort order.
+    public let id: Int
     public let oldName: FileName
     public let newName: String
     /// The first Replace Text rule, counted from 0, that found nothing in the name.
@@ -36,6 +38,12 @@ public struct BatchRenamePreview: Equatable, Sendable {
     /// False while only some rows are there, and until problems have been looked for.
     public let isComplete: Bool
 
+    /// Counted once, when the problems are looked for.
+    public private(set) var changedCount = 0
+    public private(set) var problemCount = 0
+    public private(set) var duplicateCount = 0
+    public private(set) var takenCount = 0
+
     public static let empty = BatchRenamePreview(rows: [], ruleProblems: [:], isComplete: false)
 
     init(rows: [BatchRenameRow], ruleProblems: [Int: RenameRule.Problem], isComplete: Bool) {
@@ -44,8 +52,6 @@ public struct BatchRenamePreview: Equatable, Sendable {
         self.isComplete = isComplete
     }
 
-    public var problemCount: Int { rows.count { $0.problem != nil } }
-    public var changedCount: Int { rows.count { !$0.isUnchanged } }
     /// Whether Rename can be chosen.
     public var canApply: Bool { isComplete && ruleProblems.isEmpty && problemCount == 0 && changedCount > 0 }
 
@@ -53,11 +59,17 @@ public struct BatchRenamePreview: Equatable, Sendable {
     static func rows(
         _ items: ArraySlice<(FileName, RenameItem)>, rules: CompiledRules
     ) -> [BatchRenameRow] {
-        items.indices.map { index in
+        var rows: [BatchRenameRow] = []
+        rows.reserveCapacity(items.count)
+        for index in items.indices {
+            // A result that a newer one has replaced is not finished.
+            if index % 512 == 0, Task.isCancelled { return rows }
             let (name, item) = items[index]
             let result = rules.apply(to: item, at: index)
-            return BatchRenameRow(oldName: name, newName: result.name, unmatchedRule: result.unmatchedRule)
+            rows.append(
+                BatchRenameRow(id: index, oldName: name, newName: result.name, unmatchedRule: result.unmatchedRule))
         }
+        return rows
     }
 
     /// `folder`: every entry of the folder, hidden ones included. Checks for cancellation between the steps.
@@ -75,6 +87,7 @@ public struct BatchRenamePreview: Equatable, Sendable {
 
     /// Marks each row whose new name cannot be used.
     mutating func findProblems(in folder: [FileName], caseSensitive: Bool) {
+        (changedCount, problemCount, duplicateCount, takenCount) = (0, 0, 0, 0)
         let comparison = NameComparison(caseSensitive: caseSensitive)
         let renamed = Set(rows.lazy.filter { !$0.isUnchanged }.map(\.oldName))
         // Those that keep their names keep them taken.
@@ -95,7 +108,7 @@ public struct BatchRenamePreview: Equatable, Sendable {
         for index in rows.indices {
             guard let key = keys[index] else { continue }
             let name = rows[index].newName
-            rows[index].problem =
+            let problem: BatchRenameProblem? =
                 if let problem = Self.problem(with: name) {
                     problem
                 } else if counts[key, default: 0] > 1 {
@@ -105,6 +118,11 @@ public struct BatchRenamePreview: Equatable, Sendable {
                 } else {
                     nil
                 }
+            rows[index].problem = problem
+            changedCount += 1
+            if problem != nil { problemCount += 1 }
+            if problem == .duplicate { duplicateCount += 1 }
+            if problem == .existsInFolder { takenCount += 1 }
         }
     }
 

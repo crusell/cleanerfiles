@@ -115,28 +115,19 @@ enum BatchRenameTexts {
     }
 
     /// What the footer says is wrong, and how to fix it. nil when nothing is.
-    @MainActor static func problem(in model: BatchRenameModel) -> String? {
-        if let error = model.submitError {
+    static func problem(_ status: BatchRenameModel.Status) -> String? {
+        switch status {
+        case .submitFailed(let error):
             let reason = error.transferReason ?? text("batchRename.outcome.failed")
             return String(localized: "batchRename.footer.notStarted \(reason)", bundle: .module)
+        case .failed(let count): return String(localized: "batchRename.footer.failed \(count)", bundle: .module)
+        case .ruleProblem(let rule): return String(localized: "batchRename.footer.rule \(rule + 1)", bundle: .module)
+        case .duplicates(let count):
+            return String(localized: "batchRename.footer.duplicate \(count)", bundle: .module)
+        case .taken(let count): return String(localized: "batchRename.footer.existsInFolder \(count)", bundle: .module)
+        case .invalid(let count): return String(localized: "batchRename.footer.invalid \(count)", bundle: .module)
+        case .nothingChanges, .ready, .working: return nil
         }
-        if case .ended = model.phase, model.failedCount > 0 {
-            return String(localized: "batchRename.footer.failed \(model.failedCount)", bundle: .module)
-        }
-        guard model.phase == .editing else { return nil }
-        let preview = model.preview
-        if let rule = preview.ruleProblems.keys.min() {
-            return String(localized: "batchRename.footer.rule \(rule + 1)", bundle: .module)
-        }
-        guard preview.isComplete else { return nil }
-        let rows = preview.rows
-        let duplicates = rows.count { $0.problem == .duplicate }
-        if duplicates > 0 { return String(localized: "batchRename.footer.duplicate \(duplicates)", bundle: .module) }
-        let taken = rows.count { $0.problem == .existsInFolder }
-        if taken > 0 { return String(localized: "batchRename.footer.existsInFolder \(taken)", bundle: .module) }
-        let invalid = preview.problemCount
-        if invalid > 0 { return String(localized: "batchRename.footer.invalid \(invalid)", bundle: .module) }
-        return nil
     }
 
     static func noConflicts(isUndoable: Bool) -> String {

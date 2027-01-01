@@ -24,6 +24,23 @@ public final class BatchRenameModel: Identifiable {
         case failed(VFSError?)
         case cancelled
         case waiting
+
+        public var isFailed: Bool { if case .failed = self { true } else { false } }
+    }
+
+    /// What the footer says, most important first.
+    public enum Status: Equatable, Sendable {
+        case submitFailed(VFSError)
+        case failed(Int)
+        /// The index of the first rule that cannot be used.
+        case ruleProblem(Int)
+        case duplicates(Int)
+        case taken(Int)
+        case invalid(Int)
+        case nothingChanges
+        case ready
+        /// Nothing to say: the preview is being computed, or the job runs.
+        case working
     }
 
     public let id = UUID()
@@ -33,14 +50,17 @@ public final class BatchRenameModel: Identifiable {
     public var rules: [RenameRule] = [.replaceText(RenameRule.ReplaceText())] {
         didSet { if rules != oldValue { recompute() } }
     }
-    public private(set) var preview = BatchRenamePreview.empty
-    /// The rows the table shows. They are computed before the others.
-    public var visibleRows = 0..<40 {
-        didSet { if visibleRows != oldValue && !preview.isComplete { recompute() } }
+    public private(set) var preview = BatchRenamePreview.empty {
+        didSet { if preview.ruleProblems != ruleProblems { ruleProblems = preview.ruleProblems } }
     }
+    /// Those of `preview`, kept apart so that the rules are not drawn again for each new preview.
+    public private(set) var ruleProblems: [Int: RenameRule.Problem] = [:]
     public private(set) var phase = Phase.editing
     /// By the old name. Empty until the job has ended without renaming everything.
-    public private(set) var outcomes: [FileName: Outcome] = [:]
+    public private(set) var outcomes: [FileName: Outcome] = [:] {
+        didSet { failedCount = outcomes.values.count(where: \.isFailed) }
+    }
+    public private(set) var failedCount = 0
     /// Why the job could not be submitted.
     public private(set) var submitError: VFSError?
     /// The undo step of a rename covers the local file system only (transfers.md section 20.4).
@@ -57,8 +77,11 @@ public final class BatchRenameModel: Identifiable {
     @ObservationIgnored private let fileSystem: (any FileSystem)?
     @ObservationIgnored private var computation: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var reading: Task<Void, Never>?
     /// Whether the job has had a row in the queue.
     @ObservationIgnored private var hasRow = false
+    /// The rows that the table shows first, computed before the others.
+    private static let visibleRows = 0..<40
     /// Raised by each change, so that a late result is dropped.
     @ObservationIgnored private var generation = 0
 
@@ -94,7 +117,16 @@ public final class BatchRenameModel: Identifiable {
     package func folderChanged(_ names: [FileName]) {
         guard names != folderNames else { return }
         folderNames = names
-        recompute()
+        guard phase == .editing, preview.isComplete else { return recompute() }
+        // The new names stay: only the problems are looked for again.
+        computation?.cancel()
+        generation += 1
+        let (generation, preview, caseSensitive) = (generation, preview, caseSensitive)
+        computation = Task { [weak self] in
+            let found = await Self.problems(of: preview, in: names, caseSensitive: caseSensitive)
+            guard let self, self.generation == generation else { return }
+            self.preview = found
+        }
     }
 
     // MARK: - Rules
@@ -131,7 +163,7 @@ public final class BatchRenameModel: Identifiable {
         generation += 1
         let generation = generation
         let (items, rules, folder, caseSensitive, timeZone) = (items, rules, folderNames, caseSensitive, timeZone)
-        let visible = visibleRows.clamped(to: 0..<items.count)
+        let visible = Self.visibleRows.clamped(to: 0..<items.count)
         let earlier = preview.rows
         computation = Task { [weak self] in
             if !visible.isEmpty, visible.count < items.count {
@@ -167,6 +199,14 @@ public final class BatchRenameModel: Identifiable {
             items: items, rules: rules, folder: folder, caseSensitive: caseSensitive, timeZone: timeZone)
     }
 
+    @concurrent private static func problems(
+        of preview: BatchRenamePreview, in folder: [FileName], caseSensitive: Bool
+    ) async -> BatchRenamePreview {
+        var preview = preview
+        preview.findProblems(in: folder, caseSensitive: caseSensitive)
+        return preview
+    }
+
     /// The visible rows, and the others as they were, or unchanged.
     private static func partial(
         _ rows: [BatchRenameRow], at visible: Range<Int>, items: [(FileName, RenameItem)],
@@ -175,7 +215,7 @@ public final class BatchRenameModel: Identifiable {
         var all =
             earlier.count == items.count
             ? earlier
-            : items.map { BatchRenameRow(oldName: $0.0, newName: $0.1.name, unmatchedRule: nil) }
+            : items.enumerated().map { BatchRenameRow(id: $0, oldName: $1.0, newName: $1.1.name, unmatchedRule: nil) }
         all.replaceSubrange(visible, with: rows)
         return BatchRenamePreview(rows: all, ruleProblems: [:], isComplete: false)
     }
@@ -184,9 +224,8 @@ public final class BatchRenameModel: Identifiable {
 
     /// Submits one `renameBatch` job with every pair whose name changes.
     public func apply() {
-        guard canApply, let transfers else { return }
+        guard canApply, let transfers, let fileSystem else { return }
         let changed = preview.rows.filter { !$0.isUnchanged }.map { ($0.oldName, $0.newName) }
-        guard let fileSystem else { return }
         phase = .submitting
         submitError = nil
         let (folder, window) = (folder, window)
@@ -235,8 +274,17 @@ public final class BatchRenameModel: Identifiable {
         Task { await transfers.retryFailed(job) }
     }
 
-    public var failedCount: Int {
-        outcomes.values.count { if case .failed = $0 { true } else { false } }
+    /// What the footer says.
+    public var status: Status {
+        if let submitError { return .submitFailed(submitError) }
+        if case .ended = phase, failedCount > 0 { return .failed(failedCount) }
+        guard phase == .editing else { return .working }
+        if let rule = ruleProblems.keys.min() { return .ruleProblem(rule) }
+        guard preview.isComplete else { return .working }
+        if preview.duplicateCount > 0 { return .duplicates(preview.duplicateCount) }
+        if preview.takenCount > 0 { return .taken(preview.takenCount) }
+        if preview.problemCount > 0 { return .invalid(preview.problemCount) }
+        return preview.changedCount == 0 ? .nothingChanges : .ready
     }
 
     /// Items done, and all items, while the job runs.
@@ -248,6 +296,7 @@ public final class BatchRenameModel: Identifiable {
     public func close() {
         computation?.cancel()
         following?.cancel()
+        reading?.cancel()
         onClose?()
     }
 
@@ -278,11 +327,14 @@ public final class BatchRenameModel: Identifiable {
         phase = .ended(job)
         // A cancel can give files of a swap their old names back just after the end, so the items are read on
         // every later change too.
-        Task { await readOutcomes(of: job) }
+        reading?.cancel()
+        reading = Task { await readOutcomes(of: job) }
     }
 
     private func readOutcomes(of job: JobID) async {
-        guard let transfers, let items = try? await transfers.allItems(of: job), phase == .ended(job) else { return }
+        guard let transfers, let items = try? await transfers.allItems(of: job), !Task.isCancelled,
+            phase == .ended(job)
+        else { return }
         var outcomes: [FileName: Outcome] = [:]
         for item in items {
             guard let name = item.source?.path.components.last else { continue }
@@ -299,15 +351,10 @@ public final class BatchRenameModel: Identifiable {
 }
 
 extension RenameItem {
-    init(_ entry: Entry) {
+    /// The dates are those that the pane's Date columns show.
+    init(_ entry: Entry, timeZone: TimeZone = .current) {
         self.init(
-            name: entry.name.display, isFolder: entry.isFolder, modified: entry.modified.map(Date.init),
-            created: entry.created.map(Date.init))
-    }
-}
-
-extension Date {
-    init(_ timestamp: Timestamp) {
-        self.init(timeIntervalSince1970: Double(timestamp.seconds) + Double(timestamp.nanoseconds) / 1e9)
+            name: entry.name.display, isFolder: entry.isFolder, modified: entry.modified?.shownDate(in: timeZone),
+            created: entry.created?.shownDate(in: timeZone))
     }
 }

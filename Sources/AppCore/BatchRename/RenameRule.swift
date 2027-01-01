@@ -95,6 +95,34 @@ public enum RenameRule: Equatable, Sendable {
         }
     }
 
+    /// The type of a rule, for the pop-up that chooses it.
+    public enum Kind: Sendable, CaseIterable {
+        case replaceText, addText, number, changeCase, date, removeCharacters
+
+        /// A new rule of this type.
+        public var empty: RenameRule {
+            switch self {
+            case .replaceText: .replaceText(ReplaceText())
+            case .addText: .addText(AddText())
+            case .number: .number(Number())
+            case .changeCase: .changeCase(ChangeCase())
+            case .date: .date(InsertDate())
+            case .removeCharacters: .removeCharacters(RemoveCharacters())
+            }
+        }
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .replaceText: .replaceText
+        case .addText: .addText
+        case .number: .number
+        case .changeCase: .changeCase
+        case .date: .date
+        case .removeCharacters: .removeCharacters
+        }
+    }
+
     /// Why a rule cannot be used. Its text is the app's own, never that of the system.
     public enum Problem: Equatable, Sendable {
         case unmatchedParenthesis
@@ -143,8 +171,13 @@ struct CompiledRules {
     private enum Step {
         case plain(RenameRule.ReplaceText)
         case pattern(NSRegularExpression, template: String)
-        case rule(RenameRule)
+        case addText(RenameRule.AddText)
+        case number(RenameRule.Number)
+        case changeCase(RenameRule.ChangeCase)
         case date(RenameRule.InsertDate, DateFormatter)
+        case removeCharacters(RenameRule.RemoveCharacters)
+        /// A rule that cannot be used, kept so that the steps have the indexes of the rules.
+        case skip
     }
 
     private let steps: [Step]
@@ -171,8 +204,7 @@ struct CompiledRules {
                 } catch {
                     problems[index] =
                         Self.hasUnmatchedParenthesis(replace.find) ? .unmatchedParenthesis : .invalidRegularExpression
-                    // Keeps the indexes of the steps those of the rules.
-                    steps.append(.rule(.addText(RenameRule.AddText())))
+                    steps.append(.skip)
                 }
             case .replaceText(let replace): steps.append(.plain(replace))
             case .date(let date):
@@ -181,7 +213,10 @@ struct CompiledRules {
                 formatter.timeZone = timeZone
                 formatter.dateFormat = date.format
                 steps.append(.date(date, formatter))
-            default: steps.append(.rule(rule))
+            case .addText(let add): steps.append(.addText(add))
+            case .number(let number): steps.append(.number(number))
+            case .changeCase(let change): steps.append(.changeCase(change))
+            case .removeCharacters(let remove): steps.append(.removeCharacters(remove))
             }
         }
         self.steps = steps
@@ -213,30 +248,26 @@ struct CompiledRules {
             case .date(let date, let formatter):
                 guard let when = date.source == .modified ? item.modified : item.created else { continue }
                 parts.stem = Self.place(formatter.string(from: when), date.position, separator: "", in: parts.stem)
-            case .rule(let rule): Self.apply(rule, to: &parts, at: index)
+            case .addText(let add):
+                parts.stem = add.side == .before ? add.text + parts.stem : parts.stem + add.text
+            case .number(let number):
+                let value = number.start + index
+                let digits = String(value.magnitude)
+                let padded = String(repeating: "0", count: max(number.digits - digits.count, 0)) + digits
+                let text = (value < 0 ? "-" : "") + padded
+                parts.stem = Self.place(text, number.position, separator: number.separator, in: parts.stem)
+            case .changeCase(let change):
+                if change.part != .nameExtension { parts.stem = Self.convert(parts.stem, change.style) }
+                if change.part != .name {
+                    parts.nameExtension = parts.nameExtension.map { Self.convert($0, change.style) }
+                }
+            case .removeCharacters(let remove):
+                let count = max(remove.count, 0)
+                parts.stem = String(remove.side == .start ? parts.stem.dropFirst(count) : parts.stem.dropLast(count))
+            case .skip: break
             }
         }
         return Result(name: parts.joined, unmatchedRule: unmatched)
-    }
-
-    private static func apply(_ rule: RenameRule, to parts: inout NameParts, at index: Int) {
-        switch rule {
-        case .addText(let add):
-            parts.stem = add.side == .before ? add.text + parts.stem : parts.stem + add.text
-        case .number(let number):
-            let value = number.start + index
-            let digits = String(value.magnitude)
-            let padded = String(repeating: "0", count: max(number.digits - digits.count, 0)) + digits
-            let text = (value < 0 ? "-" : "") + padded
-            parts.stem = place(text, number.position, separator: number.separator, in: parts.stem)
-        case .changeCase(let change):
-            if change.part != .nameExtension { parts.stem = convert(parts.stem, change.style) }
-            if change.part != .name { parts.nameExtension = parts.nameExtension.map { convert($0, change.style) } }
-        case .removeCharacters(let remove):
-            let count = max(remove.count, 0)
-            parts.stem = String(remove.side == .start ? parts.stem.dropFirst(count) : parts.stem.dropLast(count))
-        case .replaceText, .date: break
-        }
     }
 
     private static func place(

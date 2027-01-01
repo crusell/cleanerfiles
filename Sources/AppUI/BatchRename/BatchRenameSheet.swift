@@ -56,32 +56,6 @@ private struct RuleList: View {
     }
 }
 
-private enum RuleKind: CaseIterable, Hashable {
-    case replaceText, addText, number, changeCase, date, removeCharacters
-
-    init(_ rule: RenameRule) {
-        switch rule {
-        case .replaceText: self = .replaceText
-        case .addText: self = .addText
-        case .number: self = .number
-        case .changeCase: self = .changeCase
-        case .date: self = .date
-        case .removeCharacters: self = .removeCharacters
-        }
-    }
-
-    var empty: RenameRule {
-        switch self {
-        case .replaceText: .replaceText(.init())
-        case .addText: .addText(.init())
-        case .number: .number(.init())
-        case .changeCase: .changeCase(.init())
-        case .date: .date(.init())
-        case .removeCharacters: .removeCharacters(.init())
-        }
-    }
-}
-
 private struct RuleRow: View {
     let model: BatchRenameModel
     let index: Int
@@ -99,12 +73,12 @@ private struct RuleRow: View {
                 .accessibilityLabel(BatchRenameTexts.text("batchRename.rule.move"))
             Picker(
                 BatchRenameTexts.text("batchRename.rule.type"),
-                selection: Binding(get: { RuleKind(rule) }, set: { binding.wrappedValue = $0.empty })
+                selection: Binding(get: { rule.kind }, set: { binding.wrappedValue = $0.empty })
             ) {
-                ForEach(RuleKind.allCases, id: \.self) { Text(verbatim: BatchRenameTexts.kind($0.empty)) }
+                ForEach(RenameRule.Kind.allCases, id: \.self) { Text(verbatim: BatchRenameTexts.kind($0.empty)) }
             }
             .labelsHidden().fixedSize()
-            RuleFields(rule: binding, problem: model.preview.ruleProblems[index])
+            RuleFields(rule: binding, problem: model.ruleProblems[index])
             Spacer(minLength: 0)
             Button {
                 model.removeRule(at: index)
@@ -132,44 +106,49 @@ private struct RuleFields: View {
         switch rule {
         case .replaceText(let replace): replaceFields(replace)
         case .addText(let add):
-            field("batchRename.field.text", add.text) { rule = .addText(.init(text: $0, side: add.side)) }
-            menu(RenameRule.AddText.Side.allCases, add.side, BatchRenameTexts.side) {
-                rule = .addText(.init(text: add.text, side: $0))
+            field("batchRename.field.text", add.text) { text in update(add, RenameRule.addText) { $0.text = text } }
+            menu(RenameRule.AddText.Side.allCases, add.side, BatchRenameTexts.side) { side in
+                update(add, RenameRule.addText) { $0.side = side }
             }
         case .number(let number): numberFields(number)
         case .changeCase(let change):
-            menu(RenameRule.ChangeCase.Style.allCases, change.style, BatchRenameTexts.style) {
-                rule = .changeCase(.init(style: $0, part: change.part))
+            menu(RenameRule.ChangeCase.Style.allCases, change.style, BatchRenameTexts.style) { style in
+                update(change, RenameRule.changeCase) { $0.style = style }
             }
-            menu(RenameRule.ChangeCase.Part.allCases, change.part, BatchRenameTexts.part) {
-                rule = .changeCase(.init(style: change.style, part: $0))
+            menu(RenameRule.ChangeCase.Part.allCases, change.part, BatchRenameTexts.part) { part in
+                update(change, RenameRule.changeCase) { $0.part = part }
             }
         case .date(let date):
-            menu(RenameRule.InsertDate.Source.allCases, date.source, BatchRenameTexts.source) {
-                rule = .date(.init(source: $0, format: date.format, position: date.position))
+            menu(RenameRule.InsertDate.Source.allCases, date.source, BatchRenameTexts.source) { source in
+                update(date, RenameRule.date) { $0.source = source }
             }
-            field("batchRename.field.format", date.format) {
-                rule = .date(.init(source: date.source, format: $0, position: date.position))
+            field("batchRename.field.format", date.format) { format in
+                update(date, RenameRule.date) { $0.format = format }
             }
-            menu(RenameRule.Position.allCases, date.position, BatchRenameTexts.position) {
-                rule = .date(.init(source: date.source, format: date.format, position: $0))
+            menu(RenameRule.Position.allCases, date.position, BatchRenameTexts.position) { position in
+                update(date, RenameRule.date) { $0.position = position }
             }
         case .removeCharacters(let remove):
-            menu(RenameRule.RemoveCharacters.Side.allCases, remove.side, BatchRenameTexts.removeSide) {
-                rule = .removeCharacters(.init(side: $0, count: remove.count))
+            menu(RenameRule.RemoveCharacters.Side.allCases, remove.side, BatchRenameTexts.removeSide) { side in
+                update(remove, RenameRule.removeCharacters) { $0.side = side }
             }
-            count("batchRename.field.count", remove.count, in: 0...255) {
-                rule = .removeCharacters(.init(side: remove.side, count: $0))
+            count("batchRename.field.count", remove.count, in: 0...255) { count in
+                update(remove, RenameRule.removeCharacters) { $0.count = count }
             }
         }
     }
 
+    /// Sets the rule to `value` changed by `change`.
+    private func update<Value>(_ value: Value, _ wrap: (Value) -> RenameRule, _ change: (inout Value) -> Void) {
+        var value = value
+        change(&value)
+        rule = wrap(value)
+    }
+
     @ViewBuilder private func replaceFields(_ replace: RenameRule.ReplaceText) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            field("batchRename.field.find", replace.find) {
-                var new = replace
-                new.find = $0
-                rule = .replaceText(new)
+            field("batchRename.field.find", replace.find) { find in
+                update(replace, RenameRule.replaceText) { $0.find = find }
             }
             .overlay(alignment: .bottom) {
                 if problem != nil { Rectangle().fill(.red).frame(height: 1) }
@@ -178,30 +157,20 @@ private struct RuleFields: View {
                 Text(verbatim: BatchRenameTexts.ruleProblem(problem)).font(.caption).foregroundStyle(.red)
             }
         }
-        field("batchRename.field.replacement", replace.replacement) {
-            var new = replace
-            new.replacement = $0
-            rule = .replaceText(new)
+        field("batchRename.field.replacement", replace.replacement) { replacement in
+            update(replace, RenameRule.replaceText) { $0.replacement = replacement }
         }
         Toggle(
             BatchRenameTexts.text("batchRename.field.regex"),
             isOn: Binding(
                 get: { replace.isRegularExpression },
-                set: {
-                    var new = replace
-                    new.isRegularExpression = $0
-                    rule = .replaceText(new)
-                }))
+                set: { isOn in update(replace, RenameRule.replaceText) { $0.isRegularExpression = isOn } }))
         Menu {
             Toggle(
                 BatchRenameTexts.text("batchRename.field.caseSensitive"),
                 isOn: Binding(
                     get: { replace.isCaseSensitive },
-                    set: {
-                        var new = replace
-                        new.isCaseSensitive = $0
-                        rule = .replaceText(new)
-                    }))
+                    set: { isOn in update(replace, RenameRule.replaceText) { $0.isCaseSensitive = isOn } }))
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -210,19 +179,17 @@ private struct RuleFields: View {
     }
 
     @ViewBuilder private func numberFields(_ number: RenameRule.Number) -> some View {
-        count("batchRename.field.start", number.start, in: 0...999_999) {
-            rule = .number(
-                .init(start: $0, digits: number.digits, position: number.position, separator: number.separator))
+        count("batchRename.field.start", number.start, in: 0...999_999) { start in
+            update(number, RenameRule.number) { $0.start = start }
         }
-        count("batchRename.field.digits", number.digits, in: 1...9) {
-            rule = .number(
-                .init(start: number.start, digits: $0, position: number.position, separator: number.separator))
+        count("batchRename.field.digits", number.digits, in: 1...9) { digits in
+            update(number, RenameRule.number) { $0.digits = digits }
         }
-        menu(RenameRule.Position.allCases, number.position, BatchRenameTexts.position) {
-            rule = .number(.init(start: number.start, digits: number.digits, position: $0, separator: number.separator))
+        menu(RenameRule.Position.allCases, number.position, BatchRenameTexts.position) { position in
+            update(number, RenameRule.number) { $0.position = position }
         }
-        field("batchRename.field.separator", number.separator) {
-            rule = .number(.init(start: number.start, digits: number.digits, position: number.position, separator: $0))
+        field("batchRename.field.separator", number.separator) { separator in
+            update(number, RenameRule.number) { $0.separator = separator }
         }
         .frame(width: 60)
     }
@@ -263,43 +230,32 @@ private struct RuleFields: View {
 
 // MARK: - Preview
 
-private struct PreviewRow: Identifiable {
-    let id: Int
-    let row: BatchRenameRow
-    let outcome: BatchRenameModel.Outcome?
-}
-
 private struct PreviewTable: View {
     let model: BatchRenameModel
 
-    private var rows: [PreviewRow] {
-        model.preview.rows.enumerated().map { PreviewRow(id: $0, row: $1, outcome: model.outcomes[$1.oldName]) }
-    }
-
     var body: some View {
-        Table(rows) {
-            TableColumn(BatchRenameTexts.text("batchRename.column.current")) { item in
-                Text(verbatim: VisibleName.isolated(item.row.oldName.display)).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(item.row.isUnchanged ? .secondary : .primary)
+        // The rows go to the table as they are: only the cells it shows look up their outcomes.
+        Table(model.preview.rows) {
+            TableColumn(BatchRenameTexts.text("batchRename.column.current")) { row in
+                Text(verbatim: VisibleName.isolated(row.oldName.display)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(row.isUnchanged ? .secondary : .primary)
             }
-            TableColumn(BatchRenameTexts.text("batchRename.column.new")) { item in
-                Text(verbatim: VisibleName.isolated(item.row.newName)).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(
-                        item.row.problem != nil || isFailed(item.outcome)
-                            ? Color.red : item.row.isUnchanged ? .secondary : .primary)
+            TableColumn(BatchRenameTexts.text("batchRename.column.new")) { row in
+                Text(verbatim: VisibleName.isolated(row.newName)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(isBad(row) ? Color.red : row.isUnchanged ? .secondary : .primary)
             }
-            TableColumn(BatchRenameTexts.text("batchRename.column.note")) { item in
-                if let note = BatchRenameTexts.note(item.row, item.outcome) {
+            TableColumn(BatchRenameTexts.text("batchRename.column.note")) { row in
+                if let note = BatchRenameTexts.note(row, model.outcomes[row.oldName]) {
                     Text(verbatim: note).lineLimit(1).help(note)
-                        .foregroundStyle(item.row.problem != nil || isFailed(item.outcome) ? Color.red : .secondary)
+                        .foregroundStyle(isBad(row) ? Color.red : .secondary)
                 }
             }
         }
         .frame(minHeight: 200)
     }
 
-    private func isFailed(_ outcome: BatchRenameModel.Outcome?) -> Bool {
-        if case .failed = outcome { true } else { false }
+    private func isBad(_ row: BatchRenameRow) -> Bool {
+        row.problem != nil || model.outcomes[row.oldName]?.isFailed == true
     }
 }
 
@@ -337,19 +293,20 @@ private struct Footer: View {
     }
 
     @ViewBuilder private var status: some View {
-        if let text = BatchRenameTexts.problem(in: model) {
+        let status = model.status
+        if let text = BatchRenameTexts.problem(status) {
             Label {
                 Text(verbatim: text)
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
             }
-        } else if model.phase == .editing, model.preview.canApply {
+        } else if status == .ready {
             Label {
                 Text(verbatim: BatchRenameTexts.noConflicts(isUndoable: model.isUndoable))
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
-        } else if model.phase == .editing, model.preview.isComplete, model.preview.changedCount == 0 {
+        } else if status == .nothingChanges {
             Text("batchRename.hint", bundle: .module).foregroundStyle(.secondary)
         }
     }
