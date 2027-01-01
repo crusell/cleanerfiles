@@ -31,21 +31,6 @@ import VFS
     }
 }
 
-/// SwiftUI draws its check boxes itself, without an AppKit control, so they are used as VoiceOver does.
-@MainActor private func checkBoxes(of panel: NSPanel) -> [NSObject] {
-    _ = panel.elements
-    func value(_ name: String, of object: NSObject) -> Any? {
-        let selector = NSSelectorFromString(name)
-        return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
-    }
-    func all(_ object: Any) -> [NSObject] {
-        guard let object = object as? NSObject else { return [] }
-        let isBox = value("accessibilityRole", of: object) as? String == NSAccessibility.Role.checkBox.rawValue
-        return (isBox ? [object] : []) + (value("accessibilityChildren", of: object) as? [Any] ?? []).flatMap(all)
-    }
-    return panel.contentView.map { all($0) } ?? []
-}
-
 private func server(
     _ name: String, _ protocol: ConnectionProtocol = .sftp, user: String? = nil, group: UUID? = nil
 ) -> ConnectionSpec {
@@ -76,7 +61,7 @@ struct Unit_App_ConnectionsWindow {
         let group = ConnectionGroup(name: "Production")
         try await save(
             [server("web", user: "deploy", group: group.id), server("backup", .scp)], groups: [group], in: fixture)
-        let panel = screen(ConnectionsWindow(model: fixture.model))
+        let panel = screen(ConnectionsWindow(windows: fixture.windows))
         func shows(_ text: String) -> Bool { rows(of: panel).contains { $0.contains(text) } }
 
         try await wait("The rows") { shows("web") && shows("backup") }
@@ -101,7 +86,7 @@ struct Unit_App_ConnectionsWindow {
     @Test("With nothing saved the list offers Add Connection and Import…, and the editor area is empty")
     func empty() async throws {
         let fixture = try await ConnectionsFixture()
-        let panel = screen(ConnectionsWindow(model: fixture.model))
+        let panel = screen(ConnectionsWindow(windows: fixture.windows))
         try await wait("The empty state") { panel.elements.texts.contains("No Connections") }
         let elements = panel.elements
         #expect(elements.texts.contains("Add a server, or import hosts from ~/.ssh/config."))
@@ -133,6 +118,7 @@ struct Unit_App_ConnectionsWindow {
                 "Not connected", "Not connected", "Connection failed", "Connecting", "Connecting", "Reconnecting",
                 "Connected",
             ])
+        #expect(marks.map(\.colour) == [.secondary, .secondary, .red, .orange, .orange, .orange, .green])
         // State is not told by colour alone.
         #expect(Set(marks.map(\.symbol)).count == 5)
         for mark in marks { #expect(NSImage(systemSymbolName: mark.symbol, accessibilityDescription: nil) != nil) }
@@ -198,6 +184,47 @@ struct Unit_App_ConnectionsWindow {
         #expect(fixture.list.contents.connections(in: nil).map(\.name) == ["q1"])
     }
 
+    @Test("Connections that are dragged together keep their order, before the first row that is not one of them")
+    func droppingSeveral() async throws {
+        let fixture = try await ConnectionsFixture()
+        let group = ConnectionGroup(name: "G")
+        let (a, b, c) = (server("a", group: group.id), server("b", group: group.id), server("c", group: group.id))
+        let (d, e) = (server("d"), server("e"))
+        try await save([a, b, c, d, e], groups: [group], in: fixture)
+        let actions = ConnectionListActions(model: fixture.model)
+
+        // Before the first row that is not dragged itself.
+        await actions.drop([e, a, d].map(\.id.uuidString), into: group.id, before: 0)
+        #expect(fixture.list.contents.connections(in: group.id).map(\.name) == ["e", "a", "d", "b", "c"])
+        #expect(fixture.list.contents.connections(in: nil).isEmpty)
+    }
+
+    @Test("An import names every field that is not valid as the editor does")
+    func reasons() {
+        for field in ConnectionField.allCases where field != .options && field != .share {
+            #expect(ConnectionEditorField(rawValue: field.rawValue) != nil, "\(field)")
+        }
+        let texts = ConnectionField.allCases.map { ConnectionListTexts.reason(.invalid($0)) }
+        #expect(Set(texts).count == texts.count)
+    }
+
+    @Test("The SSH aliases are read once for the window, not for each selected connection")
+    func aliases() async throws {
+        let fixture = try await ConnectionsFixture()
+        let (first, second) = (server("one"), server("two"))
+        try await save([first, second], in: fixture)
+        func reads() -> Int { fixture.engine.requests.count { $0 == .listSSHConfigHosts } }
+        let panel = screen(ConnectionsWindow(windows: fixture.windows))
+        try await wait("The aliases") { reads() == 1 }
+        for spec in [first, second] {
+            fixture.list.selection = [spec.id]
+            try await wait("The editor") { fixture.model.editor?.draft.id == spec.id }
+            panel.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(reads() == 1)
+    }
+
     @Test("Import of a file that is no export says why, and every failure has a text")
     func failures() async throws {
         let failures: [ConnectionImportChoice.Failure] = [
@@ -247,9 +274,10 @@ struct Unit_App_ConnectionsWindow {
         for text in ["kept", "left", "odd", "Unknown protocol", "Favourite", "Local Folder", "/tmp"] {
             #expect(texts.contains { $0.contains(text) }, "\(text)")
         }
-        let boxes = checkBoxes(of: panel)
+        // SwiftUI draws its check boxes itself, without an AppKit control.
+        let boxes = panel.elements.filter { $0.role == .checkBox }
         try #require(boxes.count == 2)
-        _ = boxes[1].perform(NSSelectorFromString("accessibilityPerformPress"))
+        boxes[1].press()
         panel.pressReturn()
         try await wait("Import") { added != nil }
         await actions.add(try #require(added))
@@ -275,7 +303,7 @@ struct Unit_App_ConnectionsWindow {
     @Test("Closing the window cancels the test")
     func closing() async throws {
         let fixture = try await ConnectionsFixture()
-        let panel = screen(ConnectionsWindow(model: fixture.model))
+        let panel = screen(ConnectionsWindow(windows: fixture.windows))
         fixture.model.add(.sftp)
         try await wait("The editor") { fixture.model.editor != nil }
         let editor = try #require(fixture.model.editor)

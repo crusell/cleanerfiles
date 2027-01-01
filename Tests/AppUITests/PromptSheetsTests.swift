@@ -71,6 +71,25 @@ import VFS
     func type(_ text: String) throws { try #require(sheet).type(text) }
 }
 
+/// What the engine asks. The end of the task is what `EngineClient` makes of a question that is void.
+extension PromptCoordinator {
+    func askHostKey(_ state: HostKeyState, of connection: ConnectionID) -> Task<HostKeyDecision, Never> {
+        let request = HostKeyRequest(
+            connection: connection, host: "web01.example.com", port: 22, keyType: "ED25519",
+            fingerprint: "SHA256:offered", state: state)
+        return Task.immediate { await self.confirmHostKey(request) }
+    }
+
+    /// nil: cancelled.
+    func ask(_ kind: CredentialKind, of connection: ConnectionID) -> Task<String?, Never> {
+        let request = CredentialRequest(kind: kind, fileSystem: .connection(connection), prompt: "Secret:")
+        return Task.immediate {
+            guard case .secret(let secret) = await self.needCredential(request) else { return nil }
+            return secret.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
+        }
+    }
+}
+
 /// A main window with its presenter over a queue of a fake engine.
 @MainActor final class PromptFixture {
     let engine = FakeEngine()
@@ -107,7 +126,7 @@ import VFS
         ) { _ in }
         window = windows.window(UUID())
         window.didOpen()
-        presenter = PromptSheetPresenter(main: window, surroundings: screen.surroundings)
+        presenter = PromptSheetPresenter(source: .init(window), surroundings: screen.surroundings)
     }
 
     func question(_ item: JobItemID = 1, name: String = "a.txt", size: UInt64 = 10) -> Conflict {
@@ -144,21 +163,11 @@ import VFS
 
     /// The engine asks. The end of the task is what `EngineClient` makes of a question that is void.
     func askHostKey(_ state: HostKeyState = .unknown) -> Task<HostKeyDecision, Never> {
-        let request = HostKeyRequest(
-            connection: spec.id, host: spec.host, port: 22, keyType: "ED25519", fingerprint: "SHA256:offered",
-            state: state)
-        return Task.immediate { [coordinator] in await coordinator.confirmHostKey(request) }
+        coordinator.askHostKey(state, of: spec.id)
     }
 
     /// nil: cancelled.
-    func askPassword() -> Task<String?, Never> {
-        let request = CredentialRequest(
-            kind: .password, fileSystem: .connection(spec.id), prompt: "Password:")
-        return Task.immediate { [coordinator] in
-            guard case .secret(let secret) = await coordinator.needCredential(request) else { return nil }
-            return secret.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
-        }
-    }
+    func askPassword() -> Task<String?, Never> { coordinator.ask(.password, of: spec.id) }
 
     /// Only their number, so that no failure shows what is in them.
     var storedItems: Int { keychain.items.count }
@@ -427,7 +436,7 @@ struct Unit_App_PromptSheets {
         // No window is key, so that only the origin decides.
         fixture.screen.key = nil
         otherScreen.key = nil
-        let otherPresenter = PromptSheetPresenter(main: otherWindow, surroundings: otherScreen.surroundings)
+        let otherPresenter = PromptSheetPresenter(source: .init(otherWindow), surroundings: otherScreen.surroundings)
         try await fixture.connect(from: .window(otherWindow.model.id))
         let decision = fixture.askHostKey()
         try await wait("A sheet") { otherScreen.sheet != nil }

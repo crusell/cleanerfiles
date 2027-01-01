@@ -35,8 +35,8 @@ public struct SSHResolvedHost: Sendable, Equatable {
         self.user = user
         // `ssh -G` leaves capitals in an IPv6 address, but the prompts have none.
         self.name = name.lowercased()
-        port = values["port"]?.first.flatMap(UInt16.init) ?? 22
-        knownHostsName = values["hostkeyalias"] != nil || port == 22 ? self.name : "[\(self.name)]:\(port)"
+        port = values["port"]?.first.flatMap(UInt16.init) ?? SSHOptions.defaultPort
+        knownHostsName = values["hostkeyalias"] != nil ? self.name : KnownHost.pattern(host: self.name, port: port)
         keyPaths = (values["identityfile"] ?? []).compactMap { value in
             let parts = value.split(separator: "%%", omittingEmptySubsequences: false)
             guard !parts.contains(where: { $0.contains("%") }) else { return nil }

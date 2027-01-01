@@ -1,7 +1,7 @@
 import AppCore
 import ConnectionStore
 import EngineProtocol
-import Foundation
+import SwiftUI
 import VFS
 
 /// What the list of connections, its dialogs and the import sheet say (ui.md section 7, design-spec.md sections 10.1
@@ -46,24 +46,28 @@ import VFS
 
     struct Status: Equatable {
         let symbol: String
+        /// The symbol already tells the states apart.
+        let colour: Color
         let text: String
     }
 
     /// `isBusy`: the app is testing or opening the connection, which the engine may not have said yet.
     static func status(_ state: ConnectionState?, isBusy: Bool) -> Status {
-        let connecting = Status(symbol: "circle.dotted", text: text("connections.status.connecting"))
+        let connecting = Status(symbol: "circle.dotted", colour: .orange, text: text("connections.status.connecting"))
         if isBusy { return connecting }
         switch state {
         case .connected:
-            return Status(symbol: "checkmark.circle.fill", text: text("connections.status.connected"))
+            return Status(symbol: "checkmark.circle.fill", colour: .green, text: text("connections.status.connected"))
         case .connecting:
             return connecting
         case .reconnecting:
-            return Status(symbol: "arrow.triangle.2.circlepath", text: text("connections.status.reconnecting"))
+            return Status(
+                symbol: "arrow.triangle.2.circlepath", colour: .orange, text: text("connections.status.reconnecting"))
         case .disconnected(.failed):
-            return Status(symbol: "exclamationmark.triangle.fill", text: text("connections.status.failed"))
+            return Status(
+                symbol: "exclamationmark.triangle.fill", colour: .red, text: text("connections.status.failed"))
         case .disconnected, nil:
-            return Status(symbol: "circle", text: text("connections.status.none"))
+            return Status(symbol: "circle", colour: .secondary, text: text("connections.status.none"))
         }
     }
 
@@ -96,21 +100,12 @@ import VFS
         }
     }
 
+    /// As the editor calls it, if it has the field.
     private static func name(_ field: ConnectionField) -> String {
         switch field {
-        case .name: ConnectionEditorTexts.label(.name)
-        case .host: ConnectionEditorTexts.label(.host)
-        case .port: ConnectionEditorTexts.label(.port)
-        case .user: ConnectionEditorTexts.label(.user)
-        case .initialPath: ConnectionEditorTexts.label(.initialPath)
-        case .maxTransferSessions: ConnectionEditorTexts.label(.maxTransferSessions)
-        case .localFolder: ConnectionEditorTexts.label(.localFolder)
-        case .authentication: ConnectionEditorTexts.label(.authentication)
-        case .privateKeyPath: ConnectionEditorTexts.label(.privateKeyPath)
-        case .agentSocketPath: ConnectionEditorTexts.label(.agentSocketPath)
-        case .jumpHost: ConnectionEditorTexts.label(.jumpHost)
         case .options: text("connections.import.field.options")
         case .share: text("connections.import.field.share")
+        default: ConnectionEditorField(rawValue: field.rawValue).map(ConnectionEditorTexts.label) ?? field.rawValue
         }
     }
 }

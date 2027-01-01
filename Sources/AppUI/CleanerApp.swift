@@ -30,7 +30,7 @@ public struct CleanerApp: App {
         .commandsRemoved()
 
         Window(Text("connections.title", bundle: .module), id: ConnectionsWindow.sceneID) {
-            ConnectionsWindow(model: delegate.windows.connections)
+            ConnectionsWindow(windows: delegate.windows)
         }
         .defaultSize(width: 900, height: 640)
         .defaultLaunchBehavior(.suppressed)

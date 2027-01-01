@@ -1845,7 +1845,7 @@
       "comment" : "Connection editor: an empty Initial Folder field.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Home folder of the server" } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Top folder of the server" } }
       }
     },
     "connections.editor.placeholder.jumpHost" : {

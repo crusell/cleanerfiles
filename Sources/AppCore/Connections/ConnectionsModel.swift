@@ -128,7 +128,7 @@ import VFS
     public func startTest() {
         guard let editor, editor.draft.protocol.hasForm, editor.isComplete else { return }
         // What `finish` does at once. The test does not have to wait for the saving.
-        for field in editor.fields { editor.commit(field) }
+        editor.commitAll()
         test.start(editor.draft)
     }
 
@@ -163,8 +163,7 @@ import VFS
     // MARK: - SSH configuration
 
     public func loadSSHAliases() async {
-        let reply = try? await coordinator.send(.listSSHConfigHosts)
-        sshAliases = if case .sshConfigHosts(let aliases) = reply { aliases } else { [] }
+        sshAliases = await coordinator.sshConfigHosts() ?? []
     }
 
     public func readSSHHosts() async throws(ConnectionImportChoice.Failure) -> ConnectionImportChoice {

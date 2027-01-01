@@ -24,8 +24,7 @@ public final class ConnectionEditorModel {
     public private(set) var invalid: Set<ConnectionEditorField>
     /// The last change could not be written to the library.
     public private(set) var couldNotStore = false
-    public private(set) var passwordState = SecretState.none
-    public private(set) var passphraseState = SecretState.none
+    private var secretStates: [ConnectionEditorField: SecretState] = [:]
 
     @ObservationIgnored public weak var undoManager: UndoManager?
     /// After each change by the user, also of text that is not committed yet.
@@ -177,7 +176,7 @@ public final class ConnectionEditorModel {
             options.ssh = ssh
             new.options = .sftp(options)
         case (.scp, var ssh?):
-            if ssh.authentication == .askEachTime { ssh.authentication = .agent }
+            if !`protocol`.allows(ssh.authentication) { ssh.authentication = .agent }
             new.options = .scp(ssh)
         default: new.options = .defaults(for: `protocol`)
         }
@@ -185,8 +184,7 @@ public final class ConnectionEditorModel {
     }
 
     public func choose(_ authentication: SSHAuthentication) {
-        // SCP has no Ask Each Time (protocols.md section 3.7).
-        guard draft.protocol != .scp || authentication != .askEachTime else { return }
+        guard draft.protocol.allows(authentication) else { return }
         var new = draft
         new.options.changeSSH { $0.authentication = authentication }
         change(to: new)
@@ -245,10 +243,10 @@ public final class ConnectionEditorModel {
             }
             for field in [ConnectionEditorField.password, .passphrase]
             where isFirst
-                || Self.request(for: field, in: old)?.reference != Self.request(for: field, in: new)?.reference
+                || Self.item(for: field, in: old)?.reference != Self.item(for: field, in: new)?.reference
             {
                 // What could not be saved was for another key.
-                if field == .passphrase { model.passphraseState = .none }
+                if field == .passphrase { model.secretStates[field] = nil }
                 await model.lookUp(field)
             }
         }
@@ -297,9 +295,14 @@ public final class ConnectionEditorModel {
         }
     }
 
+    /// Commits every field with typed text.
+    func commitAll() {
+        for field in fields { commit(field) }
+    }
+
     /// Commits every field with typed text and waits for the work in the chain.
     public func finish() async {
-        for field in fields { commit(field) }
+        commitAll()
         await lastWork?.value
     }
 
@@ -308,85 +311,77 @@ public final class ConnectionEditorModel {
     package func leave() {
         let undo = undoManager
         undoManager = nil
-        for field in fields { commit(field) }
+        commitAll()
         undo?.removeAllActions(withTarget: self)
     }
 
     // MARK: - Secrets
 
+    public func secretState(of field: ConnectionEditorField) -> SecretState { secretStates[field] ?? .none }
+
     /// Only for a saved connection. Nothing in the editor keeps the secret once the Keychain has answered.
     public func replaceSecret(_ secret: Secret, for field: ConnectionEditorField) {
-        guard isSaved, let (reference, name) = Self.request(for: field, in: draft) else { return }
+        guard isSaved, let (reference, name) = Self.item(for: field, in: draft) else { return }
         onEdit?()
         enqueue { model in
             // Otherwise the secret of a deleted connection would stay until the next launch.
             guard await model.record() != nil else { return }
             do throws(CredentialError) {
                 try await model.coordinator.credentials.save(secret, for: reference, name: name)
-                model.setState(of: field, to: .stored)
+                model.secretStates[field] = .stored
             } catch {
-                model.setState(of: field, to: .notSaved(error))
+                model.secretStates[field] = .notSaved(error)
             }
         }
     }
 
-    public func forgetPassword() {
+    public func forgetSecret(of field: ConnectionEditorField) {
         let id = draft.id
-        forget(.password) { try await $0.forgetPassword(forConnection: id) }
-    }
-
-    public func forgetPassphrase() {
-        guard let path = Self.keyPath(of: draft) else { return }
-        forget(.passphrase) { try await $0.forgetPassphrase(path: path) }
-    }
-
-    private func forget(
-        _ field: ConnectionEditorField, _ body: @escaping @Sendable (CredentialStore) async throws -> Void
-    ) {
+        let keyPath = Self.keyPath(of: draft)
+        guard field == .password || keyPath != nil else { return }
         onEdit?()
         enqueue { model in
-            try? await body(model.coordinator.credentials)
-            model.setState(of: field, to: .none)
+            let credentials = model.coordinator.credentials
+            if field == .password {
+                try? await credentials.forgetPassword(forConnection: id)
+            } else if let keyPath {
+                try? await credentials.forgetPassphrase(path: keyPath)
+            }
+            model.secretStates[field] = nil
             // After a failure it is still there.
             await model.lookUp(field)
         }
     }
 
-    private func setState(of field: ConnectionEditorField, to state: SecretState) {
-        if field == .password { passwordState = state } else { passphraseState = state }
-    }
-
     /// Only asks whether there is a secret, and drops it at once.
     private func lookUp(_ field: ConnectionEditorField) async {
-        guard isSaved, let (reference, _) = Self.request(for: field, in: draft) else {
-            setState(of: field, to: .none)
+        guard isSaved, let (reference, _) = Self.item(for: field, in: draft) else {
+            secretStates[field] = nil
             return
         }
         if case .found = try? await coordinator.credentials.secret(for: reference) {
-            setState(of: field, to: .stored)
-        } else if case .notSaved = field == .password ? passwordState : passphraseState {
+            secretStates[field] = .stored
+        } else if case .notSaved = secretStates[field] {
             // Still true, and the user has to see it.
         } else {
-            setState(of: field, to: .none)
+            secretStates[field] = nil
         }
     }
 
     /// The item that `PromptCoordinator` looks up when the engine asks for this secret, and its name. nil when none may be
     /// stored.
-    private static func request(
+    private static func item(
         for field: ConnectionEditorField, in spec: ConnectionSpec
     ) -> (reference: CredentialReference, name: String)? {
         guard ConnectionEditorField.fields(of: spec).contains(field) else { return nil }
-        let request: CredentialRequest
-        switch field {
-        case .password: request = CredentialRequest(kind: .password, fileSystem: .connection(spec.id), prompt: "")
-        case .passphrase:
-            guard let path = keyPath(of: spec) else { return nil }
-            request = CredentialRequest(
-                kind: .keyPassphrase, fileSystem: .connection(spec.id), prompt: "Enter passphrase for key '\(path)': ")
-        default: return nil
-        }
-        return spec.credentialReference(for: request).map { ($0, spec.credentialName(for: request)) }
+        let keyPath = field == .passphrase ? Self.keyPath(of: spec) : nil
+        let reference =
+            switch field {
+            case .password: spec.passwordReference
+            case .passphrase: keyPath.flatMap(spec.passphraseReference)
+            default: CredentialReference?.none
+            }
+        return reference.map { ($0, spec.credentialName(keyPath: keyPath)) }
     }
 
     /// The path as ssh names it in its prompt, without `~`.
@@ -399,8 +394,7 @@ public final class ConnectionEditorModel {
     private static func address(of spec: ConnectionSpec) -> CredentialReference? {
         var spec = spec
         spec.options.changeSSH { $0.authentication = .password }
-        return spec.credentialReference(
-            for: CredentialRequest(kind: .password, fileSystem: .connection(spec.id), prompt: ""))
+        return spec.passwordReference
     }
 
     // MARK: - Host keys
@@ -408,8 +402,7 @@ public final class ConnectionEditorModel {
     /// The app's own entries for the address of the draft.
     public var hostKeys: [KnownHost] {
         guard draft.options.ssh != nil else { return [] }
-        let host = draft.host.lowercased()
-        let pattern = if let port = draft.port, port != 22 { "[\(host)]:\(port)" } else { host }
+        let pattern = KnownHost.pattern(host: draft.host.lowercased(), port: draft.port ?? SSHOptions.defaultPort)
         return knownHosts.filter { $0.hostPattern.lowercased() == pattern }
     }
 
@@ -435,8 +428,9 @@ public final class ConnectionEditorModel {
             await model.lookUp(.password)
             await model.lookUp(.passphrase)
         }
-        await lastWork?.value
+        // Meanwhile, because the Keychain can take its time.
         await loadKnownHosts()
+        await lastWork?.value
     }
 }
 

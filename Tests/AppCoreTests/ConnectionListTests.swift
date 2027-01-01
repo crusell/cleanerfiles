@@ -117,9 +117,9 @@ final class Unit_App_ConnectionList {
         let first = spec("a")
         let list = try await list([first, spec("b"), spec("c")], groups: [work, home])
 
-        await list.move(first.id, toGroup: nil, at: 2)
+        await list.move([first.id], toGroup: nil, before: nil)
         #expect(shown(list) == [["-", "b", "c", "a"], ["Work"], ["Home"]])
-        await list.move(first.id, toGroup: work.id, at: 0)
+        await list.move([first.id], toGroup: work.id, before: nil)
         #expect(shown(list) == [["-", "b", "c"], ["Work", "a"], ["Home"]])
         await list.moveGroup(home.id, to: 0)
         #expect(shown(list) == [["-", "b", "c"], ["Home"], ["Work", "a"]])
@@ -150,7 +150,7 @@ final class Unit_App_ConnectionList {
         let list = try await list([spec("a")])
 
         let id = try #require(await list.addGroup(named: "Work"))
-        await list.move(list.contents.connections[0].id, toGroup: id, at: 0)
+        await list.move([list.contents.connections[0].id], toGroup: id, before: nil)
         await list.renameGroup(id, to: "Office")
         #expect(shown(list) == [["Office", "a"]])
 
@@ -262,7 +262,6 @@ final class Unit_App_ConnectionList {
         await list.deleteGroup(group.id)
         _ = keychain.takeCalls()
         let choice = try await ConnectionImportChoice.read(write(String(decoding: data, as: UTF8.self)))
-        #expect(choice.source == .file)
         #expect(await list.add(choice))
 
         #expect(shown(list) == [["Work", "a"]])
@@ -320,8 +319,7 @@ final class Unit_App_ConnectionList {
 
     @Test func onlyTheChosenConnectionsAreAdded() async throws {
         let list = try await list()
-        var choice = ConnectionImportChoice(
-            ConnectionImport(sshAliases: ["one", "two"]), source: .sshConfig)
+        var choice = ConnectionImportChoice(ConnectionImport(sshAliases: ["one", "two"]))
         choice.chosen.remove(choice.found[0].id)
 
         #expect(await list.add(choice))
@@ -338,7 +336,6 @@ final class Unit_App_ConnectionList {
         try await engine.next(.listSSHConfigHosts).reply(.sshConfigHosts(["alpha", "beta"]))
         let choice = try await asked.value
 
-        #expect(choice.source == .sshConfig)
         #expect(choice.found.map(\.host) == ["alpha", "beta"])
         #expect(choice.found.map(\.protocol) == [.sftp, .sftp])
     }
@@ -367,7 +364,7 @@ final class Unit_App_ConnectionList {
         try await until { list.status == .unreadable }
 
         #expect(await list.addGroup(named: "Work") == nil)
-        #expect(!(await list.add(ConnectionImportChoice(ConnectionImport(sshAliases: ["one"]), source: .sshConfig))))
+        #expect(!(await list.add(ConnectionImportChoice(ConnectionImport(sshAliases: ["one"])))))
         await #expect(throws: (any Error).self) { try await list.exportData(of: nil) }
         #expect(list.couldNotStore)
         #expect(list.sections == [])

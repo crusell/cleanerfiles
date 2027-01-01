@@ -36,12 +36,12 @@ struct ConnectionEditorView: View {
         }
         .onChange(of: undoManager, initial: true) { editor.undoManager = undoManager }
         // A test or a connect can have added a host key or a secret.
-        .onChange(of: model.test.state) { refreshAfter() }
-        .onChange(of: model.connecting) { refreshAfter() }
-        .task {
-            await editor.refresh()
-            await model.loadSSHAliases()
+        .onChange(of: model.test.state) { old, new in
+            // A cancel of a running test ends it too, but not the removal of a result.
+            if old == .testing || new != .idle { refreshAfter() }
         }
+        .onChange(of: model.connecting) { refreshAfter() }
+        .task { await editor.refresh() }
         // The failure belongs to the connection that is left.
         .onDisappear { model.dismissConnectFailure() }
     }

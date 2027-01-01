@@ -109,6 +109,11 @@ public struct KnownHost: Codable, Sendable, Equatable {
         self.fingerprint = fingerprint
         self.trustedAt = trustedAt
     }
+
+    /// The name of a host in known_hosts: `[host]:port` for any port but 22.
+    package static func pattern(host: String, port: UInt16) -> String {
+        port == SSHOptions.defaultPort ? host : "[\(host)]:\(port)"
+    }
 }
 
 /// The secrets the engine can ask the app for (protocols.md section 2.2).

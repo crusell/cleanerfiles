@@ -13,9 +13,7 @@ struct ConnectionSecretField: View {
     @State private var typed = ""
 
     private var isPassword: Bool { field == .password }
-    private var state: ConnectionEditorModel.SecretState {
-        isPassword ? editor.passwordState : editor.passphraseState
-    }
+    private var state: ConnectionEditorModel.SecretState { editor.secretState(of: field) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -49,7 +47,7 @@ struct ConnectionSecretField: View {
                             ? "connections.editor.secret.forgetPassword"
                             : "connections.editor.secret.forgetPassphrase")
                 ) {
-                    if isPassword { editor.forgetPassword() } else { editor.forgetPassphrase() }
+                    editor.forgetSecret(of: field)
                 }
             }
         } else if case .notSaved = state {

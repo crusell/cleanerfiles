@@ -5,13 +5,11 @@ import VFS
 
 /// What an import found, and what of it the user wants (ui.md section 7).
 public struct ConnectionImportChoice: Identifiable, Sendable {
-    public enum Source: Equatable, Sendable { case file, sshConfig }
     public enum Failure: Error, Equatable, Sendable {
         case tooLarge, notAnExport, newerVersion, unreadable, hostsUnavailable
     }
 
     public let id = UUID()
-    public let source: Source
     /// All at first.
     public var chosen: Set<ConnectionID>
     private let imported: ConnectionImport
@@ -20,9 +18,8 @@ public struct ConnectionImportChoice: Identifiable, Sendable {
     public var groups: [ConnectionGroup] { imported.groups }
     public var skipped: [ConnectionImport.Skipped] { imported.skipped }
 
-    package init(_ imported: ConnectionImport, source: Source) {
+    package init(_ imported: ConnectionImport) {
         self.imported = imported
-        self.source = source
         chosen = Set(imported.connections.map(\.id))
     }
 
@@ -45,7 +42,7 @@ public struct ConnectionImportChoice: Identifiable, Sendable {
             throw .unreadable
         }
         do {
-            return ConnectionImportChoice(try ConnectionImport(exportedData: data), source: .file)
+            return ConnectionImportChoice(try ConnectionImport(exportedData: data))
         } catch let error as ConnectionImportError {
             switch error {
             case .tooLarge: throw .tooLarge
@@ -59,10 +56,7 @@ public struct ConnectionImportChoice: Identifiable, Sendable {
 
     /// The host aliases of `~/.ssh/config`, which only the engine reads.
     public static func sshHosts(from coordinator: PromptCoordinator) async throws(Failure) -> ConnectionImportChoice {
-        let send = await coordinator.send
-        guard case .sshConfigHosts(let aliases) = try? await send(.listSSHConfigHosts) else {
-            throw .hostsUnavailable
-        }
-        return ConnectionImportChoice(ConnectionImport(sshAliases: aliases), source: .sshConfig)
+        guard let aliases = await coordinator.sshConfigHosts() else { throw .hostsUnavailable }
+        return ConnectionImportChoice(ConnectionImport(sshAliases: aliases))
     }
 }

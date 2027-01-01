@@ -4,8 +4,9 @@ import EngineProtocol
 import SwiftUI
 import VFS
 
-/// Puts the prompt that `PromptQueue` has for one main window up as its sheet (ui.md sections 8 and 9.2). It never
-/// answers, never activates the app and never makes a window key or main.
+/// Puts the prompt of one window up as its sheet: what `PromptQueue` has for a main window, or the question of a running
+/// Test Connection for the Connections window (ui.md sections 7, 8 and 9.2). It never answers, never activates the app
+/// and never makes a window key or main.
 @MainActor final class PromptSheetPresenter: NSObject {
     /// The state of the windows, which tests replace.
     struct Surroundings {
@@ -28,13 +29,24 @@ import VFS
         var clock: any Clock<Duration> = ContinuousClock()
     }
 
+    /// Where the questions of the window come from, and where the answers go.
+    struct Source {
+        /// The question to show now. The presenter follows what this reads.
+        let question: @MainActor () -> Question?
+        let answer: @MainActor (Prompt.ID, PromptAnswer) -> Void
+        /// nil where no conflict comes.
+        let conflicts: @MainActor () -> ConflictModel?
+    }
+
     /// A prompt that has a sheet.
-    private struct Question {
+    struct Question {
         let prompt: Prompt
         /// Only for a conflict: how many others wait.
         var remaining = 0
 
-        var conflict: Conflict? { if case .conflict(let conflict) = prompt.content { conflict } else { nil } }
+        fileprivate var conflict: Conflict? {
+            if case .conflict(let conflict) = prompt.content { conflict } else { nil }
+        }
     }
 
     private struct Sheet {
@@ -78,13 +90,13 @@ import VFS
     /// The conflict that the sheet that is up asks about.
     var shown: Conflict? { sheet?.question.conflict }
 
-    private weak var main: MainWindow?
+    private let source: Source
     private let surroundings: Surroundings
     private var sheet: Sheet?
     private var isDown = false
 
-    init(main: MainWindow, surroundings: Surroundings) {
-        self.main = main
+    init(source: Source, surroundings: Surroundings) {
+        self.source = source
         self.surroundings = surroundings
         super.init()
         // What can end the wait of a prompt. No timer.
@@ -113,25 +125,16 @@ import VFS
     private func follow() {
         guard !isDown else { return }
         track(for: self) {
-            _ = wanted()
+            _ = source.question()
         } onChange: { presenter in
             Task { [weak presenter] in presenter?.follow() }
         }
         update()
     }
 
-    private func wanted() -> Question? {
-        guard let main, let prompt = main.prompts?.prompt(in: main.model.id) else { return nil }
-        switch prompt.content {
-        case .conflict(let conflict):
-            return main.conflicts.map { Question(prompt: prompt, remaining: $0.remaining(besides: conflict)) }
-        case .request: return Question(prompt: prompt)
-        }
-    }
-
     private func update() {
         guard !isDown else { return }
-        let wanted = wanted()
+        let wanted = source.question()
         if var open = sheet {
             let old = open.question
             if let wanted, wanted.prompt.id == old.prompt.id, surroundings.isShown(open.parent) {
@@ -180,13 +183,13 @@ import VFS
     /// nil for a prompt without a sheet.
     private func content(for question: Question, inputGuard: InputGuard?) -> Root.Content? {
         let id = question.prompt.id
-        let answer: (PromptAnswer) -> Void = { [weak prompts = main?.prompts] in prompts?.answer(id, with: $0) }
+        let answer: (PromptAnswer) -> Void = { [source] in source.answer(id, $0) }
         switch question.prompt.content {
         case .conflict(let conflict):
-            let conflicts = main?.conflicts
+            guard let conflicts = source.conflicts() else { return nil }
             return .conflict(
                 ConflictSheet(
-                    conflict: conflict, job: conflicts?.job(of: conflict), remaining: question.remaining,
+                    conflict: conflict, job: conflicts.job(of: conflict), remaining: question.remaining,
                     answer: { [weak conflicts] in conflicts?.answer(conflict, with: $0, applyToAll: $1) },
                     later: { [weak conflicts] in conflicts?.putAside(conflict.jobID) }))
         case .request(.credential(let question)):
@@ -226,6 +229,32 @@ import VFS
         let sheet = CredentialSheet(content: CredentialSheetContent(question), submit: { _, _ in }, cancel: {})
         open.hosting.rootView = Root(content: .credential(sheet), generation: open.generation + 1)
         open.hosting.view.layoutSubtreeIfNeeded()
+    }
+}
+
+@MainActor extension PromptSheetPresenter.Source {
+    /// The prompts of a main window.
+    init(_ main: MainWindow) {
+        self.init(
+            question: { [weak main] in
+                guard let main, let prompt = main.prompts?.prompt(in: main.model.id) else { return nil }
+                switch prompt.content {
+                case .conflict(let conflict):
+                    return main.conflicts.map {
+                        PromptSheetPresenter.Question(prompt: prompt, remaining: $0.remaining(besides: conflict))
+                    }
+                case .request: return PromptSheetPresenter.Question(prompt: prompt)
+                }
+            },
+            answer: { [weak prompts = main.prompts] in prompts?.answer($0, with: $1) },
+            conflicts: { [weak conflicts = main.conflicts] in conflicts })
+    }
+
+    /// The questions of a running Test Connection. `ConnectionsModel.close()` ends the test, not the presenter.
+    init(_ test: ConnectionTestModel) {
+        self.init(
+            question: { [weak test] in test?.question.map { PromptSheetPresenter.Question(prompt: $0) } },
+            answer: { [weak test] in test?.answer($0, with: $1) }, conflicts: { nil })
     }
 }
 

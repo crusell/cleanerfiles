@@ -127,7 +127,7 @@ struct ConnectionFieldView: View {
         case .group:
             Picker(label, selection: Binding(get: { editor.draft.groupID }, set: { editor.choose(group: $0) })) {
                 Text(verbatim: ConnectionEditorTexts.text("connections.editor.group.none")).tag(UUID?.none)
-                ForEach(model.list.contents.groups.sorted { $0.sortIndex < $1.sortIndex }, id: \.id) { group in
+                ForEach(model.list.contents.sortedGroups) { group in
                     Text(verbatim: VisibleName.isolated(group.name)).tag(UUID?.some(group.id))
                 }
             }
@@ -152,12 +152,11 @@ struct ConnectionFieldView: View {
 
     /// The protocols that have a form, and the one of an imported record of another kind.
     static func protocols(with current: ConnectionProtocol) -> [ConnectionProtocol] {
-        let editable = ConnectionProtocol.allCases.filter(\.hasForm)
+        let editable = ConnectionProtocol.withForm
         return editable.contains(current) ? editable : editable + [current]
     }
 
     static func authentications(of protocol: ConnectionProtocol) -> [SSHAuthentication] {
-        let all: [SSHAuthentication] = [.password, .key, .agent, .askEachTime]
-        return `protocol` == .scp ? all.filter { $0 != .askEachTime } : all
+        [.password, .key, .agent, .askEachTime].filter(`protocol`.allows)
     }
 }

@@ -68,10 +68,7 @@ import VFS
         let shown = list.sections.first { $0.id == group }?.connections.map(\.id) ?? []
         // The list can be filtered, so the place is that of a row, not a number.
         let next = offset.flatMap { shown.dropFirst($0).first { !ids.contains($0) } }
-        for id in ids {
-            let others = list.contents.connections(in: group).map(\.id).filter { $0 != id }
-            await list.move(id, toGroup: group, at: next.flatMap(others.firstIndex) ?? others.count)
-        }
+        if !ids.isEmpty { await list.move(ids, toGroup: group, before: next) }
     }
 
     // MARK: - Export and import
@@ -241,7 +238,7 @@ struct ConnectionListView: View {
     /// A group is dragged by its header onto another one. A connection that is dropped on a header goes to the end of
     /// the group, which also serves an empty group.
     private func header(_ group: ConnectionGroup) -> some View {
-        let order = list.contents.groups.sorted { $0.sortIndex < $1.sortIndex }.map(\.id)
+        let order = list.contents.sortedGroups.map(\.id)
         let index = order.firstIndex(of: group.id) ?? 0
         func move(to index: Int) { Task { await list.moveGroup(group.id, to: index) } }
         return Text(verbatim: VisibleName.isolated(group.name))
@@ -287,7 +284,7 @@ struct ConnectionListView: View {
     private var footer: some View {
         HStack(spacing: 12) {
             Menu {
-                ForEach([ConnectionProtocol.sftp, .scp], id: \.self) { kind in
+                ForEach(ConnectionProtocol.withForm, id: \.self) { kind in
                     Button(ConnectionEditorTexts.name(kind)) { model.add(kind) }
                 }
                 Divider()

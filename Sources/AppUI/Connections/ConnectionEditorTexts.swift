@@ -37,7 +37,7 @@ enum ConnectionEditorTexts {
     /// What an empty field stands for (protocols.md sections 2.1 and 3.7). nil when it stands for nothing.
     static func placeholder(_ field: ConnectionEditorField, of protocol: ConnectionProtocol) -> String? {
         switch field {
-        case .port: `protocol`.hasForm ? "22" : nil
+        case .port: `protocol`.runsOverSSH ? String(SSHOptions.defaultPort) : nil
         case .user: text("connections.editor.placeholder.user")
         case .initialPath: text("connections.editor.placeholder.initialPath")
         case .agentSocketPath: text("connections.editor.placeholder.agentSocketPath")

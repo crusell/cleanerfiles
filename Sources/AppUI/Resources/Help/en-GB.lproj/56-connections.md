@@ -37,7 +37,7 @@ A test always asks for the password or passphrase, also when one is stored in th
 
 ## Connect
 
-Choose **Connect**, or double-click the connection or press Return in the list. The server opens in the active pane of the front main window. If the connection has a **Local Folder**, the other pane shows that folder. If the folder is missing, the other pane stays as it is.
+Choose **Connect**, or double-click the connection or press Return in the list. The server opens in the active pane of the front main window, at its **Initial Folder**, or at the top folder of the server if that field is empty. If the connection has a **Local Folder**, the other pane shows that folder. If the folder is missing, the other pane stays as it is.
 
 ## Duplicate and delete
 

@@ -354,7 +354,7 @@ struct Unit_App_ConnectionEditor {
         model.replaceSecret(fixture.secret("late"), for: .password)
         await model.finish()
         #expect(await fixture.library.contents.connections.isEmpty)
-        #expect(fixture.base.stored.isEmpty && model.passwordState == .none)
+        #expect(fixture.base.stored.isEmpty && model.secretState(of: .password) == .none)
     }
 
     @Test("A library that cannot be written is reported until a save succeeds")
@@ -404,7 +404,7 @@ struct Unit_App_ConnectionEditor {
         model.enter("2222", in: .port)
         await model.finish()
 
-        #expect(model.passwordState == .stored && fixture.base.stored == [marker])
+        #expect(model.secretState(of: .password) == .stored && fixture.base.stored == [marker])
         // The model, its chain and the undo manager have let go of it.
         try await until { fixture.base.erased.values == [marker] }
         var dumped = ""
@@ -437,15 +437,40 @@ struct Unit_App_ConnectionEditor {
         model.enter(path, in: .privateKeyPath)
         model.replaceSecret(fixture.secret("typed"), for: .passphrase)
         await model.finish()
-        #expect(model.ssh?.privateKeyPath?.hasPrefix("~/") == true && model.passphraseState == .stored)
+        #expect(model.ssh?.privateKeyPath?.hasPrefix("~/") == true && model.secretState(of: .passphrase) == .stored)
         try await fixture.base.connect(model.draft)
         let prompt = "Enter passphrase for key '\(path)': "
         #expect(await fixture.base.ask(.keyPassphrase, model.draft, prompt: prompt).value == .secret("typed"))
         #expect(fixture.base.keychain.items.first?[kSecAttrLabel as String] as? String == "CleanerFiles: cfm_test")
 
-        model.forgetPassphrase()
+        model.forgetSecret(of: .passphrase)
         await model.finish()
-        #expect(fixture.base.stored.isEmpty && model.passphraseState == .none)
+        #expect(fixture.base.stored.isEmpty && model.secretState(of: .passphrase) == .none)
+    }
+
+    @Test("The editor and a question of the engine mean the same Keychain item")
+    func sameReference() {
+        for kind in ConnectionProtocol.allCases {
+            var spec = ConnectionSpec(name: "Example", protocol: kind, host: "Example.org")
+            for (port, user) in [(nil, nil), (2222, "demo")] as [(UInt16?, String?)] {
+                (spec.port, spec.user) = (port, user)
+                let request = CredentialRequest(
+                    kind: .password, fileSystem: .connection(spec.id), prompt: "demo's password: ")
+                #expect(spec.passwordReference == spec.credentialReference(for: request))
+            }
+        }
+        for authentication in SSHAuthentication.allCases {
+            let spec = sftp(authentication)
+            for path in ["/keys/id_ed25519", "/keys/it's a 'key': ", "/keys/\u{301}é"] {
+                let request = CredentialRequest(
+                    kind: .keyPassphrase, fileSystem: .connection(spec.id),
+                    prompt: "Enter passphrase for key '\(path)': ")
+                let reference = spec.passphraseReference(keyPath: path)
+                #expect(reference == spec.credentialReference(for: request))
+                #expect((reference == nil) == (authentication == .askEachTime))
+                #expect(spec.credentialName(keyPath: path) == spec.credentialName(for: request))
+            }
+        }
     }
 
     @Test("Nothing is stored for Ask Each Time, for a host with |, or without a key file")
@@ -457,7 +482,7 @@ struct Unit_App_ConnectionEditor {
             let model = fixture.model(spec, isSaved: true)
             model.replaceSecret(fixture.secret("typed"), for: field)
             await model.finish()
-            #expect(model.passwordState == .none && model.passphraseState == .none)
+            #expect(model.secretState(of: .password) == .none && model.secretState(of: .passphrase) == .none)
         }
         #expect(fixture.base.keychain.calls.isEmpty)
     }
@@ -468,7 +493,7 @@ struct Unit_App_ConnectionEditor {
         model.replaceSecret(fixture.secret("typed"), for: .password)
         model.enter("other.org", in: .host)
         await model.finish()
-        #expect(try await fixture.lookup(model.draft) == "typed" && model.passwordState == .stored)
+        #expect(try await fixture.lookup(model.draft) == "typed" && model.secretState(of: .password) == .stored)
     }
 
     @Test("A change of host, port, user or protocol takes the password along, and so do undo and redo")
@@ -505,7 +530,7 @@ struct Unit_App_ConnectionEditor {
         model.enter("other.org", in: .host)
         model.choose(SSHAuthentication.password)
         await model.finish()
-        #expect(try await fixture.lookup(model.draft) == "kept" && model.passwordState == .stored)
+        #expect(try await fixture.lookup(model.draft) == "kept" && model.secretState(of: .password) == .stored)
     }
 
     @Test("A password bound to another address stays there")
@@ -516,7 +541,8 @@ struct Unit_App_ConnectionEditor {
         try await fixture.base.keep("kept", for: elsewhere)
         model.enter("other.org", in: .host)
         await model.finish()
-        #expect(try await fixture.lookup(model.draft) == "endpoint changed" && model.passwordState == .none)
+        #expect(
+            try await fixture.lookup(model.draft) == "endpoint changed" && model.secretState(of: .password) == .none)
         #expect(try await fixture.lookup(elsewhere) == "kept")
     }
 
@@ -527,14 +553,14 @@ struct Unit_App_ConnectionEditor {
         model.replaceSecret(fixture.secret("typed"), for: .password)
         model.enter("other.org", in: .host)
         await model.finish()
-        #expect(model.passwordState == .notSaved(.missingEntitlement) && !model.couldNotStore)
+        #expect(model.secretState(of: .password) == .notSaved(.missingEntitlement) && !model.couldNotStore)
         #expect(await fixture.stored(model.draft.id)?.host == "other.org")
         try await fixture.refresh(model)
-        #expect(model.passwordState == .notSaved(.missingEntitlement))
+        #expect(model.secretState(of: .password) == .notSaved(.missingEntitlement))
 
-        model.forgetPassword()
+        model.forgetSecret(of: .password)
         await model.finish()
-        #expect(model.passwordState == .none)
+        #expect(model.secretState(of: .password) == .none)
     }
 
     @Test("A passphrase that was not saved is not reported for another key")
@@ -544,10 +570,10 @@ struct Unit_App_ConnectionEditor {
         fixture.base.keychain.setFixedStatus(errSecInteractionNotAllowed)
         model.replaceSecret(fixture.secret("typed"), for: .passphrase)
         await model.finish()
-        #expect(model.passphraseState == .notSaved(.locked))
+        #expect(model.secretState(of: .passphrase) == .notSaved(.locked))
         model.enter("/keys/b", in: .privateKeyPath)
         await model.finish()
-        #expect(model.passphraseState == .none)
+        #expect(model.secretState(of: .passphrase) == .none)
     }
 
     @Test("Forget Password leaves the password of another connection")
@@ -557,10 +583,10 @@ struct Unit_App_ConnectionEditor {
         let model = try await fixture.saved(sftp())
         try await fixture.base.keep("mine", for: model.draft)
         try await fixture.refresh(model)
-        #expect(model.passwordState == .stored && fixture.edits == 0)
-        model.forgetPassword()
+        #expect(model.secretState(of: .password) == .stored && fixture.edits == 0)
+        model.forgetSecret(of: .password)
         await model.finish()
-        #expect(model.passwordState == .none && fixture.base.stored == ["other"])
+        #expect(model.secretState(of: .password) == .none && fixture.base.stored == ["other"])
     }
 
     // MARK: - Undo
@@ -579,7 +605,7 @@ struct Unit_App_ConnectionEditor {
         #expect(model.draft == original && !undo.canUndo)
         await model.finish()
         #expect(await fixture.stored(original.id) == original)
-        #expect(model.passwordState == .stored)
+        #expect(model.secretState(of: .password) == .stored)
 
         undo.redo()
         undo.redo()

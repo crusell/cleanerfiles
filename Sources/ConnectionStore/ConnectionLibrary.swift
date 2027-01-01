@@ -173,6 +173,20 @@ public actor ConnectionLibrary {
         }
     }
 
+    /// Puts these in this order before `next`, or at the end when it is not in the group. What is gone is left out.
+    public func moveConnections(_ ids: [ConnectionID], toGroup groupID: UUID?, before next: ConnectionID?) throws {
+        try update { contents in
+            for id in ids {
+                guard let position = contents.connections.firstIndex(where: { $0.id == id }) else { continue }
+                contents.connections[position].groupID = groupID
+                let others = contents.connections(in: groupID).filter { $0.id != id }
+                contents.connections.move(
+                    position, to: others.firstIndex { $0.id == next } ?? others.count, by: \.sortIndex
+                ) { $0.groupID == groupID }
+            }
+        }
+    }
+
     /// The copy is placed directly after the original. It does not sync, and nothing trusted for the original is
     /// trusted for it.
     @discardableResult

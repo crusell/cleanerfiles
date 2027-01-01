@@ -5,6 +5,13 @@ public enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
 
     /// macOS mounts the share, and there is no backend (ADR 0020).
     public var isMountedBySystem: Bool { self == .smb }
+
+    package var runsOverSSH: Bool { self == .sftp || self == .scp }
+
+    /// SCP has no Ask Each Time (protocols.md section 3.7).
+    package func allows(_ authentication: SSHAuthentication) -> Bool {
+        self != .scp || authentication != .askEachTime
+    }
 }
 
 public enum SSHAuthentication: String, Codable, CaseIterable, Sendable {
@@ -13,6 +20,8 @@ public enum SSHAuthentication: String, Codable, CaseIterable, Sendable {
 
 /// The options of protocols.md section 3.7. A missing key takes its default when decoded.
 public struct SSHOptions: Hashable, Codable, Sendable {
+    package static let defaultPort: UInt16 = 22
+
     public var authentication: SSHAuthentication = .agent
     /// Used when `authentication` is `key`.
     public var privateKeyPath: String? = nil

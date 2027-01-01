@@ -7,11 +7,11 @@ import VFS
 struct ConnectionsWindow: View {
     static let sceneID = "connections.window"
 
-    /// nil where nothing connects.
-    let model: ConnectionsModel?
+    /// Makes the model when it is first asked, so only the body asks.
+    let windows: MainWindows
 
     var body: some View {
-        if let model { ConnectionsContent(model: model) }
+        if let model = windows.connections { ConnectionsContent(model: model) }
     }
 }
 
@@ -42,6 +42,7 @@ private struct ConnectionsContent: View {
         }
         .frame(minWidth: 760, minHeight: 480)
         .background(ConnectionsWindowAnchor(model: model))
+        .task { await model.loadSSHAliases() }
     }
 
     /// The main window first: its sheets open only once it is key.
@@ -65,7 +66,7 @@ private struct ConnectionsWindowAnchor: NSViewRepresentable {
 
     final class AnchorView: NSView {
         private let model: ConnectionsModel
-        private var presenter: ConnectionPromptPresenter?
+        private var presenter: PromptSheetPresenter?
 
         init(model: ConnectionsModel) {
             self.model = model
@@ -90,8 +91,8 @@ private struct ConnectionsWindowAnchor: NSViewRepresentable {
 
         @objc private func present() {
             guard presenter == nil, window != nil else { return }
-            presenter = ConnectionPromptPresenter(
-                test: model.test, surroundings: .init(window: { [weak self] in self?.window }))
+            presenter = PromptSheetPresenter(
+                source: .init(model.test), surroundings: .init(window: { [weak self] in self?.window }))
         }
 
         @objc private func windowWillClose() {

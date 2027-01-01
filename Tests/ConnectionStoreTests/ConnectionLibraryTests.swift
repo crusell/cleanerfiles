@@ -102,6 +102,31 @@ struct Unit_App_ConnectionStoreLibrary {
         }
     }
 
+    @Test("Several connections move in one write, in their order, and what is gone is left out")
+    func moveSeveral() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let group = ConnectionGroup(name: "g")
+        try await library.save(group)
+        let (a, b) = (connection("a", group: group.id), connection("b", group: group.id))
+        let (c, d) = (connection("c"), connection("d"))
+        for spec in [a, b, c, d] { try await library.save(spec) }
+
+        // A second write would fail.
+        folder.hook.arm { $0 > 1 }
+        try await library.moveConnections([d.id, ConnectionID(), c.id], toGroup: group.id, before: b.id)
+        #expect(names(try await reload(folder), in: group.id) == ["a", "d", "c", "b"])
+        folder.hook.arm { _ in false }
+        // Not in the group any more, or never: at the end.
+        try await library.moveConnections([a.id], toGroup: group.id, before: ConnectionID())
+        try await library.moveConnections([d.id], toGroup: nil, before: b.id)
+        let stored = try await reload(folder)
+        #expect(names(stored, in: group.id) == ["c", "b", "a"])
+        #expect(names(stored) == ["d"])
+        #expect(stored.sortedGroups == [group])
+    }
+
     @Test("An SMB connection keeps its share")
     func smb() async throws {
         let folder = Folder()

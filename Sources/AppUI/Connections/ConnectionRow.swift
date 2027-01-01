@@ -29,7 +29,7 @@ struct ConnectionRow: View {
             .accessibilityLabel(favouriteTitle)
             .help(favouriteTitle)
             Image(systemName: status.symbol)
-                .foregroundStyle(colour)
+                .foregroundStyle(status.colour)
                 .symbolEffect(.pulse, isActive: isBusy && !reducesMotion)
                 .accessibilityLabel(status.text)
                 .help(status.text)
@@ -39,15 +39,5 @@ struct ConnectionRow: View {
     private var favouriteTitle: String {
         ConnectionListTexts.text(
             connection.isFavourite ? "connections.favourite.remove" : "connections.favourite.add")
-    }
-
-    /// The symbol already tells the states apart.
-    private var colour: Color {
-        switch status.symbol {
-        case "checkmark.circle.fill": .green
-        case "circle.dotted", "arrow.triangle.2.circlepath": .orange
-        case "exclamationmark.triangle.fill": .red
-        default: .secondary
-        }
     }
 }

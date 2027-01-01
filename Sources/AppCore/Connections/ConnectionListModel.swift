@@ -52,7 +52,7 @@ public final class ConnectionListModel {
     /// The connections without a group first, then the groups, which is the order of an export. An empty group shows
     /// only while nothing is filtered.
     public var sections: [Section] {
-        let groups: [ConnectionGroup?] = [nil] + contents.groups.sorted { $0.sortIndex < $1.sortIndex }
+        let groups: [ConnectionGroup?] = [nil] + contents.sortedGroups
         return groups.compactMap { group in
             let connections = contents.connections(in: group?.id).filter(matchesFilter)
             guard !connections.isEmpty || (group != nil && filter.isEmpty) else { return nil }
@@ -81,9 +81,9 @@ public final class ConnectionListModel {
         await change { try await $0.toggleFavourite(id) }
     }
 
-    /// `index`: the place in the group without this connection.
-    public func move(_ id: ConnectionID, toGroup group: UUID?, at index: Int) async {
-        await change { try await $0.moveConnection(id, toGroup: group, at: index) }
+    /// Puts these in this order before `next`, or at the end of the group.
+    public func move(_ ids: [ConnectionID], toGroup group: UUID?, before next: ConnectionID?) async {
+        await change { try await $0.moveConnections(ids, toGroup: group, before: next) }
     }
 
     /// `index`: the place among the groups without this one.

@@ -1,9 +1,10 @@
 import VFS
 
 extension ConnectionProtocol {
-    /// The editor has a form for its options. Test Connection is offered only for these: the Connections window cannot
-    /// show the certificate question of any other.
+    /// The editor has a form for its options. Only these can be added and tested.
     public var hasForm: Bool { self == .sftp || self == .scp }
+
+    public static var withForm: [ConnectionProtocol] { allCases.filter(\.hasForm) }
 }
 
 /// The fields of the connection editor in display order (protocols.md sections 2.1, 3.7 and 4.7; ui.md section 7).
@@ -31,7 +32,7 @@ public enum ConnectionEditorField: String, CaseIterable, Sendable, Identifiable 
         switch self {
         case .name, .host, .user, .jumpHost: .text
         case .port: .integer(1...65535)
-        case .maxTransferSessions: .integer(1...8)
+        case .maxTransferSessions: .integer(ConnectionSpec.transferSessionRange)
         case .protocol, .group, .authentication: .popUp
         case .password, .passphrase: .secret
         case .privateKeyPath, .agentSocketPath: .file

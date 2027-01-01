@@ -313,7 +313,7 @@ struct Unit_App_ConnectionEditorOpening {
         let editor = try await fixture.select(spec.id)
         let group = try #require(await fixture.list.addGroup(named: "Work"))
         await fixture.list.toggleFavourite(spec.id)
-        await fixture.list.move(spec.id, toGroup: group, at: 0)
+        await fixture.list.move([spec.id], toGroup: group, before: nil)
         try await until { editor.draft.isFavourite && editor.draft.groupID == group }
         #expect(fixture.model.editor === editor)
     }

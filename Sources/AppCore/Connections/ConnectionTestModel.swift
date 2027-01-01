@@ -1,5 +1,4 @@
 import EngineProtocol
-import Foundation
 import Observation
 import VFS
 
@@ -64,7 +63,7 @@ import VFS
 
     /// Not `PromptQueue.prompt(in:)`, because a conflict can be in front there.
     private func questions(of connection: ConnectionID) -> [Prompt] {
-        coordinator.prompts.waiting.filter { $0.askingConnection == connection }
+        coordinator.prompts.waiting.filter { $0.connection == connection }
     }
 
     // MARK: - The test
@@ -148,7 +147,7 @@ import VFS
     private func follow(_ id: ConnectionID) {
         guard connection == id, let window else { return }
         // Once the connection is connected, the coordinator takes every question for a background one.
-        for question in coordinator.prompts.background where question.askingConnection == id {
+        for question in coordinator.prompts.background where question.connection == id {
             coordinator.prompts.review(question.id, in: window)
         }
         track(for: self) {
@@ -175,28 +174,6 @@ import VFS
             // With a question that has only just come, `follow` stops the limit.
             guard !Task.isCancelled, let self, questions(of: id).isEmpty else { return }
             fail(id, with: .timedOut)
-        }
-    }
-}
-
-extension Prompt {
-    /// The connection that asks for a secret or about a host key.
-    fileprivate var askingConnection: ConnectionID? {
-        switch content {
-        case .request(.credential(let question)): question.connection.id
-        case .request(.hostKey(let request)): request.connection
-        case .request(.certificate), .conflict: nil
-        }
-    }
-}
-
-extension ConnectionSpec {
-    /// The root if there is no initial path.
-    fileprivate var initialFolder: VFSPath {
-        get throws {
-            try VFSPath(
-                components: (initialPath ?? "").utf8.split(separator: UInt8(ascii: "/"))
-                    .map { FileName(raw: Data($0)) })
         }
     }
 }

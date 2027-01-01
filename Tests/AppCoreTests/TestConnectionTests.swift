@@ -377,6 +377,29 @@ struct Unit_App_TestConnection {
         #expect(model.state == .succeeded(after: nil))
     }
 
+    @Test("A certificate question of its own connection is one of the test, and stops the limit")
+    func certificate() async throws {
+        let (copy, call) = try await start(ConnectionSpec(protocol: .ftpsExplicit, host: "example.org"))
+        let leaf = CertificateSummary(
+            subject: "s", issuer: "i", notBefore: .distantPast, notAfter: .distantFuture,
+            sha256: Data(repeating: 1, count: 32))
+        func ask() -> Task<CertificateDecision, Never> {
+            let request = CertificateRequest(
+                connection: copy.id, host: "example.org", port: 21, chain: [leaf], problem: .untrustedIssuer)
+            return Task.immediate { [coordinator] in await coordinator.confirmCertificate(request) }
+        }
+        let decision = ask()
+        try await until { model.question != nil && clock.sleeperCount == 0 }
+        model.answer(try #require(model.question).id, with: .certificate(.accept))
+        #expect(await decision.value == .accept)
+        fixture.report(copy, .connected)
+        call.reply(.done)
+        try await engine.next(stat(copy)).reply(entry())
+        try await until { model.state != .testing }
+        #expect(model.state == .succeeded(after: nil))
+        try await expectEnd(of: copy)
+    }
+
     @Test("A question of another connection is not one of the test, and the test cannot answer it")
     func otherConnection() async throws {
         let other = sftp(host: "other.example.org")

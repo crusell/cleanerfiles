@@ -51,7 +51,7 @@ struct Unit_App_ConnectionPromptPresenter {
         /// Of the limit of the test.
         let clock = ManualClock()
         let test: ConnectionTestModel
-        let presenter: ConnectionPromptPresenter
+        let presenter: PromptSheetPresenter
         /// The connection of the running test.
         private(set) var tested = ConnectionID()
 
@@ -60,19 +60,19 @@ struct Unit_App_ConnectionPromptPresenter {
                 prompts: prompts, connections: connections, credentials: CredentialStore(keychain: keychain))
             coordinator.send = { [engine] in try await engine.send($0) }
             test = ConnectionTestModel(coordinator: coordinator, clock: clock)
-            presenter = ConnectionPromptPresenter(test: test, surroundings: screen.surroundings)
+            presenter = PromptSheetPresenter(source: .init(test), surroundings: screen.surroundings)
         }
 
-        static func running() async throws -> Fixture {
+        static func running(_ protocol: ConnectionProtocol = .sftp) async throws -> Fixture {
             let fixture = Fixture()
-            try await fixture.start()
+            try await fixture.start(`protocol`)
             return fixture
         }
 
         /// The engine is connecting.
-        func start() async throws {
+        func start(_ protocol: ConnectionProtocol = .sftp) async throws {
             let count = engine.connects.count
-            var spec = ConnectionSpec(protocol: .sftp, host: "web01.example.com")
+            var spec = ConnectionSpec(protocol: `protocol`, host: "web01.example.com")
             spec.user = "demo"
             test.start(spec)
             try await wait("The connect of the test") { engine.connects.count > count }
@@ -85,19 +85,12 @@ struct Unit_App_ConnectionPromptPresenter {
         func askHostKey(_ state: HostKeyState = .unknown, of connection: ConnectionID? = nil)
             -> Task<HostKeyDecision, Never>
         {
-            let request = HostKeyRequest(
-                connection: connection ?? tested, host: "web01.example.com", port: 22, keyType: "ED25519",
-                fingerprint: "SHA256:offered", state: state)
-            return Task.immediate { [coordinator] in await coordinator.confirmHostKey(request) }
+            coordinator.askHostKey(state, of: connection ?? tested)
         }
 
         /// nil: cancelled.
         func ask(_ kind: CredentialKind = .password) -> Task<String?, Never> {
-            let request = CredentialRequest(kind: kind, fileSystem: .connection(tested), prompt: "Secret:")
-            return Task.immediate { [coordinator] in
-                guard case .secret(let secret) = await coordinator.needCredential(request) else { return nil }
-                return secret.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
-            }
+            coordinator.ask(kind, of: tested)
         }
 
         func sheet() async throws -> NSPanel {
@@ -169,6 +162,33 @@ struct Unit_App_ConnectionPromptPresenter {
         screen.clock.advance(by: .milliseconds(1))
         try await fixture.press(sheet.pressReturn) { screen.ended == 1 }
         #expect(await decision.value == .trust)
+    }
+
+    @Test("A certificate question of the test shows in the window, behind the input guard, and its answer is sent")
+    func certificate() async throws {
+        // No protocol with a form asks yet (M5-T13).
+        let fixture = try await Fixture.running(.ftpsExplicit)
+        let screen = fixture.screen
+        let certificate = CertificateSummary(
+            subject: "web01.example.com", issuer: "Example CA", notBefore: .distantPast, notAfter: .distantFuture,
+            sha256: Data(repeating: 7, count: 32))
+        let request = CertificateRequest(
+            connection: fixture.tested, host: "web01.example.com", port: 21, chain: [certificate],
+            problem: .untrustedIssuer)
+        for (title, expected) in [("Cancel", CertificateDecision.cancel), ("Continue", .accept)] {
+            let ended = screen.ended
+            let decision = Task.immediate { [coordinator = fixture.coordinator] in
+                await coordinator.confirmCertificate(request)
+            }
+            let sheet = try await fixture.sheet()
+            try sheet.elements.press(button: title)
+            try await fixture.settle()
+            #expect(screen.sheet === sheet, "The guard is closed")
+            await fixture.passGuard()
+            let press = { try sheet.elements.press(button: title) }
+            try await fixture.press(press) { screen.ended > ended }
+            #expect(await decision.value == expected)
+        }
     }
 
     @Test("Escape cancels both kinds of question")

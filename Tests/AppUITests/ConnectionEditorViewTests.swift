@@ -37,22 +37,7 @@ import VFS
 
     /// SwiftUI draws its pop-up buttons itself, without an AppKit control, so they are read as VoiceOver gets them.
     func popUps(_ label: String) -> [String] {
-        _ = panel.elements
-        func value(_ name: String, of object: NSObject) -> Any? {
-            let selector = NSSelectorFromString(name)
-            return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
-        }
-        func all(_ object: Any) -> [String] {
-            guard let object = object as? NSObject else { return [] }
-            var found = (value("accessibilityChildren", of: object) as? [Any] ?? []).flatMap(all)
-            if value("accessibilityRole", of: object) as? String == NSAccessibility.Role.popUpButton.rawValue,
-                value("accessibilityLabel", of: object) as? String == label
-            {
-                found.append(value("accessibilityValue", of: object) as? String ?? "")
-            }
-            return found
-        }
-        return panel.contentView.map { all($0) } ?? []
+        panel.elements.filter { $0.role == .popUpButton && $0.label == label }.map { $0.value ?? "" }
     }
 
     /// Types into the field as the user does, and presses Return.
@@ -224,7 +209,7 @@ struct Unit_App_ConnectionEditorView {
         let editor = try await fixture.editor(connection(.sftp, .password))
         let screen = EditorScreen(fixture, editor)
         try screen.enter("made-up-marker", in: "Password")
-        try await wait("Stored") { editor.passwordState == .stored }
+        try await wait("Stored") { editor.secretState(of: .password) == .stored }
         // Only the number and an equality, so that no failure shows the secret.
         #expect(fixture.keychain.items.count == 1)
         let isThere = fixture.keychain.items.first?[kSecValueData as String] as? Data == Data("made-up-marker".utf8)
@@ -235,7 +220,7 @@ struct Unit_App_ConnectionEditorView {
         try await wait("The button") { screen.panel.elements.hasButton("Forget Password") }
         #expect(screen.texts.contains("Stored in Keychain"))
         try screen.panel.elements.press(button: "Forget Password")
-        try await wait("Forgotten") { editor.passwordState == .none }
+        try await wait("Forgotten") { editor.secretState(of: .password) == .none }
         #expect(fixture.keychain.items.isEmpty)
     }
 
@@ -320,7 +305,7 @@ struct Unit_App_ConnectionEditorView {
         #expect(screen.texts.contains("The settings of this protocol cannot be edited yet."))
         #expect(!screen.texts.contains("Encrypted"))
         #expect(screen.popUps("Protocol") == ["FTP"])
-        // The window could not show its certificate question, and 22 is not its port.
+        // Nothing can be tested without a form, and 22 is not its port.
         #expect(scpScreen.panel.elements.hasButton("Test Connection"))
         #expect(!screen.panel.elements.hasButton("Test Connection"))
         #expect(ConnectionEditorTexts.placeholder(.port, of: .ftpsExplicit) == nil)

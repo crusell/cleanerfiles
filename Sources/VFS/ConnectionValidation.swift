@@ -33,12 +33,12 @@ extension ConnectionSpec {
                 // Names of Windows accounts can have spaces inside.
                 let user =
                     `protocol` == .smb && user.first != " " && user.last != " " ? user.filter { $0 != " " } : user
-                return user.isUser(ssh: `protocol` == .sftp || `protocol` == .scp)
+                return user.isUser(ssh: `protocol`.runsOverSSH)
             } ?? true
         case .initialPath:
             initialPath.map(\.isRemotePath) ?? true
         case .maxTransferSessions:
-            (1...8).contains(maxTransferSessions)
+            Self.transferSessionRange.contains(maxTransferSessions)
         case .options:
             switch (`protocol`, options) {
             case (.sftp, .sftp), (.scp, .scp), (.smb, .smb): true
@@ -49,7 +49,7 @@ extension ConnectionSpec {
         case .localFolder:
             localFolder.map { $0 == "~" || $0.isAbsoluteOrHomePath } ?? true
         case .authentication:
-            !(`protocol` == .scp && options.ssh?.authentication == .askEachTime)
+            options.ssh.map { `protocol`.allows($0.authentication) } ?? true
         case .privateKeyPath:
             options.ssh?.privateKeyPath.map(\.isSSHFilePath) ?? true
         case .agentSocketPath:

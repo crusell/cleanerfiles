@@ -141,7 +141,7 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
     func makeNSViewController(context: Context) -> ContentSplitViewController {
         let controller = ContentSplitViewController(window: window, chrome: PaneChrome(coordinator: window.coordinator))
         context.coordinator.sheets = PromptSheetPresenter(
-            main: window, surroundings: .init(window: { [weak controller] in controller?.view.window }))
+            source: .init(window), surroundings: .init(window: { [weak controller] in controller?.view.window }))
         context.coordinator.alerts = FileCommandAlerts(
             commands: window.model.fileCommands, window: { [weak controller] in controller?.view.window })
         return controller

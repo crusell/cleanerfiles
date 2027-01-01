@@ -37,7 +37,7 @@ Common fields:
 | `host` | String | none | Host name or IP literal. For SSH it may be a `Host` alias from `~/.ssh/config`. Unused for WebDAV and S3, which carry a URL. |
 | `port` | UInt16? | nil | nil means the protocol default: 22, 21, 990 (implicit FTPS), 445 (SMB), or the port in the URL. For SSH, nil also lets `~/.ssh/config` decide. |
 | `user` | String? | nil | For SSH, nil lets `~/.ssh/config` decide, then the local user name. Which characters are refused is in [security.md](security.md) section 4.5. |
-| `initialPath` | String? | nil | Folder shown after connecting. nil means the server's home or root. |
+| `initialPath` | String? | nil | Folder shown after connecting. nil means the root, the top folder of the server. |
 | `reconnectAutomatically` | Bool | true | Enables the reconnection sequence of section 2.3. |
 | `maxTransferSessions` | Int, 1 to 8 | 4 | Size of the transfer part of the pool (architecture section 6). |
 | `options` | per-protocol record | see each protocol | The "Options" table of each protocol section below. |
