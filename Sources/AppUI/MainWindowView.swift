@@ -50,6 +50,7 @@ struct MainWindowView: View {
         .focusedSceneValue(\.mainWindow, window.model)
         .modifier(EjectAlerts(window: window))
         .modifier(TransferListSheets(window: window.model))
+        .modifier(BatchRenameSheets(window: window.model))
         .onAppear {
             for id in others() { openWindow(id: Self.sceneID, value: id) }
         }

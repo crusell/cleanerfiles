@@ -46,6 +46,19 @@ Press Return to rename, or Esc to leave the name as it was. A click elsewhere al
 
 A name is refused if it is empty, if it contains a slash or a null character, if another item in the folder already has it, or if the disk does not allow it. The field then stays open and says why. On a disk that does not tell capital and small letters apart you can still change the case of a name.
 
+## Rename several items
+
+1. Select two or more items in one folder.
+2. Choose **File › Rename Items…** or press ⌃⌘R. The command is also in the menu that opens when you Control-click the items.
+3. Build the new names from rules: Replace Text, Add Text, Number, Change Case, Date and Remove Characters. Each rule changes the name that the rule above it gave. Drag a rule to change the order, and use the plus and minus buttons to add and remove rules.
+4. Check the preview, then click **Rename**.
+
+The extension of a file stays as it is, unless a Change Case rule is set to change it. Numbers follow the order in which the pane sorts the items.
+
+The preview shows the current and the new name of every item and says what is wrong. **Rename** is off while two items would get the same name, while a new name is already used in the folder, also by a hidden item, or while a new name is empty, too long or has a slash in it. A Replace Text rule that finds nothing in a name says so in the row.
+
+While the items are being renamed, **Stop** ends the rename; items that already have their new names keep them. If some items cannot be renamed, the sheet stays open and marks them. **Retry Failed** tries them again. In a folder on this Mac, **Edit › Undo** gives all the items their old names back in one step. A rename on a server cannot be undone.
+
 ## New folder and new file
 
 Choose **File › New Folder** or **File › New File**. A new folder is called "untitled folder" and a new file "untitled file", with a number if that name is taken. The name of a new folder opens for editing as soon as the folder is listed.
