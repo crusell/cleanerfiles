@@ -6,13 +6,32 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch makes the older run useless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CFM_WARNINGS_AS_ERRORS: 1
+  CODESIGN_IDENTITY: "-"
+
 jobs:
-  macos:
+  # The runners have three cores, so the tests run one at a time there: many of them have time limits
+  # (docs/testing.md section 19).
+  tests:
+    name: tests (${{ matrix.part }})
     runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      CFM_WARNINGS_AS_ERRORS: 1
-      CODESIGN_IDENTITY: "-"
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: transfers
+            only: --filter '^TransferEngineTests\.'
+          - part: windows
+            only: --filter '^(AppCoreTests|AppUITests|PaneUITests)\.'
+          - part: others
+            only: --skip '^(TransferEngineTests|AppCoreTests|AppUITests|PaneUITests)\.'
     steps:
       - uses: actions/checkout@v4
       - name: Select the newest Xcode
@@ -21,9 +40,23 @@ jobs:
           sudo xcode-select -s "$X"
           xcodebuild -version
       - name: Build
-        run: swift build --explicit-target-dependency-import-check error
+        run: swift build --build-tests --explicit-target-dependency-import-check error
       - name: Tests
-        run: swift test
+        timeout-minutes: 30
+        run: swift test --skip-build --no-parallel ${{ matrix.only }}
+
+  bundle:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: Lint
+        run: scripts/lint
       - name: Bundle
         run: scripts/bundle.sh
       - name: Entitlements
@@ -35,4 +68,5 @@ jobs:
       - name: Entitlements of the debug bundle
         run: scripts/check-entitlements build/CleanerFiles.app
       - name: XPC tests
-        run: CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'
+        # XPC_Engine_EventCoalescing measures a rate and refuses to on a machine as busy as the runner. It runs on our Macs.
+        run: CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_' --skip XPC_Engine_EventCoalescing
