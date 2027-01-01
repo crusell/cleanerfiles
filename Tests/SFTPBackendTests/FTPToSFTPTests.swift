@@ -40,7 +40,7 @@ struct Integration_Transfer_FTPToSFTP {
             let back = try from.appending("back")
             try await ftp.createDirectory(back)
             let tree = try from.appending("tree é")
-            try await makeTree(tree, on: ftp)
+            try await ftp.makeTransferTree(tree)
             // Not what either server gives a new file.
             try await ftp.setAttributes(tree.appending("large"), AttributeChanges(permissions: 0o600))
 
@@ -67,10 +67,10 @@ struct Integration_Transfer_FTPToSFTP {
             try await copy(tree, on: ftpID, to: to, on: sftp.files.id)
             try await copy(copied, on: sftp.files.id, to: back, on: ftpID)
 
-            let original = try await contents(of: tree, on: ftp)
+            let original = try await ftp.contents(below: tree)
             #expect(original.count == 9)
-            #expect(try await contents(of: copied, on: sftp.files) == original)
-            #expect(try await contents(of: returned, on: ftp) == original)
+            #expect(try await sftp.files.contents(below: copied) == original)
+            #expect(try await ftp.contents(below: returned) == original)
             try await expectAttributes(of: copied, on: sftp.files, asOf: tree, on: ftp)
             try await expectAttributes(of: returned, on: ftp, asOf: tree, on: ftp)
         } cleanup: {
@@ -87,8 +87,8 @@ struct Integration_Transfer_FTPToSFTP {
         let there = try await destination.capabilities(at: copy)
         #expect(there.posixPermissions)
         #expect(try await source.capabilities(at: original).posixPermissions)
-        let copies = try await entries(below: copy, on: destination)
-        for (name, found) in try await entries(below: original, on: source) {
+        let copies = try await destination.entries(below: copy)
+        for (name, found) in try await source.entries(below: original) {
             let entry = found.entry
             let other = try #require(copies[name]?.entry, "\(name)")
             #expect(other.kind == entry.kind, "\(name)")

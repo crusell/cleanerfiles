@@ -16,54 +16,51 @@ import VFS
 @Suite(.serialized, .tags(.ssh), .timeLimit(.minutes(1)))
 struct Integration_Transfer_SFTPToS3 {
     @Test(.requires(.sshMain), .requires(.s3Main)) func aTreeThereAndBack() async throws {
-        try await withBothSides { sftp, s3, transfers, calls in
+        try await withBothSides { sftp, s3, transfers, s3Calls in
             let back = try sftp.from.appending("back")
             try await sftp.files.createDirectory(back)
             let tree = try sftp.from.appending("tree é")
-            try await makeTree(tree, on: sftp.files)
+            try await sftp.files.makeTransferTree(tree)
             let copied = try s3.folder.appending("tree é")
 
             try await transfers.run(copy(tree, on: sftp.files.id, to: s3.folder, on: s3.files.id))
             try await transfers.run(copy(copied, on: s3.files.id, to: back, on: sftp.files.id))
 
-            let original = try await contents(of: tree, on: sftp.files)
+            let original = try await sftp.files.contents(below: tree)
             #expect(original.count == 9)
-            #expect(try await contents(of: copied, on: s3.files) == original)
-            #expect(try await contents(of: back.appending("tree é"), on: sftp.files) == original)
+            #expect(try await s3.files.contents(below: copied) == original)
+            #expect(try await sftp.files.contents(below: back.appending("tree é")) == original)
         }
     }
 
     @Test(.requires(.sshMain), .requires(.s3Main)) func uploadWithoutATemporaryNameThenDelete() async throws {
-        try await withBothSides { sftp, s3, transfers, calls in
+        try await withBothSides { sftp, s3, transfers, s3Calls in
             let tree = try sftp.from.appending("tree é")
-            try await makeTree(tree, on: sftp.files)
+            try await sftp.files.makeTransferTree(tree)
             let copied = try s3.folder.appending("tree é")
-            let files = try await entries(below: tree, on: sftp.files).filter { $0.value.entry.kind == .file }.keys.map
-            {
+            let files = try await sftp.files.entries(below: tree).filter { $0.value.entry.kind == .file }.keys.map {
                 try copied.appending(contentsOf: $0)
             }
             #expect(files.count == 6)
 
             try await transfers.run(copy(tree, on: sftp.files.id, to: s3.folder, on: s3.files.id))
 
-            let writes = calls.values.compactMap { if case .openWrite(let path) = $0 { path } else { nil } }
+            let writes = s3Calls.calls(.openWrite).flatMap(\.paths)
             #expect(writes.count == 6)
             #expect(Set(writes) == Set(files))
-            #expect(!calls.values.contains { if case .rename = $0 { true } else { false } })
+            #expect(s3Calls.calls(.rename) == [])
 
-            let before = calls.values.count
+            let before = s3Calls.calls.count
             try await transfers.run(
                 JobSpec(operation: .delete(targets: [Location(fileSystem: s3.files.id, path: copied)])))
 
-            let deletion = calls.values.dropFirst(before)
-            let bulk = deletion.compactMap { if case .removeMany(let paths) = $0 { paths } else { nil } }
+            let deletion = s3Calls.calls.dropFirst(before)
+            let bulk = deletion.filter { $0.operation == .removeMany }.map(\.paths)
             #expect(!bulk.isEmpty)
             #expect(bulk.joined().count == 6)
             #expect(Set(bulk.joined()) == Set(files))
-            let single = deletion.compactMap {
-                if case .remove(let path, let isDirectory) = $0 { (path: path, isDirectory: isDirectory) } else { nil }
-            }
-            #expect(single.allSatisfy { $0.isDirectory == true && !files.contains($0.path) })
+            let single = deletion.filter { $0.operation == .remove }
+            #expect(single.allSatisfy { $0.isDirectory == true && !files.contains($0.paths[0]) })
 
             let fresh = try await connectToS3(s3.files.id)
             defer { fresh.disconnect() }
@@ -84,7 +81,8 @@ struct Integration_Transfer_SFTPToS3 {
     /// queue gets records its calls.
     private func withBothSides(
         _ body: (
-            (files: SFTPFileSystem, from: VFSPath), (files: S3FileSystem, folder: VFSPath), Transfers, Recorder<Call>
+            (files: SFTPFileSystem, from: VFSPath), (files: S3FileSystem, folder: VFSPath), Transfers,
+            RecordingFileSystem
         ) async throws -> Void
     ) async throws {
         let s3 = try await connectToS3(.connection(UUID()))
@@ -100,7 +98,8 @@ struct Integration_Transfer_SFTPToS3 {
     private func withFolders(
         _ sftp: SFTPSide, _ s3: S3FileSystem,
         _ body: (
-            (files: SFTPFileSystem, from: VFSPath), (files: S3FileSystem, folder: VFSPath), Transfers, Recorder<Call>
+            (files: SFTPFileSystem, from: VFSPath), (files: S3FileSystem, folder: VFSPath), Transfers,
+            RecordingFileSystem
         ) async throws -> Void
     ) async throws {
         let name = "transfer-\(UUID().uuidString)"
@@ -112,19 +111,19 @@ struct Integration_Transfer_SFTPToS3 {
             try await sftp.files.createDirectory(from)
             try await s3.createDirectory(folder)
 
-            let calls = Recorder<Call>()
+            let recorded = RecordingFileSystem(s3)
             // As the pool does it.
             let status = SessionStatus(
                 isConnected: true, transferSlots: 2, canResumeRead: true, canResumeWrite: true,
                 canRemoveMany: s3.capabilities(at: .root).bulkRemove)
-            let bucket = TransferSide(files: RecordingFileSystem(base: s3, calls: calls), status: status) {
+            let bucket = TransferSide(files: recorded, status: status) {
                 let session = try await connectToS3(id)
-                return TransferSession(fileSystem: RecordingFileSystem(base: session, calls: calls)) {
+                return TransferSession(fileSystem: RecordingFileSystem(session, sharingCallsOf: recorded)) {
                     session.disconnect()
                 }
             }
             let transfers = try await Transfers.open(journal: journal, sides: [sftp.side, bucket])
-            try await body((sftp.files, from), (s3, folder), transfers, calls)
+            try await body((sftp.files, from), (s3, folder), transfers, recorded)
         } cleanup: {
             try? FileManager.default.removeItem(at: journal)
             try? await sftp.files.removeTree(from)
@@ -168,70 +167,4 @@ private func removeKeys(_ client: S3Client, in folder: VFSPath) async throws {
         token = page.nextToken
     } while token != nil
     for key in keys { try await client.head(Place(bucket: place.bucket, key: key).request("DELETE")) }
-}
-
-private enum Call: Sendable {
-    case openWrite(VFSPath)
-    case rename
-    /// `isDirectory` is nil for the `remove` that does not say.
-    case remove(VFSPath, isDirectory: Bool?)
-    case removeMany([VFSPath])
-}
-
-/// Passes every call on to `base`, the sinks included, and records those that change the bucket.
-private struct RecordingFileSystem: FileSystem {
-    let base: S3FileSystem
-    let calls: Recorder<Call>
-
-    var id: FileSystemID { base.id }
-
-    func capabilities(at path: VFSPath) async throws -> Capabilities { base.capabilities(at: path) }
-    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> { base.list(directory) }
-    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await base.stat(path, followSymlinks: followSymlinks)
-    }
-    func makeName(_ display: String) async throws -> FileName { try base.makeName(display) }
-    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await base.openRead(path, offset: offset)
-    }
-    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        calls.append(.openWrite(path))
-        return try await base.openWrite(path, options: options)
-    }
-    func createDirectory(_ path: VFSPath) async throws { try await base.createDirectory(path) }
-    func remove(_ path: VFSPath) async throws {
-        calls.append(.remove(path, isDirectory: nil))
-        try await base.remove(path)
-    }
-    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
-        calls.append(.remove(path, isDirectory: isDirectory))
-        try await base.remove(path, isDirectory: isDirectory)
-    }
-    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        calls.append(.rename)
-        try await base.rename(from, to: to, overwrite: overwrite)
-    }
-    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        try base.setAttributes(path, changes)
-    }
-    func copyWithinFileSystem(
-        _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
-    ) async throws {
-        try await base.copyWithinFileSystem(from, to: to, progress: progress)
-    }
-    func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
-        try await base.checksum(path, algorithm: algorithm)
-    }
-    func freeSpace(at path: VFSPath) async throws -> UInt64 { try await base.freeSpace(at: path) }
-    func trash(_ path: VFSPath) async throws -> VFSPath? { try await base.trash(path) }
-    func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
-        calls.append(.removeMany(paths))
-        return try await base.removeMany(paths)
-    }
-    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
-        try await base.resumableWriteOffset(path, uploadID: uploadID)
-    }
-    func createSymlink(at path: VFSPath, target: String) async throws {
-        try await base.createSymlink(at: path, target: target)
-    }
 }

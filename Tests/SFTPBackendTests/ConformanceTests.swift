@@ -74,11 +74,11 @@ private struct Server {
             name: endpoint.name, id: id, scratch: try home.appending("scratch"), seed: try home.appending("seed"),
             deniedFile: try denied.appending("file"), deniedDirectory: try denied.appending("directory"),
             refusedNames: refusedNames, refusesToMakeLinks: refusesToMakeLinks, seedLinkTarget: seedLinkTarget,
+            connectErrors: .init(
+                unresolvableHost: { try await Self.connect(host: "cfm-test.invalid", port: 22) },
+                closedPort: { try await Self.connect(host: "127.0.0.1", port: 1) }),
             connect: { files })
         if check.id == "C41" { subject.normalise = Self.composed }
-        subject.connectErrors = .init(
-            unresolvableHost: { try await Self.connect(host: "cfm-test.invalid", port: 22) },
-            closedPort: { try await Self.connect(host: "127.0.0.1", port: 1) })
         return subject
     }
 

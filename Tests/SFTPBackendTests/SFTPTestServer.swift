@@ -102,14 +102,11 @@ final class SFTPTestConnection: Sendable {
 /// connection also when `body` throws.
 func withSFTPChannel(to server: TestServer, _ body: (any SSHChannel) async throws -> Void) async throws {
     let connection = try await SFTPTestConnection.open(to: server)
-    do {
+    try await withCleanup {
         try await body(try await connection.openChannel())
-    } catch {
-        // The error of the body is the one to report.
-        try? await connection.close()
-        throw error
+    } cleanup: {
+        try await connection.close()
     }
-    try await connection.close()
 }
 
 /// Opens a connection and one file system, runs body and closes both, also when body throws.
@@ -117,21 +114,16 @@ func withSFTPFileSystem(
     on server: TestServer, id: FileSystemID, _ body: (SFTPFileSystem) async throws -> Void
 ) async throws {
     let connection = try await SFTPTestConnection.open(to: server)
-    do {
+    try await withCleanup {
         let fileSystem = try await connection.openFileSystem(id: id)
-        do {
+        try await withCleanup {
             try await body(fileSystem)
-        } catch {
+        } cleanup: {
             await fileSystem.disconnect()
-            throw error
         }
-        await fileSystem.disconnect()
-    } catch {
-        // The first error is the one to report.
-        try? await connection.close()
-        throw error
+    } cleanup: {
+        try await connection.close()
     }
-    try await connection.close()
 }
 
 /// Accepts the key of the host and refuses every other question.
