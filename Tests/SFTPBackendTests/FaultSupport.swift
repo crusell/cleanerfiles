@@ -82,11 +82,17 @@ struct FaultedCopy {
         /// Of each transfer session.
         let traffic: [Traffic]
         let progress: [(at: ContinuousClock.Instant, JobProgress)]
+        /// Of each file that a transfer session has opened on the server to write.
+        let modes: [WriteOptions.Mode?]
     }
 
     let memory = InMemoryFileSystem()
     let folder: VFSPath
     var limits = faultLimits
+    /// One for the connection, as in the engine.
+    let gaps = SFTPGapRecord()
+    /// See `CountingProvider`. Of the transfer sessions.
+    var beforeWrite: @Sendable ([UInt8]) async throws -> Void = { _ in }
     /// When the first run starts, with its session already there.
     var onStart: @Sendable () async throws -> Void = {}
     /// When the first run has read this much of its source.
@@ -108,7 +114,8 @@ struct FaultedCopy {
                     do { try await action() } catch { Issue.record(error) }
                 })
         }
-        let sessions = Sessions(memory: memory, id: id, limits: limits, faults: faults)
+        let sessions = Sessions(
+            memory: memory, id: id, limits: limits, gaps: gaps, beforeWrite: beforeWrite, faults: faults)
         let journal = FileManager.default.temporaryDirectory.appendingPathComponent("fault-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: journal) }
         try await withCleanup {
@@ -140,7 +147,8 @@ struct FaultedCopy {
         return Result(
             state: try #require(ends.values.first).state, errors: performer.errors.values,
             starts: performer.starts.values.count, failures: performer.failures.values,
-            traffic: sessions.traffic.values, progress: progress.values)
+            traffic: sessions.traffic.values, progress: progress.values,
+            modes: sessions.modes.values)
     }
 
     private struct Performer: ItemPerformer {
@@ -177,10 +185,11 @@ struct FaultedCopy {
         let memory: InMemoryFileSystem
         let id: FileSystemID
         let limits: SFTPTimeLimits
+        let gaps: SFTPGapRecord
+        let beforeWrite: @Sendable ([UInt8]) async throws -> Void
         let faults: [FaultyFileSystem.Fault]
         let traffic = Recorder<Traffic>()
-        /// One for the connection, as in the engine.
-        private let gaps = SFTPGapRecord()
+        let modes = Recorder<WriteOptions.Mode?>()
         private let browsing = Recorder<(SFTPTestConnection, SFTPFileSystem)>()
 
         func status(of fileSystem: FileSystemID) -> SessionStatus {
@@ -202,7 +211,9 @@ struct FaultedCopy {
             let counted = Traffic()
             let (connection, files) = try await open(counted)
             traffic.append(counted)
-            return TransferSession(fileSystem: FaultyFileSystem(files, faults: faults)) {
+            var recorded = RecordingFileSystem(files)
+            recorded.before = { [modes] in if $0.operation == .openWrite { modes.append($0.mode) } }
+            return TransferSession(fileSystem: FaultyFileSystem(recorded, faults: faults)) {
                 await files.disconnect()
                 do { try await connection.close() } catch { Issue.record(error) }
             }
@@ -218,8 +229,9 @@ struct FaultedCopy {
         private func open(_ traffic: Traffic?) async throws -> (connection: SFTPTestConnection, files: SFTPFileSystem) {
             let connection = try await SFTPTestConnection.open(to: .sshMain)
             do {
-                let provider = CountingProvider(
+                var provider = CountingProvider(
                     connection: connection, sent: traffic?.sent, received: traffic?.received)
+                if traffic != nil { provider.beforeWrite = beforeWrite }
                 let files = try await SFTPFileSystem.open(
                     id: id, on: provider, options: SFTPOptions(), gaps: gaps, timeLimits: limits)
                 return (connection, files)

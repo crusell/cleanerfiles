@@ -41,6 +41,34 @@ struct Fault_SFTP_Bandwidth {
             #expect(speeds.allSatisfy { (cap * 0.8...cap * 1.2).contains($0) })
         }
     }
+
+    /// What the first sink has given to `ssh` still has to go over the link, and the second transfer waits behind it.
+    @Test func anAbortLeavesTheOtherTransferOfTheSessionAlone() async throws {
+        try await withFaultFolder { folder in
+            try await onTheServer { files in
+                try await addToxic(.bandwidth(kilobytesPerSecond: Self.kilobytesPerSecond, .upstream))
+                let (first, second) = (try folder.appending("first"), try folder.appending("second"))
+                let content = SeededContent(seed: 42).bytes(at: 0, count: mebibyte)
+                let aborted = try await files.openWrite(first, options: WriteOptions(mode: .create))
+                let other = try await files.openWrite(second, options: WriteOptions(mode: .create))
+                for _ in 0..<5 { try await aborted.write(content) }
+                let rest = Task {
+                    try await other.write(content)
+                    try await other.finish()
+                }
+                let time = await ContinuousClock().measure { await aborted.abort() }
+                #expect(time < .seconds(1))
+                // Not all of it has an answer yet.
+                #expect(await aborted.leavesGap)
+
+                try await rest.value
+                let isSame = try await files.readAll(second) == content
+                #expect(isSame)
+                // The answers came after all, and none was a refusal.
+                try await waitUntil { await !aborted.leavesGap }
+            }
+        }
+    }
 }
 
 /// F03 of `testing.md` section 8.2: the stream comes in pieces of one byte.

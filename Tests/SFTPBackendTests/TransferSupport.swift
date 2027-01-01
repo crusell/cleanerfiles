@@ -99,11 +99,13 @@ struct CountingProvider: SSHChannelProvider {
     var sent: SentBytes?
     var received: SentBytes?
     var clients: Recorder<pid_t>?
+    /// Runs before the packets of a write are passed on, with the types of the whole ones in it.
+    var beforeWrite: @Sendable (_ types: [UInt8]) async throws -> Void = { _ in }
 
     func openSubsystem(_ name: String) async throws -> any SSHChannel {
         let channel = try await connection.openChannel()
         if let client = channel as? SSHProcessChannel { clients?.append(client.pid) }
-        return CountingChannel(channel: channel, sent: sent, received: received)
+        return CountingChannel(channel: channel, sent: sent, received: received, beforeWrite: beforeWrite)
     }
 
     func connect(_ spec: ConnectionSpec, prompts: any SSHPromptHandler) async throws { throw Unused() }
@@ -118,8 +120,17 @@ private struct CountingChannel: SSHChannel {
     let channel: any SSHChannel
     let sent: SentBytes?
     let received: SentBytes?
+    let beforeWrite: @Sendable ([UInt8]) async throws -> Void
 
     func write(_ data: Data) async throws {
+        var types: [UInt8] = []
+        var rest = data[...]
+        // Each has its length in four bytes, and then its type.
+        while rest.count >= 5 {
+            types.append(rest[rest.startIndex + 4])
+            rest = rest.dropFirst(4 + rest.prefix(4).reduce(0) { $0 << 8 | Int($1) })
+        }
+        try await beforeWrite(types)
         try await channel.write(data)
         sent?.add(data.count)
     }

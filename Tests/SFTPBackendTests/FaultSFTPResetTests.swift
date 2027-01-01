@@ -49,6 +49,46 @@ struct Fault_SFTP_Reset {
         }
     }
 
+    /// The disk fills up, and the connection breaks before the sink can cut the file where the refused WRITE began. Its
+    /// length then proves nothing.
+    @Test func aFileThatMayHaveAGapIsSentFromTheStart() async throws {
+        try await withFaultFolder(in: "full") { folder in
+            let filler = try folder.appending("filler")
+            try await onTheServer {
+                try await $0.writeFile(filler, SeededContent(seed: 37).bytes(at: 0, count: 10 * mebibyte))
+            }
+            let cuts = Recorder<Void>()
+            let sizes = Recorder<UInt64?>()
+            let content = SeededContent(seed: 38).bytes(at: 0, count: 12 * mebibyte)
+            let result = try await copyWithFault(content, upload: true, in: folder) { copy in
+                let gaps = copy.gaps
+                copy.beforeWrite = { types in
+                    guard cuts.values.isEmpty, types.contains(10 /* FSETSTAT */) else { return }
+                    cuts.append(())
+                    try await #require(Toxiproxy.current).setEnabled(false, proxy: proxy)
+                }
+                copy.afterFailure = {
+                    try await removeFaults()
+                    let partial = try folder.appending(".f.cfmpart")
+                    try await onTheServer { files in
+                        let size = try #require(try await files.stat(partial, followSymlinks: false).size)
+                        sizes.append(size)
+                        await #expect(throws: VFSError.unsupported(operation: "resume")) {
+                            try await files.session.openWrite(
+                                partial, options: WriteOptions(mode: .resume(at: size)), syncsOnFinish: false, gaps: gaps)
+                        }
+                        try await files.remove(filler)
+                    }
+                }
+            }
+            #expect(cuts.values.count == 1)
+            #expect(result.errors == [.connectionLost])
+            #expect(sizes.values.count == 1 && sizes.values.allSatisfy { $0 ?? 0 > 0 })
+            // The sink has told the engine, which does not even ask for the rest.
+            #expect(result.modes == [.create, .create])
+        }
+    }
+
     /// In the middle of the data, with a file that is more than the buffers on the way hold.
     @Test(arguments: [true, false]) func theTransferGoesOnAfterAReset(upload: Bool) async throws {
         try await withFaultFolder { folder in
