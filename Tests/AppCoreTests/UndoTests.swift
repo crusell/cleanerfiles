@@ -15,8 +15,8 @@ import VFS
     private var items: [JobID: [JobItem]] = [:]
     private var revision: UInt64 = 0
     var submitError: VFSError?
-    /// Called before the engine answers a submit.
-    var onSubmit: ((JobID) -> Void)?
+    /// The engine answers a submit after this.
+    var onSubmit: ((JobID) async throws -> Void)?
     let transfers: TransferQueueModel
     let window: WindowModel
     private let obstacle = Recorder<UndoObstacle?>()
@@ -28,7 +28,7 @@ import VFS
         let link = Link()
         transfers = TransferQueueModel(
             engine: JobEngine(
-                send: { try await MainActor.run { [request = $0] in try link.bench!.answer(request) } },
+                send: { try await link.bench!.answer($0) },
                 status: { .running(HelloReply(processID: 1)) }, renewSession: {}, allowRelaunch: {}))
         let root = Location(fileSystem: .local, path: .root)
         window = WindowModel(
@@ -41,7 +41,7 @@ import VFS
     /// What the disk says from now on.
     func setObstacle(_ new: UndoObstacle?) { obstacle.append(new) }
 
-    private func answer(_ request: Request) throws -> Reply {
+    private func answer(_ request: Request) async throws -> Reply {
         switch request {
         case .submit(let spec):
             if let submitError { throw submitError }
@@ -50,7 +50,7 @@ import VFS
             var job = transferJob(id, .running)
             job.spec = spec
             jobs.append(job)
-            onSubmit?(id)
+            try await onSubmit?(id)
             return .jobID(id)
         case .listJobs: return .jobs(jobs)
         case .jobItems(let id, _): return .jobItems(JobItemPage(items: items[id] ?? [], hasMore: false))
@@ -294,7 +294,11 @@ struct Unit_App_Undo {
     @Test func aJobThatEndsBeforeItsSubmitReturnsIsRemembered() async throws {
         let bench = try Bench()
         let done = try item(.moveByRename, ["a", "x"], ["b", "x"])
-        bench.onSubmit = { bench.end($0, [done]) }
+        bench.onSubmit = { [unowned bench] id in
+            bench.end(id, [done])
+            try await bench.settle()
+            #expect(bench.transfers.job(id)?.job.state == .completed)
+        }
         _ = try await bench.transfers.submit(JobSpec(operation: try move("x")), from: bench.window.id)
         try await bench.settle()
         #expect(bench.undo.undo == UndoOffer(kind: .move, count: 1))
