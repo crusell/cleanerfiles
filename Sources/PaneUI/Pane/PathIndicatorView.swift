@@ -8,31 +8,19 @@ final class PathIndicatorView: NSStackView {
     enum Kind {
         case unencrypted, limited
 
-        fileprivate var symbol: String {
+        /// The symbol, the text and the help tag. The keys of the catalog are literals, so that it finds them.
+        fileprivate var parts: (symbol: String, text: String, help: String) {
             switch self {
-            case .unencrypted: "lock.open"
-            case .limited: "info.circle"
-            }
-        }
-
-        fileprivate var identifier: String {
-            switch self {
-            case .unencrypted: "pane.path.unencrypted"
-            case .limited: "pane.path.limited"
-            }
-        }
-
-        fileprivate var text: String {
-            switch self {
-            case .unencrypted: String(localized: "pane.path.unencrypted", bundle: .module)
-            case .limited: String(localized: "pane.path.limited", bundle: .module)
-            }
-        }
-
-        fileprivate var help: String {
-            switch self {
-            case .unencrypted: String(localized: "pane.path.unencrypted.help", bundle: .module)
-            case .limited: String(localized: "pane.path.limited.help", bundle: .module)
+            case .unencrypted:
+                (
+                    "lock.open", String(localized: "pane.path.unencrypted", bundle: .module),
+                    String(localized: "pane.path.unencrypted.help", bundle: .module)
+                )
+            case .limited:
+                (
+                    "info.circle", String(localized: "pane.path.limited", bundle: .module),
+                    String(localized: "pane.path.limited.help", bundle: .module)
+                )
             }
         }
     }
@@ -41,11 +29,10 @@ final class PathIndicatorView: NSStackView {
     let symbol = NSImageView()
 
     init(_ kind: Kind) {
-        let text = kind.text
-        let help = kind.help
+        let (symbolName, text, help) = kind.parts
         label = NSTextField(labelWithString: text)
         super.init(frame: .zero)
-        symbol.image = NSImage(systemSymbolName: kind.symbol, accessibilityDescription: nil)
+        symbol.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
         symbol.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
         symbol.contentTintColor = .labelColor
         label.font = .systemFont(ofSize: 11)
@@ -64,7 +51,7 @@ final class PathIndicatorView: NSStackView {
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(text)
         setAccessibilityHelp(help)
-        setAccessibilityIdentifier(kind.identifier)
+        setAccessibilityIdentifier("pane.path.\(kind)")
     }
 
     @available(*, unavailable)

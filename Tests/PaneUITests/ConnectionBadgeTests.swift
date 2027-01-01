@@ -179,7 +179,7 @@ struct Unit_App_ConnectionBadge {
         try await eventually { !bar.indicator.isHidden }
         servers.window.update()
         #expect(bar.badge.frame.maxX == bar.view.bounds.maxX - 8)
-        let indicator = bar.indicator.convert(bar.indicator.bounds, to: bar.view)
+        let indicator = bar.indicator.frame(in: bar.view)
         #expect(indicator.maxX < bar.badge.frame.minX)
         #expect(bar.pathControl.frame.width > 0 && bar.pathControl.frame.maxX < indicator.minX)
     }

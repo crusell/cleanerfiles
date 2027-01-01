@@ -6,35 +6,15 @@ import VFS
 
 @testable import PaneUI
 
-/// Says nothing of its own: the pane is plain, and only the capabilities say that it is limited.
-@MainActor private final class PlainChrome: PaneChromeProvider {
-    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { false }
-    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
-    func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
-}
-
-/// A pane on a file system that is limited or not, as narrow as a pane can be.
-@MainActor private final class LimitedPane {
-    static let width: CGFloat = 280
-    let chrome = PlainChrome()
-    let model: WindowModel
-    let folder: PaneFolder
-    let controller: PaneViewController
-    let window: OffscreenWindow
-
-    init(isLimited: Bool) {
+extension NarrowPane {
+    /// On a file system that is limited or not; only the capabilities say so.
+    fileprivate convenience init(isLimited: Bool) {
         var capabilities = Capabilities.inMemoryDefault
         capabilities.limited = isLimited
-        let files = InMemoryFileSystem(id: .local, capabilities: capabilities)
-        func tab() -> TabModel { TabModel(location: Location(fileSystem: .local, path: .root)) }
-        model = WindowModel(first: PaneModel(tab: tab()), second: PaneModel(tab: tab()))
-        folder = PaneFolder(window: model, side: .first, services: quietServices(files))
-        controller = PaneViewController(folder: folder, chrome: chrome)
-        window = OffscreenWindow(showing: controller, size: NSSize(width: Self.width, height: 400))
+        self.init(capabilities: capabilities)
     }
 
-    var bar: PathBarViewController { controller.pathBar }
-    var indicator: PathIndicatorView { bar.limitedIndicator }
+    fileprivate var limited: PathIndicatorView { bar.limitedIndicator }
 }
 
 @MainActor
@@ -42,38 +22,45 @@ import VFS
 struct Unit_App_LimitedIndicator {
     @Test("A limited file system shows Limited in the path bar, and the path ends before it")
     func shown() async throws {
-        let pane = LimitedPane(isLimited: true)
+        let pane = NarrowPane(isLimited: true)
         defer { pane.window.close() }
-        try await eventually { !pane.indicator.isHiddenOrHasHiddenAncestor }
-        pane.window.update()
-        let frame = pane.indicator.convert(pane.indicator.bounds, to: pane.bar.view)
-        #expect(pane.bar.view.bounds.contains(frame))
-        #expect(frame.maxX == LimitedPane.width - 8)
-        #expect(pane.indicator.label.stringValue == "Limited")
-        #expect(pane.bar.pathControl.frame.width > 0 && pane.bar.pathControl.frame.maxX < frame.minX)
+        try await eventually { !pane.limited.isHiddenOrHasHiddenAncestor }
+        pane.expectShown(pane.limited, text: "Limited")
         #expect(pane.bar.indicator.isHidden)
     }
 
     @Test("Another file system shows nothing")
     func hidden() async throws {
-        let pane = LimitedPane(isLimited: false)
+        let pane = NarrowPane(isLimited: false)
         defer { pane.window.close() }
         try await eventually { pane.folder.tab.capabilities != nil }
         pane.window.update()
-        #expect(pane.indicator.isHiddenOrHasHiddenAncestor)
-        #expect(pane.bar.pathControl.frame.maxX == LimitedPane.width - 8)
+        #expect(pane.limited.isHiddenOrHasHiddenAncestor)
+        #expect(pane.bar.pathControl.frame.maxX == NarrowPane.width - 8)
+    }
+
+    /// A navigation forgets the capabilities of the tab until the new folder has answered.
+    @Test("It stays while the capabilities of the next folder are not known yet")
+    func staysWhileUnknown() async throws {
+        let pane = NarrowPane(isLimited: true)
+        defer { pane.window.close() }
+        try await eventually { !pane.limited.isHiddenOrHasHiddenAncestor }
+        pane.folder.tab.capabilities = nil
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pane.folder.tab.capabilities == nil)
+        pane.expectShown(pane.limited, text: "Limited")
     }
 
     @Test("VoiceOver reads it as one text, and the help tag explains it")
     func accessibility() async throws {
-        let pane = LimitedPane(isLimited: true)
+        let pane = NarrowPane(isLimited: true)
         defer { pane.window.close() }
-        try await eventually { !pane.indicator.isHiddenOrHasHiddenAncestor }
+        try await eventually { !pane.limited.isHiddenOrHasHiddenAncestor }
         let help =
             "This connection uses SCP, which lists folders through the server’s shell. Transfers can’t resume, and files are copied one at a time."
-        #expect(pane.indicator.isAccessibilityElement() && pane.indicator.accessibilityRole() == .staticText)
-        #expect(pane.indicator.accessibilityLabel() == "Limited")
-        #expect(pane.indicator.toolTip == help && pane.indicator.accessibilityHelp() == help)
-        #expect(pane.indicator.accessibilityIdentifier() == "pane.path.limited")
+        #expect(pane.limited.isAccessibilityElement() && pane.limited.accessibilityRole() == .staticText)
+        #expect(pane.limited.accessibilityLabel() == "Limited")
+        #expect(pane.limited.toolTip == help && pane.limited.accessibilityHelp() == help)
+        #expect(pane.limited.accessibilityIdentifier() == "pane.path.limited")
     }
 }

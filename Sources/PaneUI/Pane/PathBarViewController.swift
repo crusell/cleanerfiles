@@ -49,11 +49,11 @@ final class PathBarViewController: NSViewController {
     }
     /// Shows the indicator before the badge, and the path and the field end before it.
     var isUnencrypted = false {
-        didSet { layOutEnd() }
+        didSet { if isUnencrypted != oldValue { layOutEnd() } }
     }
     /// The same for legacy SCP, from the capabilities of the tab.
     var isLimited = false {
-        didSet { layOutEnd() }
+        didSet { if isLimited != oldValue { layOutEnd() } }
     }
     /// The field has closed while it had the focus.
     var onEndEditing: (() -> Void)?
@@ -205,9 +205,11 @@ final class PathBarViewController: NSViewController {
         guard isViewLoaded else { return }
         indicator.isHidden = !isUnencrypted
         limitedIndicator.isHidden = !isLimited
-        indicators.isHidden = !isUnencrypted && !isLimited
+        let showsIndicator = isUnencrypted || isLimited
+        // Not arranged in a stack itself, so it would keep its spacing when empty.
+        indicators.isHidden = !showsIndicator
         let barOrBadge = badge.isHidden ? view.trailingAnchor : badge.leadingAnchor
-        let end = indicators.isHidden ? barOrBadge : indicators.leadingAnchor
+        let end = showsIndicator ? indicators.leadingAnchor : barOrBadge
         NSLayoutConstraint.deactivate(ends)
         ends = [
             indicators.trailingAnchor.constraint(equalTo: barOrBadge, constant: -8),
