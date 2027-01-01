@@ -835,7 +835,7 @@ struct Unit_SFTP_Pipeline {
             let error = await #expect(throws: VFSError.self) { try await call.task.valueInTime }
             #expect(isProtocolViolation(error))
         }
-        try await session.channel.waitForEnd()
+        try await session.channel.waitForClose()
         await session.pipeline.close()
         #expect(session.channel.closeCount == 1)
     }
@@ -903,7 +903,7 @@ private func expectEnded(
     _ pipeline: SFTPPipeline, _ channel: ScriptedChannel, with error: VFSError,
     sourceLocation: SourceLocation = #_sourceLocation
 ) async throws {
-    try await channel.waitForEnd()
+    try await channel.waitForClose()
     #expect(channel.closeCount == 1, sourceLocation: sourceLocation)
     await expect(error, sourceLocation: sourceLocation) {
         try await pipeline.request { .lstat(id: $0, path: []) }

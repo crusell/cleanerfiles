@@ -73,6 +73,11 @@ final class ScriptedChannel: SSHChannel {
         try await waitInTime { $0.hasEnded ? () : nil }
     }
 
+    /// A session that fails first cancels what it reads, which ends the channel too, and then closes it.
+    func waitForClose() async throws {
+        try await waitInTime { $0.closeCount > 0 ? () : nil }
+    }
+
     // MARK: What the server does
 
     /// Answers each request from now on, unless it returns nil.
