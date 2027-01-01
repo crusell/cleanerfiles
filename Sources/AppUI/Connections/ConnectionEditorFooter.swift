@@ -16,8 +16,8 @@ struct ConnectionEditorFooter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let failure = model.connectFailure {
-                banner(ConnectionEditorTexts.failure(failure), dismiss: model.dismissConnectFailure)
+            if let failure = model.connectFailure(of: editor.draft.id) {
+                banner(ConnectionEditorTexts.failure(failure), dismiss: dismissFailure)
             } else if case .succeeded(let duration) = model.test.state {
                 banner(ConnectionEditorTexts.success(after: duration))
             } else if case .failed(let error) = model.test.state {
@@ -59,6 +59,8 @@ struct ConnectionEditorFooter: View {
         }
     }
 
+    private func dismissFailure() { model.dismissConnectFailure(of: editor.draft.id) }
+
     @ViewBuilder private var test: some View {
         if model.test.state == .testing {
             Button {
@@ -74,7 +76,7 @@ struct ConnectionEditorFooter: View {
         } else {
             Button(ConnectionEditorTexts.text("connections.editor.test")) {
                 endEditing()
-                model.dismissConnectFailure()
+                dismissFailure()
                 model.startTest()
             }
             .disabled(!editor.isComplete)

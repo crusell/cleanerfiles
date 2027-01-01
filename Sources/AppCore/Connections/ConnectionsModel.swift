@@ -14,7 +14,7 @@ import VFS
     /// For completing the Host field. Empty when the engine cannot tell.
     public private(set) var sshAliases: [String] = []
     public private(set) var connecting: ConnectionID?
-    public private(set) var connectFailure: VFSError?
+    private var connectFailure: (connection: ConnectionID, error: VFSError)?
 
     /// The frontmost main window, which Connect opens in. nil when none is open.
     public var target: WindowID? { window()?.model.id }
@@ -132,9 +132,10 @@ import VFS
         test.start(editor.draft)
     }
 
-    /// Connects in the frontmost main window.
+    /// Connects in the frontmost main window. Selects the connection, whose editor shows a failure.
     public func connect(_ id: ConnectionID) async {
         guard connecting != id else { return }
+        if list.selection != [id], list.connection(id) != nil { list.selection = [id] }
         connecting = id
         connectFailure = nil
         defer { if connecting == id { connecting = nil } }
@@ -152,12 +153,18 @@ import VFS
             try await window.show(spec, in: panes)
         } catch {
             let error = error as? VFSError ?? .connectionLost
-            if error != .cancelled { connectFailure = error }
+            if error != .cancelled { connectFailure = (id, error) }
         }
     }
 
-    public func dismissConnectFailure() {
-        connectFailure = nil
+    /// Why the last Connect failed, if it was one of this connection.
+    public func connectFailure(of id: ConnectionID) -> VFSError? {
+        connectFailure.flatMap { $0.connection == id ? $0.error : nil }
+    }
+
+    /// Leaves the failure of another connection.
+    public func dismissConnectFailure(of id: ConnectionID) {
+        if connectFailure?.connection == id { connectFailure = nil }
     }
 
     // MARK: - SSH configuration

@@ -42,8 +42,7 @@ struct ConnectionEditorView: View {
         }
         .onChange(of: model.connecting) { refreshAfter() }
         .task { await editor.refresh() }
-        // The failure belongs to the connection that is left.
-        .onDisappear { model.dismissConnectFailure() }
+        .onDisappear { model.dismissConnectFailure(of: editor.draft.id) }
     }
 
     private func refreshAfter() {
@@ -106,7 +105,7 @@ struct ConnectionEditorView: View {
 
     private func fields(_ section: ConnectionEditorField.Section) -> some View {
         let error: VFSError? =
-            if case .failed(let error) = model.test.state { error } else { model.connectFailure }
+            if case .failed(let error) = model.test.state { error } else { model.connectFailure(of: editor.draft.id) }
         let mark = error.flatMap(ConnectionEditorTexts.field(markedBy:))
         return ForEach(editor.fields.filter { $0.section == section }) { field in
             ConnectionFieldView(

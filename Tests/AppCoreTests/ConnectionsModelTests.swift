@@ -121,7 +121,7 @@ struct Unit_App_ConnectionEditorOpening {
         try await fixture.succeed(spec)
         let folder = initial == nil ? try remote(spec) : try remote(spec, "srv", "www")
         #expect(fixture.locations == [folder, try location("right")])
-        #expect(fixture.model.connecting == nil && fixture.model.connectFailure == nil)
+        #expect(fixture.model.connecting == nil && fixture.model.connectFailure(of: spec.id) == nil)
         #expect(fixture.searched.values.isEmpty)
     }
 
@@ -177,15 +177,33 @@ struct Unit_App_ConnectionEditorOpening {
             let (done, call) = try await fixture.connect(spec)
             call.fail(error)
             await done.value
-            #expect(fixture.model.connectFailure == (error == .cancelled ? nil : error))
+            #expect(fixture.model.connectFailure(of: spec.id) == (error == .cancelled ? nil : error))
             #expect(fixture.model.connecting == nil)
             #expect(fixture.locations == before && fixture.searched.values.isEmpty)
         }
         let (done, call) = try await fixture.connect(spec)
         call.fail(.timedOut)
         await done.value
-        fixture.model.dismissConnectFailure()
-        #expect(fixture.model.connectFailure == nil)
+        fixture.model.dismissConnectFailure(of: spec.id)
+        #expect(fixture.model.connectFailure(of: spec.id) == nil)
+    }
+
+    @Test("Connect selects its connection, and a failure is never that of the one that is selected meanwhile")
+    func failureOfAnother() async throws {
+        let fixture = try await ConnectionsFixture()
+        let (spec, other) = (try await fixture.save(sftp()), try await fixture.save(sftp()))
+        _ = try await fixture.select(other.id)
+        // As from the context menu of a row that is not selected.
+        let (done, call) = try await fixture.connect(spec)
+        try await until { fixture.model.editor?.draft.id == spec.id }
+
+        _ = try await fixture.select(other.id)
+        call.fail(.hostNotFound("gone"))
+        await done.value
+        #expect(fixture.list.selection == [other.id])
+        #expect(fixture.model.connectFailure(of: other.id) == nil)
+        fixture.model.dismissConnectFailure(of: other.id)
+        #expect(fixture.model.connectFailure(of: spec.id) == .hostNotFound("gone"))
     }
 
     @Test("The questions of Connect belong to the frontmost main window")
