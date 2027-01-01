@@ -338,7 +338,7 @@ Mockups: [03-pane-states.html](mockups/03-pane-states.html), views in [02-views-
 
 All modes share selection, drag and drop, context menu, type-to-select, rename, Quick Look and the states below.
 
-Context menu (same items as the File and Edit menus, in this order): Open, Open With ▸, Edit in External Editor (remote), Quick Look; Copy to Other Pane, Move to Other Pane; Rename, Compress or Extract, Duplicate; Copy, Copy Path, Copy URL (remote); Get Info, Calculate Size, Tags…; Share…; Move to Trash (local) or Delete… (remote). On empty space: New Folder, New File, Paste, View options, Open Terminal Here.
+Context menu (same items as the File and Edit menus, in this order): Open, Open With ▸, Edit in External Editor (remote), Quick Look; Copy to Other Pane, Move to Other Pane; Rename, Rename Items…, Compress or Extract, Duplicate; Copy, Copy Path, Copy URL (remote); Get Info, Calculate Size, Tags…; Share…; Move to Trash (local) or Delete… (remote). On empty space: New Folder, New File, Paste, View options, Open Terminal Here.
 
 Search (⌘F) focuses the toolbar field and searches the active pane's folder recursively; results replace the listing with a "Searching 'x' in Folder" scope bar (banner slot) offering This Folder / Subfolders / This Mac (local) and a Done button. Filter in Pane (⌥⌘F) shows a small field in the banner slot that filters the current listing by name as you type; Esc clears and closes.
 
@@ -525,7 +525,7 @@ Running the sync enqueues ordinary transfers and deletions as one group in the T
 
 ## 14. Batch rename
 
-Mockup: [08-batch-rename.html](mockups/08-batch-rename.html). Entry: File › Rename Items… (⌃⌘R), Return with several items selected, or the context menu. A sheet (720 wide) on the main window.
+Mockup: [08-batch-rename.html](mockups/08-batch-rename.html). Entry: File › Rename Items… (⌃⌘R) or the context menu. A sheet (720 wide) on the main window. Return with several items selected opens them, as it does everywhere else in the file list, so it does not open this sheet.
 
 Title "Rename N Items", subtitle with the folder. A stack of **rules**, applied top to bottom; each rule row has a drag handle, a type pop-up, the type's fields, and add / remove buttons. Types:
 
@@ -542,11 +542,11 @@ The extension is preserved unless a rule targets it explicitly.
 
 **Preview**: a table (Current Name → New Name, note column) that updates live with every keystroke, showing all selected items (scrolls; performance target: 10,000 items without lag by computing visible rows first). Unchanged items are dimmed with the note "No match for rule 1". Problems are red with a note: "Duplicate name", "Name already exists in folder", "Invalid character '/'", "Name too long".
 
-Footer: status at the leading edge (green check "No name conflicts · ⌘Z undoes the rename", or red warning naming the problem and a suggested fix), **Cancel**, **Rename N Items** (default; disabled while any problem exists).
+Footer: status at the leading edge (green check "No name conflicts · ⌘Z undoes the rename" in a local folder and "No name conflicts" on a server, where Undo does not reach, or red warning naming the problem and a suggested fix), **Cancel**, **Rename N Items** (default; disabled while any problem exists).
 
-States: **empty** (no rules yet: one empty Replace Text rule is shown; preview lists names unchanged, button disabled, hint "Add a rule to change names"); **loading** (applying on a remote: the sheet stays, the button shows a spinner and "Renaming 3 of 6…", Cancel becomes Stop; items already renamed stay renamed); **error** (regex invalid: red hairline on the field and message "Unmatched parenthesis"; a failed rename on apply: the sheet stays open, failed rows are marked red with the server's reason, and the button becomes "Retry N Failed"); **offline** (remote folder: banner "web01 is offline. Renaming is unavailable until it reconnects." and the button disabled).
+States: **empty** (no rules yet: one empty Replace Text rule is shown; preview lists names unchanged, button disabled, hint "Add a rule to change names"); **loading** (applying on a remote: the sheet stays, the button shows a spinner and "Renaming 3 of 6…", Cancel becomes Stop; items already renamed stay renamed); **error** (regex invalid: red hairline on the field and message "Unmatched parenthesis"; a failed rename on apply: the sheet stays open, failed rows are marked red with a reason made from the kind of error, never the server's own text, and the button becomes "Retry N Failed", which retries the same job); **offline** (remote folder: banner "web01 is offline. Renaming is unavailable until it reconnects." and the button disabled).
 
-Undo: one ⌘Z undoes the whole batch (local and remote, as far as the server permits; partial undo failures are reported in an alert listing the items).
+Undo: one ⌘Z undoes the whole batch in a local folder (partial undo failures are reported in an alert listing the items). A batch rename on a server is not undoable in v1 (transfers.md section 17).
 
 ## 15. Archive browsing
 

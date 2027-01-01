@@ -9,6 +9,8 @@ public struct CommandState: Equatable, Sendable {
         case resultsAreAList
         /// Rename takes one item.
         case severalSelected
+        /// Rename Items… takes several.
+        case oneSelected
         case nameIsBeingEdited
         /// Results come from many folders, so there is none to put an item into.
         case resultsAreShown

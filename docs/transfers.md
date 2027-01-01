@@ -905,27 +905,28 @@ In each case, if the local copy has changes that are not uploaded, the app asks 
 
 ### 20.1 Rename plan
 
-The plan is computed in `AppCore`; nothing touches the file system until the user confirms. Input: the selected entries of one directory in the pane's current sort order, and an ordered list of rules. Each rule transforms the name produced by the rule before it. The extension is left alone unless a rule targets it.
+The plan is computed in `AppCore`; nothing touches the file system until the user confirms. Input: the selected entries of one directory in the pane's current sort order, and an ordered list of rules. Each rule transforms the name produced by the rule before it. The extension is left alone unless a rule targets it, and only Change case can: the other rules work on the name without its extension. The extension is what follows the last dot, unless that dot is the first or the last character; a folder has none.
 
 | Rule | Parameters |
 |---|---|
 | Replace text | Find, replacement, plain or regular expression (ICU syntax, capture groups as `$1`), case-sensitive or not |
 | Add text | Text; before or after the name |
-| Number (counter) | Start value, number of digits (zero padded), position (before, after, or replacing the name), separator. Numbers follow the pane's sort order. |
-| Change case | lower case, upper case, title case; applied to the name, the extension or both |
-| Insert date | Source (modification or creation date), format (default `yyyy-MM-dd`, formatted with a fixed POSIX locale in the Mac's time zone), position |
+| Number (counter) | Start value, number of digits (zero padded), position (before, after, or replacing the name), separator. Numbers follow the pane's sort order and count every selected item, also one whose name the other rules leave alone. Replacing the name keeps the extension. |
+| Change case | lower case, upper case, title case; applied to the name, the extension or both. Case is changed with a fixed POSIX locale. Title case makes the first letter of each word upper case and the rest lower case; a word starts at the beginning and after white space, `-` or `_` (not after an apostrophe or a digit, as `capitalized` would) |
+| Insert date | Source (modification or creation date), format (default `yyyy-MM-dd`, formatted with a fixed POSIX locale in the Mac's time zone), position (before, after, or replacing the name, without a separator: the format can end with one). An item without that date keeps its name |
 | Remove characters | From the start or the end; count |
 
 A "pattern" such as `Holiday-001.jpg` is built from these rules (a Number rule that replaces the name, an Add text rule before it); there is no separate pattern language in v1.
 
 The preview lists every item with its current and new name and marks problems. The Rename button is disabled while any problem exists:
 
-- two items of the batch get the same new name ("Duplicate name"), compared under the directory's case rule;
-- a new name equals an existing entry of the directory that is not itself being renamed away ("Name already exists in folder");
+- two items of the batch get the same new name ("Duplicate name"), compared under the directory's case rule; names that differ only in their Unicode form count as the same, because the engine refuses such pairs (section 20.2);
+- a new name equals an existing entry of the directory that is not itself being renamed away ("Name already exists in folder"), compared in the same way. Every entry of the pane's listing counts, hidden ones too, also when they are not shown; an item of the batch whose name does not change keeps its name taken. Items that swap names are no problem;
 - the new name is empty, is `.` or `..`, contains `/` or a NUL byte, or is longer than 255 bytes in UTF-8;
-- a regular expression does not compile.
+- the old name has bytes that cannot be read as text, and the new name still has the replacement character U+FFFD in their place ("Name has unreadable characters"): the rename would lose those bytes for good;
+- a regular expression does not compile. Its rule shows the app's own text ("Unmatched parenthesis" when the brackets do not pair up, otherwise "Not a valid regular expression"), never the system's error. A pattern can take very long on an ordinary name, so a match is stopped when a newer rule replaces it or the sheet closes.
 
-Items whose name does not change are left out of the job.
+When the folder's listing changes while the sheet is open, the problems are computed again against the new listing. Items whose name does not change are left out of the job. Each new name is made into a `FileName` with the file system's `makeName` before the job is submitted.
 
 ### 20.2 Execution
 
