@@ -1,0 +1,76 @@
+{
+  "failures" : [
+    {
+      "command" : "ls",
+      "errorText" : "ls: cannot access '/home/test/scratch/record/missing/': No such file or directory\n",
+      "label" : "listMissing",
+      "status" : 2
+    },
+    {
+      "command" : "ls",
+      "errorText" : "ls: cannot access '/home/test/scratch/record/file/': Not a directory\n",
+      "label" : "listFile",
+      "status" : 2
+    },
+    {
+      "command" : "mkdir",
+      "errorText" : "mkdir: cannot create directory '/home/test/scratch/record/full': File exists\n",
+      "label" : "createExisting",
+      "status" : 1
+    },
+    {
+      "command" : "mkdir",
+      "errorText" : "mkdir: cannot create directory '/home/test/denied/directory/x': Permission denied\n",
+      "label" : "createInDenied",
+      "status" : 1
+    },
+    {
+      "command" : "rm",
+      "errorText" : "rmdir: failed to remove '/home/test/scratch/record/full': Directory not empty\n",
+      "label" : "removeFull",
+      "status" : 1
+    },
+    {
+      "command" : "rm",
+      "errorText" : "No such file or directory\n",
+      "label" : "removeMissing",
+      "status" : 1
+    },
+    {
+      "command" : "mv",
+      "errorText" : "mv: cannot move '/home/test/scratch/record/file' to '/home/test/scratch/record/missing/x': No such file or directory\n",
+      "label" : "renameIntoMissing",
+      "status" : 1
+    },
+    {
+      "command" : "mv",
+      "errorText" : "File exists\n",
+      "label" : "renameOntoExisting",
+      "status" : 17
+    },
+    {
+      "command" : "chmod",
+      "errorText" : "chmod: changing permissions of '/etc/passwd': Operation not permitted\n",
+      "label" : "chmodNotOwned",
+      "status" : 1
+    },
+    {
+      "command" : "touch",
+      "errorText" : "No such file or directory\n",
+      "label" : "touchMissing",
+      "status" : 1
+    },
+    {
+      "command" : "ls",
+      "errorText" : "ls: cannot access '/home/test/seed/link-loop': Symbolic link loop\n",
+      "label" : "statLoop",
+      "status" : 2
+    }
+  ],
+  "probe" : "CFM-PROBE-1\nCFM \\ \\\\ ! \\! ' \\' quoting\n/usr/bin/scp\ngnu=0\nbsd=2\nbusybox=0\ndf=0\n/home/test\n",
+  "readableButClosed" : {
+    "errorText" : "ls: cannot access '/home/test/scratch/record/closed/.': Permission denied\nls: cannot access '/home/test/scratch/record/closed/a': Permission denied\nls: cannot access '/home/test/scratch/record/closed/b': Permission denied\nls: cannot access '/home/test/scratch/record/closed/..': Permission denied\n",
+    "output" : "total 0\nd????????? ? ? ? ? ? \".\"\nd????????? ? ? ? ? ? \"..\"\n-????????? ? ? ? ? ? \"a\"\n-????????? ? ? ? ? ? \"b\"\n",
+    "status" : 1
+  }
+}

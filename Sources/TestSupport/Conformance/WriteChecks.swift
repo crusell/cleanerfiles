@@ -20,19 +20,19 @@ extension Conformance {
     @Sendable private static func c15(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("file")
         let content = bytes(1, 100_000)
-        try await context.fileSystem.writeFile(path, content)
+        try await context.fileSystem.writeSized(path, content)
         try await requireFile(context, path, content)
         try await context.expect("create on an existing path", \.isAlreadyExists) {
-            try await context.fileSystem.writeFile(path, bytes(2, 10))
+            try await context.fileSystem.writeSized(path, bytes(2, 10))
         }
         try await requireFile(context, path, content)
     }
 
     @Sendable private static func c16(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("file")
-        try await context.fileSystem.writeFile(path, bytes(1, 100_000))
+        try await context.fileSystem.writeSized(path, bytes(1, 100_000))
         let shorter = bytes(2, 10)
-        try await context.fileSystem.writeFile(path, shorter, options: WriteOptions(mode: .truncate))
+        try await context.fileSystem.writeSized(path, shorter, options: WriteOptions(mode: .truncate))
         try await requireFile(context, path, shorter)
     }
 
@@ -42,9 +42,9 @@ extension Conformance {
         let path = try await context.directory().appending("file")
         let content = bytes(1, 150_000)
         let head = content.prefix(100_000)
-        try await context.fileSystem.writeFile(path, Data(head))
+        try await context.fileSystem.writeSized(path, Data(head))
         let resume = { @Sendable (offset: Int, data: Data) in
-            try await context.fileSystem.writeFile(
+            try await context.fileSystem.writeSized(
                 path, data, options: WriteOptions(mode: .resume(at: UInt64(offset))))
         }
         guard context.capabilities.resumeWrite, !context.capabilities.sinkPublishesAtomically else {
@@ -74,7 +74,7 @@ extension Conformance {
             context, path, bytes(3, partSize), mode: .truncate, expectedSize: 2 * partSize)
         let options = WriteOptions(mode: .resume(at: UInt64(file.count)), uploadID: id)
         try await context.expectUnsupported("resume of an upload at the length of the finished file") {
-            try await context.fileSystem.writeFile(path, bytes(2, 10), options: options)
+            try await context.fileSystem.writeSized(path, bytes(2, 10), options: options)
         }
         try await requireFile(context, path, file)
         try await requireOffset(context, path, id, partSize, "after a resume at another offset")
@@ -96,12 +96,12 @@ extension Conformance {
             try context.require(partial < content.count, "abort left a file of \(partial) bytes")
         }
         do {
-            try await fileSystem.writeFile(path, content)
+            try await fileSystem.writeSized(path, content)
         } catch VFSError.alreadyExists {
             // The backend kept what it had, so it must be able to continue it.
             try context.require(context.capabilities.resumeWrite, "abort left a file that cannot be resumed")
             let offset = partial ?? 0
-            try await fileSystem.writeFile(
+            try await fileSystem.writeSized(
                 path, Data(content.dropFirst(Int(offset))), options: WriteOptions(mode: .resume(at: offset)))
         }
         try await requireFile(context, path, content)
@@ -109,7 +109,7 @@ extension Conformance {
 
     @Sendable private static func c19(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("empty")
-        try await context.fileSystem.writeFile(path, Data())
+        try await context.fileSystem.writeSized(path, Data())
         try await requireFile(context, path, Data())
     }
 
@@ -118,7 +118,7 @@ extension Conformance {
         // 2001-02-03 04:05:06 UTC: far from now, and not on a whole minute.
         let modified = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .second, zoneKnown: true)
         let content = bytes(1, 10)
-        try await context.fileSystem.writeFile(path, content, options: WriteOptions(mode: .create, modified: modified))
+        try await context.fileSystem.writeSized(path, content, options: WriteOptions(mode: .create, modified: modified))
         try await requireFile(context, path, content)
         guard context.capabilities.setModifiedOnWrite else { return }
 
@@ -130,7 +130,7 @@ extension Conformance {
         let path = try await context.directory().appending("file")
         let mode: UInt16 = 0o751
         let content = bytes(1, 10)
-        try await context.fileSystem.writeFile(path, content, options: WriteOptions(mode: .create, permissions: mode))
+        try await context.fileSystem.writeSized(path, content, options: WriteOptions(mode: .create, permissions: mode))
         try await requireFile(context, path, content)
         guard context.capabilities.posixPermissions else { return }
 
@@ -142,16 +142,16 @@ extension Conformance {
         let directory = try await context.directory()
         let file = try directory.appending("missing").appending("file")
         if context.subject.hasImpliedFolders {
-            try await context.fileSystem.writeFile(file, bytes(1, 10))
+            try await context.fileSystem.writeSized(file, bytes(1, 10))
             try await context.requireContent(file, bytes(1, 10))
         } else {
             try await context.expect("openWrite into a missing directory", \.isNotFound) {
-                try await context.fileSystem.writeFile(file, bytes(1, 10))
+                try await context.fileSystem.writeSized(file, bytes(1, 10))
             }
         }
         for mode in [WriteOptions.Mode.create, .truncate] {
             try await context.expect("openWrite onto a directory with mode \(mode)", \.isADirectory) {
-                try await context.fileSystem.writeFile(directory, bytes(1, 10), options: WriteOptions(mode: mode))
+                try await context.fileSystem.writeSized(directory, bytes(1, 10), options: WriteOptions(mode: mode))
             }
         }
     }
@@ -240,7 +240,9 @@ extension Conformance {
         let chunk = bytes(1, chunkSize)
         var mode = WriteOptions.Mode.create
         while true {
-            let sink = try await context.fileSystem.openWrite(path, options: WriteOptions(mode: mode))
+            // The size of one round, for a backend that needs it (legacy SCP); the round is given up before its end.
+            let options = WriteOptions(mode: mode, expectedSize: UInt64(256 * chunkSize))
+            let sink = try await context.fileSystem.openWrite(path, options: options)
             do {
                 // 16 MiB, then start again, so that the file does not grow for as long as the loop runs.
                 for _ in 0..<256 {
@@ -376,7 +378,7 @@ extension Conformance {
         await sink.abort()
         try await requireHidden("after abort")
 
-        try await fileSystem.writeFile(path, content)
+        try await fileSystem.writeSized(path, content)
         try await requireFile(context, path, content)
         let listed = try await isListed()
         try context.require(listed, "the target is not listed after finish")

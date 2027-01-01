@@ -1,0 +1,76 @@
+{
+  "failures" : [
+    {
+      "command" : "ls",
+      "errorText" : "ls: /home/test/scratch/record/missing/: No such file or directory\n",
+      "label" : "listMissing",
+      "status" : 1
+    },
+    {
+      "command" : "ls",
+      "errorText" : "ls: /home/test/scratch/record/file/: Not a directory\n",
+      "label" : "listFile",
+      "status" : 1
+    },
+    {
+      "command" : "mkdir",
+      "errorText" : "mkdir: can't create directory '/home/test/scratch/record/full': File exists\n",
+      "label" : "createExisting",
+      "status" : 1
+    },
+    {
+      "command" : "mkdir",
+      "errorText" : "mkdir: can't create directory '/home/test/denied/directory/x': Permission denied\n",
+      "label" : "createInDenied",
+      "status" : 1
+    },
+    {
+      "command" : "rm",
+      "errorText" : "rmdir: '/home/test/scratch/record/full': Directory not empty\n",
+      "label" : "removeFull",
+      "status" : 1
+    },
+    {
+      "command" : "rm",
+      "errorText" : "No such file or directory\n",
+      "label" : "removeMissing",
+      "status" : 1
+    },
+    {
+      "command" : "mv",
+      "errorText" : "mv: can't rename '/home/test/scratch/record/file': No such file or directory\n",
+      "label" : "renameIntoMissing",
+      "status" : 1
+    },
+    {
+      "command" : "mv",
+      "errorText" : "File exists\n",
+      "label" : "renameOntoExisting",
+      "status" : 17
+    },
+    {
+      "command" : "chmod",
+      "errorText" : "chmod: /etc/passwd: Operation not permitted\n",
+      "label" : "chmodNotOwned",
+      "status" : 1
+    },
+    {
+      "command" : "touch",
+      "errorText" : "No such file or directory\n",
+      "label" : "touchMissing",
+      "status" : 1
+    },
+    {
+      "command" : "ls",
+      "errorText" : "ls: /home/test/seed/link-loop: Symbolic link loop\n",
+      "label" : "statLoop",
+      "status" : 1
+    }
+  ],
+  "probe" : "CFM-PROBE-1\nCFM \\ \\\\ ! \\! ' \\' quoting\n/usr/bin/scp\ngnu=1\nbsd=1\nbusybox=0\ndf=0\n/home/test\n",
+  "readableButClosed" : {
+    "errorText" : "ls: /home/test/scratch/record/closed/.: Permission denied\nls: /home/test/scratch/record/closed/a: Permission denied\nls: /home/test/scratch/record/closed/b: Permission denied\nls: /home/test/scratch/record/closed/..: Permission denied\n",
+    "output" : "total 0\n",
+    "status" : 1
+  }
+}

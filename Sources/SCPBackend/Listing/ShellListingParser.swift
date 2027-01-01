@@ -6,6 +6,8 @@ import VFS
 package struct ShellListingParser: Sendable {
     /// Lines that do not parse.
     package private(set) var skippedLines = 0
+    /// Lines that parsed, the folder itself and its parent included: a folder that `ls` could read has them.
+    package private(set) var parsedLines = 0
     /// Entries that were dropped because their name could lead out of the folder.
     package private(set) var unsafeNames = 0
 
@@ -63,6 +65,7 @@ package struct ShellListingParser: Sendable {
             skippedLines += 1
             return nil
         }
+        parsedLines += 1
         // The folder itself and its parent.
         if line.kind == .directory, line.name.elementsEqual(".".utf8) || line.name.elementsEqual("..".utf8) {
             return nil
