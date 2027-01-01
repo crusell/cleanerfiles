@@ -11,6 +11,14 @@ extension EngineClient {
         return id
     }
 
+    /// The download runs as a job with the id of the request. Cancelling the task ends it.
+    public func fetchPreview(_ file: Location, id: RequestID) async throws -> CachedFile {
+        guard case .cachedFile(let file) = try await send(.fetchToCache(file, purpose: .preview), id: id) else {
+            throw VFSError.wrongReply
+        }
+        return file
+    }
+
     /// Every job of the queue, in queue order (`listJobs`).
     public func jobs() async throws -> [Job] {
         guard case .jobs(let jobs) = try await send(.listJobs) else { throw VFSError.wrongReply }

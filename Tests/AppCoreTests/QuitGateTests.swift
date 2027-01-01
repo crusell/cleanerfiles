@@ -99,6 +99,17 @@ struct Unit_App_QuitGate {
         #expect(calls.values == before + [.reply(true)] && shutdowns == 1)
     }
 
+    @Test("The files of previews are removed before the engine shuts down")
+    func beforeShutdown() async throws {
+        let (removal, end) = AsyncStream.makeStream(of: Never.self)
+        gate.beforeShutdown = { for await _ in removal {} }
+        #expect(gate.shouldTerminate() == .later)
+        try await engine.settle()
+        #expect(shutdowns == 0 && calls.values.isEmpty)
+        end.finish()
+        try await expectEnd(after: [])
+    }
+
     // MARK: - Without an active job
 
     @Test("Without a session the app quits at once, and nothing launches the engine")

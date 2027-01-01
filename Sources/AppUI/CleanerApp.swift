@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
         defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,
-        coordinator: engine.coordinator, pasteboard: pasteboard, staging: .system
+        coordinator: engine.coordinator, previews: engine.previews, pasteboard: pasteboard, staging: .system
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         quitGate.onHideWindows = { [weak self] in self?.hideWindows() }
         quitGate.onBringForward = { [weak self] in self?.showWindows() }
+        quitGate.beforeShutdown = { [previews = engine.previews] in await previews.end() }
         quitGate.onEnding = { [prompts = engine.prompts] in prompts.cancelAll() }
         NSApplication.shared.servicesProvider = self
         promptAttention = PromptAttention(conflicts: engine.conflicts)

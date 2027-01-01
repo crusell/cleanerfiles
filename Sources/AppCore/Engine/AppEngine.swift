@@ -14,6 +14,7 @@ import VFS
     /// The queue of the coordinator.
     public let prompts: PromptQueue
     public let conflicts: ConflictModel
+    public let previews: QuickLookCache
     private let router: EngineEventRouter
     private let updates: AsyncStream<EngineUpdate>
     /// nil for a test that reaches no folder of a connection.
@@ -51,9 +52,11 @@ import VFS
         coordinator.allowRelaunch = jobs.allowRelaunch
         prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
+        previews = QuickLookCache(engine: jobs, connections: coordinator.connections)
         router = EngineEventRouter(connections: coordinator.connections, listings: listings)
         router.jobs = transfers
         router.certificatePins = coordinator
+        router.previews = previews
     }
 
     deinit { reading?.cancel() }

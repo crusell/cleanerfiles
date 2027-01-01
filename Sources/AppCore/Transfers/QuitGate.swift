@@ -32,6 +32,8 @@ import Observation
     @ObservationIgnored public var onBringForward: (() -> Void)?
     /// Called once, when the quit can no longer be cancelled.
     @ObservationIgnored public var onEnding: (() -> Void)?
+    /// What the engine has to do before it is told to shut down. Within the same time limit.
+    @ObservationIgnored public var beforeShutdown: (() async -> Void)?
 
     @ObservationIgnored private let transfers: TransferQueueModel
     @ObservationIgnored private let engine: JobEngine
@@ -153,6 +155,7 @@ import Observation
             reply()
         }
         Task {
+            await beforeShutdown?()
             // Whatever it answers, the app quits.
             _ = try? await engine.send(.prepareShutdown)
             limit.cancel()

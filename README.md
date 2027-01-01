@@ -29,7 +29,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Pane around the file list: tabs, path bar with Go to Folder, status bar, and folders that refresh by themselves | Done |
 | File list of a pane: columns, sorting, selection and icons for up to 100,000 files | Done |
 | Keyboard control of a pane: arrows, type to select, open a folder, switch pane | Done |
-| App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app, sidebar with favourites and volumes, Help window, windows that come back after a relaunch, Quick Look for local files, column view and icon view | Done |
+| App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app, sidebar with favourites and volumes, Help window, windows that come back after a relaunch, Quick Look for local files and files on servers, column view and icon view | Done |
 | Search by name in a local folder and everything below it, items with a tag, and Filter in Pane | Done |
 | "Open in CleanerFiles" for folders and files in Finder's context menu | Done; not yet tried by hand |
 | Optional row `..` at the top of each pane that leads to the enclosing folder (View › Show Parent Folder Row) | Done |

@@ -218,8 +218,11 @@ extension WindowModel {
             return tab.canCancel || isConnecting || inspector?.isCalculating == true || !pasteboard.cut.isEmpty
                 ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
-            // Previews of files on servers are M3-T23.
-            return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
+            return switch tab.location.fileSystem {
+            case .local: .enabled
+            case .connection: previews == nil ? .disabled(.notAvailableYet) : .enabled
+            case .archive: .disabled(.notAvailableYet)
+            }
         case .find:
             // Not a capability: the kind of location says whether Spotlight and LocalFS can reach the path. The type of
             // a backend is never asked for.

@@ -18,6 +18,8 @@ public final class EngineEventRouter {
 
     /// `jobProgress`, `jobStateChanged`, `conflictRaised` and `queueProblem`.
     public weak var jobs: (any EngineEventReceiver)?
+    /// `jobProgress` of its own jobs, which the queue does not show.
+    public weak var previews: (any EngineEventReceiver)?
     /// `logLine`.
     public weak var activityLog: (any EngineEventReceiver)?
     /// `syncCompareProgress`.
@@ -86,7 +88,8 @@ public final class EngineEventRouter {
             }
         case .connectionNotice(let notice):
             if !connections.show(notice) { drop("connectionNotice") }
-        case .jobProgress: route(event, to: jobs, "jobProgress")
+        case .jobProgress:
+            if previews?.receive(event) != true { route(event, to: jobs, "jobProgress") }
         case .jobStateChanged: route(event, to: jobs, "jobStateChanged")
         case .conflictRaised: route(event, to: jobs, "conflictRaised")
         case .queueProblem: route(event, to: jobs, "queueProblem")
