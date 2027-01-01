@@ -1594,6 +1594,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_BatchRename'` passes: each rule of DS 14 with the examples the design spec gives; rules compose in list order; numbering follows the pane's current sort order; problems are detected with `Capabilities.caseSensitive` and disable the default button; Apply submits one `renameBatch` job with every pair.
   - [ ] The preview for 10,000 selected items computes visible rows first, runs off the main actor and finishes within 1 s (`CFM_PERF=1 swift test -c release --filter 'Perf_Local_BatchRenamePreview'`).
   - [ ] Manual check: select 5 files, open Rename Items… (⌃⌘R), add a "Replace Text" rule and a "Number" rule, apply; the pane shows the new names and Undo restores them.
+- **Notes**: Open: the offline banner of DS 14.
 - **Out of scope**: A pattern language (not in v1).
 
 #### M4-T08: Column view
