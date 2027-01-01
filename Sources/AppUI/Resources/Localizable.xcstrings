@@ -1408,6 +1408,1041 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume “%@”?" } }
       }
     },
+    "connections.add" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add" } }
+      }
+    },
+    "connections.cancel" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "connections.connect" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "connections.delete" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "connections.delete.confirm" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "connections.delete.message %lld" : {
+      "comment" : "Message of that alert. The argument is how many.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "The saved password of %lld connection is deleted too. You can’t undo this." } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "The saved passwords of %lld connections are deleted too. You can’t undo this." } }
+        } } }
+      }
+    },
+    "connections.delete.title %lld" : {
+      "comment" : "Title of the alert before connections are deleted. The argument is how many.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld connection?" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld connections?" } }
+        } } }
+      }
+    },
+    "connections.delete.titleNamed %@" : {
+      "comment" : "Title of the alert before one connection is deleted. The argument is its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete “%@”?" } }
+      }
+    },
+    "connections.duplicate" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Duplicate" } }
+      }
+    },
+    "connections.editor.authentication.agent" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent" } }
+      }
+    },
+    "connections.editor.authentication.askEachTime" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ask Each Time" } }
+      }
+    },
+    "connections.editor.authentication.key" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SSH Key" } }
+      }
+    },
+    "connections.editor.authentication.password" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
+      }
+    },
+    "connections.editor.banner.notEditable" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The settings of this protocol cannot be edited yet." } }
+      }
+    },
+    "connections.editor.banner.notStored" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The last change could not be saved." } }
+      }
+    },
+    "connections.editor.banner.scp" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP can’t list folders on its own. Browsing uses the SSH shell; resume is unavailable." } }
+      }
+    },
+    "connections.editor.cancel" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "connections.editor.choose" : {
+      "comment" : "Connection editor: button that opens a file panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Choose…" } }
+      }
+    },
+    "connections.editor.chooseFor %@" : {
+      "comment" : "Connection editor: accessibility label of the button. The argument is the name of the field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Choose %@" } }
+      }
+    },
+    "connections.editor.connect" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "connections.editor.connect.noWindow" : {
+      "comment" : "Help of the disabled Connect button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open a main window to connect." } }
+      }
+    },
+    "connections.editor.connecting" : {
+      "comment" : "Accessibility label of the progress beside Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
+      }
+    },
+    "connections.editor.duplicate" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Duplicate" } }
+      }
+    },
+    "connections.editor.encrypted" : {
+      "comment" : "Connection editor: beside the protocol, with a lock.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encrypted" } }
+      }
+    },
+    "connections.editor.field.agentSocketPath" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket" } }
+      }
+    },
+    "connections.editor.field.authentication" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
+      }
+    },
+    "connections.editor.field.fallBackToSCP" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Use SCP when SFTP is not available" } }
+      }
+    },
+    "connections.editor.field.fsyncAfterUpload" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Write each upload to disk (fsync)" } }
+      }
+    },
+    "connections.editor.field.group" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Group" } }
+      }
+    },
+    "connections.editor.field.host" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "connections.editor.field.initialPath" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Initial Folder" } }
+      }
+    },
+    "connections.editor.field.jumpHost" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Jump host" } }
+      }
+    },
+    "connections.editor.field.localFolder" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Local Folder" } }
+      }
+    },
+    "connections.editor.field.maxTransferSessions" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer sessions" } }
+      }
+    },
+    "connections.editor.field.name" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "connections.editor.field.passphrase" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passphrase" } }
+      }
+    },
+    "connections.editor.field.password" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
+      }
+    },
+    "connections.editor.field.port" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Port" } }
+      }
+    },
+    "connections.editor.field.privateKeyPath" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key" } }
+      }
+    },
+    "connections.editor.field.protocol" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Protocol" } }
+      }
+    },
+    "connections.editor.field.reconnectAutomatically" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect automatically" } }
+      }
+    },
+    "connections.editor.field.useUserConfig" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Use ~/.ssh/config for this host" } }
+      }
+    },
+    "connections.editor.field.user" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "User" } }
+      }
+    },
+    "connections.editor.group.none" : {
+      "comment" : "Connection editor: no group.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "None" } }
+      }
+    },
+    "connections.editor.hostKey" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Host Key" } }
+      }
+    },
+    "connections.editor.hostKey.confirm.button" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget Host Key" } }
+      }
+    },
+    "connections.editor.hostKey.confirm.text" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "You will be asked whether to trust the server when you next connect." } }
+      }
+    },
+    "connections.editor.hostKey.confirm.title %@" : {
+      "comment" : "The argument is the host, with the port when it is not 22.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget the host key of %@?" } }
+      }
+    },
+    "connections.editor.hostKey.forget" : {
+      "comment" : "Connection editor: forgets a host key, after a question.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget" } }
+      }
+    },
+    "connections.editor.hostKey.none" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No key is saved for this address." } }
+      }
+    },
+    "connections.editor.hostKey.show" : {
+      "comment" : "Connection editor: shows the whole fingerprint.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show…" } }
+      }
+    },
+    "connections.editor.incomplete" : {
+      "comment" : "Help of the disabled Test Connection and Connect buttons, when a field is missing or not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fill in Server and correct the fields that are marked." } }
+      }
+    },
+    "connections.editor.invalid.agentSocketPath" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.host" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server must be a host name or an IP address" } }
+      }
+    },
+    "connections.editor.invalid.initialPath" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Initial Folder must be a path that begins with “/”" } }
+      }
+    },
+    "connections.editor.invalid.jumpHost" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Jump host must have the form [user@]host[:port]" } }
+      }
+    },
+    "connections.editor.invalid.localFolder" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Local Folder must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.maxTransferSessions %@ %@" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer sessions must be between %1$@ and %2$@" } }
+      }
+    },
+    "connections.editor.invalid.name" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter a name" } }
+      }
+    },
+    "connections.editor.invalid.port %@ %@" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Port must be between %1$@ and %2$@" } }
+      }
+    },
+    "connections.editor.invalid.privateKeyPath" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.user" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "User contains a character that is not allowed" } }
+      }
+    },
+    "connections.editor.invalid.value" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This value is not allowed" } }
+      }
+    },
+    "connections.editor.placeholder.agentSocketPath" : {
+      "comment" : "Connection editor: an empty Agent socket field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or SSH_AUTH_SOCK" } }
+      }
+    },
+    "connections.editor.placeholder.initialPath" : {
+      "comment" : "Connection editor: an empty Initial Folder field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Top folder of the server" } }
+      }
+    },
+    "connections.editor.placeholder.jumpHost" : {
+      "comment" : "Connection editor: an empty Jump host field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "None ([user@]host[:port])" } }
+      }
+    },
+    "connections.editor.placeholder.user" : {
+      "comment" : "Connection editor: an empty User field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or your user name" } }
+      }
+    },
+    "connections.editor.protocol.ftpsExplicit" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "FTPS (Explicit TLS)" } }
+      }
+    },
+    "connections.editor.protocol.ftpsImplicit" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "FTPS (Implicit TLS)" } }
+      }
+    },
+    "connections.editor.protocol.scp" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP (Secure Copy)" } }
+      }
+    },
+    "connections.editor.protocol.sftp" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SFTP (SSH File Transfer)" } }
+      }
+    },
+    "connections.editor.range %@ %@" : {
+      "comment" : "Connection editor: help of a numeric field. The arguments are the limits.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A number from %1$@ to %2$@." } }
+      }
+    },
+    "connections.editor.reason.hostNotFound" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server could not be found." } }
+      }
+    },
+    "connections.editor.reason.notADirectory" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The initial folder is not a folder." } }
+      }
+    },
+    "connections.editor.reason.notFound" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The initial folder does not exist." } }
+      }
+    },
+    "connections.editor.reason.permissionDenied" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The account may not open the initial folder." } }
+      }
+    },
+    "connections.editor.reason.portRefused" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server refused the connection on this port." } }
+      }
+    },
+    "connections.editor.reason.settingInvalid" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A setting of the connection is not valid." } }
+      }
+    },
+    "connections.editor.result.details" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Details" } }
+      }
+    },
+    "connections.editor.result.dismiss" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Dismiss" } }
+      }
+    },
+    "connections.editor.result.failure" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection failed." } }
+      }
+    },
+    "connections.editor.result.success" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection succeeded." } }
+      }
+    },
+    "connections.editor.result.time %@" : {
+      "comment" : "The argument is the number of seconds, for example 0.4.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected in %@ s." } }
+      }
+    },
+    "connections.editor.secret.forgetPassphrase" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget Passphrase" } }
+      }
+    },
+    "connections.editor.secret.forgetPassword" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget Password" } }
+      }
+    },
+    "connections.editor.secret.notYet" : {
+      "comment" : "Connection editor: why a password field is disabled.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "It can be entered once the connection is saved." } }
+      }
+    },
+    "connections.editor.secret.passphraseNotSaved" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The passphrase could not be saved in the Keychain. The rest of the connection is saved, and you will be asked for the passphrase when you connect." } }
+      }
+    },
+    "connections.editor.secret.passwordNotSaved" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password could not be saved in the Keychain. The rest of the connection is saved, and you will be asked for the password when you connect." } }
+      }
+    },
+    "connections.editor.secret.stored" : {
+      "comment" : "Connection editor: beside a secret.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stored in Keychain" } }
+      }
+    },
+    "connections.editor.section.authentication" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
+      }
+    },
+    "connections.editor.section.folders" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folders" } }
+      }
+    },
+    "connections.editor.section.identity" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Identity" } }
+      }
+    },
+    "connections.editor.section.options" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Options" } }
+      }
+    },
+    "connections.editor.section.server" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "connections.editor.test" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Test Connection" } }
+      }
+    },
+    "connections.editor.test.help" : {
+      "comment" : "Help of Test Connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A test asks for the password or passphrase again, because it does not use the Keychain." } }
+      }
+    },
+    "connections.editor.testing" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Testing…" } }
+      }
+    },
+    "connections.empty.add" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add Connection" } }
+      }
+    },
+    "connections.empty.import" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import…" } }
+      }
+    },
+    "connections.empty.message" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add a server, or import hosts from ~/.ssh/config." } }
+      }
+    },
+    "connections.empty.title" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Connections" } }
+      }
+    },
+    "connections.export" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Export…" } }
+      }
+    },
+    "connections.export.filename" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections" } }
+      }
+    },
+    "connections.favourite.add" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add to Favourites" } }
+      }
+    },
+    "connections.favourite.remove" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove from Favourites" } }
+      }
+    },
+    "connections.group.create" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Create" } }
+      }
+    },
+    "connections.group.delete" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete Group" } }
+      }
+    },
+    "connections.group.moveDown" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Down" } }
+      }
+    },
+    "connections.group.moveUp" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Up" } }
+      }
+    },
+    "connections.group.name" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "connections.group.newTitle" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Group" } }
+      }
+    },
+    "connections.group.rename" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename…" } }
+      }
+    },
+    "connections.group.renameConfirm" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename" } }
+      }
+    },
+    "connections.group.renameTitle" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename Group" } }
+      }
+    },
+    "connections.import" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import…" } }
+      }
+    },
+    "connections.import.confirm" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import" } }
+      }
+    },
+    "connections.import.failure.hostsUnavailable" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles cannot read the hosts of ~/.ssh/config yet." } }
+      }
+    },
+    "connections.import.failure.newerVersion" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file comes from a newer version of CleanerFiles." } }
+      }
+    },
+    "connections.import.failure.notAnExport" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file is not a list of connections exported by CleanerFiles." } }
+      }
+    },
+    "connections.import.failure.tooLarge" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file is too large to be a list of connections." } }
+      }
+    },
+    "connections.import.failure.unreadable" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file could not be read." } }
+      }
+    },
+    "connections.import.favourite" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Favourite" } }
+      }
+    },
+    "connections.import.field.options" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Options" } }
+      }
+    },
+    "connections.import.field.share" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Share" } }
+      }
+    },
+    "connections.import.localFolder %@" : {
+      "comment" : "In the import sheet. The argument is a folder path.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Local Folder: %@" } }
+      }
+    },
+    "connections.import.nothing" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No connections were found." } }
+      }
+    },
+    "connections.import.reason.invalid %@" : {
+      "comment" : "Why a record was skipped. The argument is the name of a field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not a valid value: %@" } }
+      }
+    },
+    "connections.import.reason.malformed" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The record cannot be read" } }
+      }
+    },
+    "connections.import.reason.unknownProtocol" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unknown protocol" } }
+      }
+    },
+    "connections.import.record %lld" : {
+      "comment" : "A skipped record without a name. The argument is its place in the file.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Record %lld" } }
+      }
+    },
+    "connections.import.skippedHeading" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not imported" } }
+      }
+    },
+    "connections.import.title" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import Connections" } }
+      }
+    },
+    "connections.importSSH" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import from ~/.ssh/config…" } }
+      }
+    },
+    "connections.more" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "More" } }
+      }
+    },
+    "connections.newGroup" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Group…" } }
+      }
+    },
+    "connections.ok" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
+    "connections.problem.export" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The connections could not be exported." } }
+      }
+    },
+    "connections.problem.notStored" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The change could not be saved." } }
+      }
+    },
+    "connections.row.detail %@ %@" : {
+      "comment" : "Second line of a connection in the list and in the import sheet. The arguments are the protocol and the user or host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@" } }
+      }
+    },
+    "connections.search" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search connections" } }
+      }
+    },
+    "connections.status.connected" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
+      }
+    },
+    "connections.status.connecting" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
+      }
+    },
+    "connections.status.failed" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection failed" } }
+      }
+    },
+    "connections.status.none" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not connected" } }
+      }
+    },
+    "connections.status.reconnecting" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting" } }
+      }
+    },
+    "connections.title" : {
+      "comment" : "Title of the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections" } }
+      }
+    },
+    "connections.unreadable" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved connections cannot be read." } }
+      }
+    },
     "credential.cancel" : {
       "comment" : "Credential sheet: button",
       "extractionState" : "manual",

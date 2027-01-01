@@ -10,11 +10,8 @@ struct LaunchFolders {
     init?(arguments: [String], homeFolder: VFSPath) {
         guard arguments.contains("-leftFolder") || arguments.contains("-rightFolder") else { return nil }
         func folder(_ name: String) -> VFSPath {
-            guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count,
-                let typed = TypedPath(arguments[index + 1]), typed.start != .folder, typed.ascents == 0
-            else { return homeFolder }
-            let start = typed.start == .home ? homeFolder : .root
-            return (try? typed.names.reduce(start) { try $0.appending($1) }) ?? homeFolder
+            guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return homeFolder }
+            return TypedPath.absolute(arguments[index + 1], homeFolder: homeFolder) ?? homeFolder
         }
         left = folder("-leftFolder")
         right = folder("-rightFolder")

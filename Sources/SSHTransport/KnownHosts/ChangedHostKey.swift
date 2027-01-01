@@ -25,12 +25,12 @@ struct HostKeyAddress: Sendable, Equatable {
         guard !name.isEmpty, name.allSatisfy({ (0x21...0x7E).contains($0) && !#"()*?!,\"#.utf8.contains($0) })
         else { return nil }
         var host = name
-        var port: UInt16 = 22
+        var port = SSHOptions.defaultPort
         if name.first == UInt8(ascii: "[") {
             // ssh writes brackets only for another port than 22.
             guard let end = name.lastIndex(of: UInt8(ascii: "]")),
                 name[end...].dropFirst().first == UInt8(ascii: ":"),
-                let number = UInt16(sshNumber: name[end...].dropFirst(2)), number != 22
+                let number = UInt16(sshNumber: name[end...].dropFirst(2)), number != SSHOptions.defaultPort
             else { return nil }
             host = name[..<end].dropFirst()
             port = number

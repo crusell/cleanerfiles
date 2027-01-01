@@ -150,6 +150,12 @@ public final class PromptCoordinator: EngineRequestHandler {
         attempts[connection] = attempt
     }
 
+    /// The host aliases of `~/.ssh/config`, which only the engine reads. nil when it cannot tell.
+    func sshConfigHosts() async -> [String]? {
+        guard case .sshConfigHosts(let aliases) = try? await send(.listSSHConfigHosts) else { return nil }
+        return aliases
+    }
+
     // MARK: - Changes of the state
 
     private func stateChanged(of connection: ConnectionID, from old: ConnectionState, to state: ConnectionState) {
@@ -416,7 +422,7 @@ extension PromptCoordinator: EngineEventReceiver {
 
 extension Prompt {
     /// The connection of a request.
-    fileprivate var connection: ConnectionID? {
+    var connection: ConnectionID? {
         switch content {
         case .request(.credential(let question)): question.connection.id
         case .request(.hostKey(let request)): request.connection

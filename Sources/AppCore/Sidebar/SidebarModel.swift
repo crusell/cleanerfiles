@@ -41,7 +41,7 @@ public final class SidebarModel {
     @ObservationIgnored private let services: FolderServices
     @ObservationIgnored private let log = Log(.appCore)
     /// nil when the stored favourites cannot be read. They are then left as they are.
-    @ObservationIgnored private let library: Task<ConnectionLibrary?, Never>
+    @ObservationIgnored let library: Task<ConnectionLibrary?, Never>
     @ObservationIgnored private var following: [Task<Void, Never>] = []
 
     /// `tags`: the names of the system's labels, in their order.

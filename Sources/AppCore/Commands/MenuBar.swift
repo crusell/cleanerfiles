@@ -126,7 +126,7 @@ extension WindowModel {
     /// While the window has a sheet, that has the keyboard, and only what is not about the window is left.
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
-        if state.isEnabled, hasSheet, ![.newWindow, .help, .keyboardShortcuts].contains(command) {
+        if state.isEnabled, hasSheet, ![.newWindow, .connections, .help, .keyboardShortcuts].contains(command) {
             state.disabledReason = .keyIsInUse
             return state
         }

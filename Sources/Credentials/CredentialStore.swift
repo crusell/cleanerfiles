@@ -65,8 +65,9 @@ public actor CredentialStore {
         return .found(Secret(bytes: value))
     }
 
-    /// Call only after the server accepted the secret, and only for a saved connection. `name` is the connection name,
-    /// or the key file name for a passphrase; it is used in the label only.
+    /// Call only for a saved connection, and only after the server accepted the secret. The connection editor is the
+    /// exception: there the user asks for the secret to be stored before any login. `name` is the connection name, or
+    /// the key file name for a passphrase; it is used in the label only.
     public func save(
         _ secret: Secret, for reference: CredentialReference, name: String
     ) throws(CredentialError) {

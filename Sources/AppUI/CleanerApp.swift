@@ -28,6 +28,15 @@ public struct CleanerApp: App {
         .restorationBehavior(.disabled)
         // It has its items in the Help menu.
         .commandsRemoved()
+
+        Window(Text("connections.title", bundle: .module), id: ConnectionsWindow.sceneID) {
+            ConnectionsWindow(windows: delegate.windows)
+        }
+        .defaultSize(width: 900, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        // It has its item in the Server menu.
+        .commandsRemoved()
     }
 }
 
@@ -40,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) })
     private(set) lazy var windows: MainWindows = MainWindows(
         arguments: CommandLine.arguments,
+        services: .system.reaching { [engine] in engine.fileSystem(of: $0) },
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
         defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,

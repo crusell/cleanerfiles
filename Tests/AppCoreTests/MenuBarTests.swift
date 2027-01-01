@@ -99,7 +99,7 @@ struct Unit_App_MenuBar {
             #expect(window.state(of: command).isEnabled, "\(command)")
             #expect(window.menuState(of: command) == .disabled(.keyIsInUse), "\(command)")
         }
-        for command in [Command.newWindow, .help, .keyboardShortcuts] {
+        for command in [Command.newWindow, .connections, .help, .keyboardShortcuts] {
             #expect(window.menuState(of: command) == .enabled, "\(command)")
         }
         let list = window.menuState(of: .setViewMode(.list))
