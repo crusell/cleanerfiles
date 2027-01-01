@@ -82,6 +82,13 @@
         }
     }
 
+    /// Refuses every question.
+    struct RefusingHandler: EngineRequestHandler {
+        func needCredential(_ request: CredentialRequest) async -> CredentialReply { .cancelled }
+        func confirmHostKey(_ request: HostKeyRequest) async -> HostKeyDecision { .cancel }
+        func confirmCertificate(_ request: CertificateRequest) async -> CertificateDecision { .cancel }
+    }
+
     /// Gives the answers that open the debug connection.
     private final class Handler: EngineRequestHandler {
         private let action = Mutex<@Sendable () async -> Void>({})

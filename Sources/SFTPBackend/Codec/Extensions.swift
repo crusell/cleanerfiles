@@ -18,7 +18,7 @@ enum SFTPExtension: String, CaseIterable, Sendable {
 struct SFTPServerExtensions: Equatable, Sendable {
     let supported: Set<SFTPExtension>
     /// OpenSSH takes the target of a symbolic link first and the protocol draft the link first (protocols.md
-    /// section 4.3). Which order other servers take is unverified until conformance check C42 (M3-T17).
+    /// section 4.3). Conformance check C42 confirms the first for OpenSSH. SFTPGo refuses the request in either order.
     let takesSymlinkTargetFirst: Bool
 
     /// serverVersion is the SSH version string of the server, nil if it is not known. Throws protocolViolation for a

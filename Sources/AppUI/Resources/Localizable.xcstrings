@@ -1,6 +1,41 @@
 {
   "sourceLanguage" : "en-GB",
   "strings" : {
+    "banner.attention %@" : {
+      "comment" : "Banner of a pane on a connection that waits for the user. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ needs your attention" } }
+      }
+    },
+    "banner.hostKeyNotSaved %@ %@" : {
+      "comment" : "Banner of a pane on a connection. The user chose Trust and Connect, but the key could not be written to the file. The arguments are the host and the port.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected, but the trusted key of %1$@, port %2$@, could not be saved. CleanerFiles will ask about it again next time." } }
+      }
+    },
+    "banner.lostQuestion" : {
+      "comment" : "Banner of a pane after a sheet with a question has closed by itself.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The connection was lost before you answered." } }
+      }
+    },
+    "banner.notice %@" : {
+      "comment" : "Banner of a pane on a connection. The argument is a text that comes from outside the app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Message from the connection: “%@”" } }
+      }
+    },
+    "banner.review" : {
+      "comment" : "Button of the banner. It shows the question that waits, or connects again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Review" } }
+      }
+    },
     "command.app.hide" : {
       "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
       "extractionState" : "manual",
@@ -1156,6 +1191,146 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume “%@”?" } }
       }
     },
+    "credential.cancel" : {
+      "comment" : "Credential sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "credential.code.field" : {
+      "comment" : "Credential sheet: label of the field for a one-time code",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Code" } }
+      }
+    },
+    "credential.code.quote %@" : {
+      "comment" : "Credential sheet: what the server asks, as a quotation. The argument is its text, which comes from outside the app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@”" } }
+      }
+    },
+    "credential.code.rejected" : {
+      "comment" : "Credential sheet: the code was asked for again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "That code wasn’t accepted." } }
+      }
+    },
+    "credential.code.source" : {
+      "comment" : "Credential sheet: above the quoted text of the server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server asks, in its own words:" } }
+      }
+    },
+    "credential.code.title" : {
+      "comment" : "Credential sheet: title for a one-time code",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Verification Code" } }
+      }
+    },
+    "credential.connect" : {
+      "comment" : "Credential sheet: default button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "credential.continue" : {
+      "comment" : "Credential sheet: default button for a one-time code",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Continue" } }
+      }
+    },
+    "credential.endpointChanged" : {
+      "comment" : "Credential sheet: a password is stored for another address or user",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The address or user of this connection has changed since this password was saved." } }
+      }
+    },
+    "credential.passphrase.field" : {
+      "comment" : "Credential sheet: label of the field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passphrase" } }
+      }
+    },
+    "credential.passphrase.rejected" : {
+      "comment" : "Credential sheet: the passphrase was asked for again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "That passphrase wasn’t accepted." } }
+      }
+    },
+    "credential.passphrase.title %@" : {
+      "comment" : "Credential sheet: title; the file name of the key",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Passphrase for “%@”" } }
+      }
+    },
+    "credential.passphrase.titleWithoutFile" : {
+      "comment" : "Credential sheet: title when the key file is not known",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Passphrase for the Key" } }
+      }
+    },
+    "credential.password.field" : {
+      "comment" : "Credential sheet: label of the field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
+      }
+    },
+    "credential.password.rejected" : {
+      "comment" : "Credential sheet: the password was asked for again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "That password wasn’t accepted." } }
+      }
+    },
+    "credential.password.title %@" : {
+      "comment" : "Credential sheet: title; the user, or the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Password for “%@”" } }
+      }
+    },
+    "credential.remember" : {
+      "comment" : "Credential sheet: checkbox",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remember in Keychain" } }
+      }
+    },
+    "credential.subtitle %@ %@" : {
+      "comment" : "Credential sheet: host and protocol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@" } }
+      }
+    },
+    "credential.user" : {
+      "comment" : "Credential sheet: label of the user",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "User" } }
+      }
+    },
+    "credential.warning" : {
+      "comment" : "Credential sheet: accessibility label of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
+      }
+    },
     "eject.cancel" : {
       "comment" : "Button of the alerts of an eject.",
       "extractionState" : "manual",
@@ -1406,6 +1581,181 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
+    "hostKey.address %@ %@" : {
+      "comment" : "Host key sheet: host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, port %2$@" } }
+      }
+    },
+    "hostKey.cancel" : {
+      "comment" : "Host key sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "hostKey.changed.body" : {
+      "comment" : "Changed host key sheet: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles did not connect. Either the server was reinstalled, or someone may be intercepting your connection. Don’t continue unless the administrator confirms the new key." } }
+      }
+    },
+    "hostKey.changed.copyDetails" : {
+      "comment" : "Changed host key sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy Details" } }
+      }
+    },
+    "hostKey.changed.details %@ %@ %@ %@ %@" : {
+      "comment" : "Changed host key sheet: what Copy Details copies; host, port, trusted fingerprint, key type, offered fingerprint",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Host: %1$@, port %2$@\nTrusted key: %3$@\nOffered key (%4$@): %5$@" } }
+      }
+    },
+    "hostKey.changed.notReplaceable %@ %lld" : {
+      "comment" : "Changed host key sheet: the old key is in a file that the app does not write; file and line",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles can’t replace this key. The old key is in “%1$@”, line %2$lld. Correct that file yourself." } }
+      }
+    },
+    "hostKey.changed.offered" : {
+      "comment" : "Changed host key sheet: heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offered key" } }
+      }
+    },
+    "hostKey.changed.replace" : {
+      "comment" : "Changed host key sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace Trusted Key…" } }
+      }
+    },
+    "hostKey.changed.title %@" : {
+      "comment" : "Changed host key sheet: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Host Key for “%@” Has Changed" } }
+      }
+    },
+    "hostKey.changed.trusted" : {
+      "comment" : "Changed host key sheet: heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Trusted key" } }
+      }
+    },
+    "hostKey.changed.trustedOn %@" : {
+      "comment" : "Changed host key sheet: the date on which the old key was trusted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Trusted on %@" } }
+      }
+    },
+    "hostKey.changed.unknownFingerprint" : {
+      "comment" : "Changed host key sheet: in place of a fingerprint",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not known" } }
+      }
+    },
+    "hostKey.connectOnce" : {
+      "comment" : "Host key sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect Once" } }
+      }
+    },
+    "hostKey.copyFingerprint" : {
+      "comment" : "Host key sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy Fingerprint" } }
+      }
+    },
+    "hostKey.disconnect" : {
+      "comment" : "Changed host key sheet: default button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect" } }
+      }
+    },
+    "hostKey.label.address" : {
+      "comment" : "Host key sheet: label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Address" } }
+      }
+    },
+    "hostKey.label.fingerprint" : {
+      "comment" : "Host key sheet: label of the fingerprint",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SHA-256" } }
+      }
+    },
+    "hostKey.label.keyType" : {
+      "comment" : "Host key sheet: label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Key type" } }
+      }
+    },
+    "hostKey.replace.button" : {
+      "comment" : "Confirmation of replacing a key: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace and Connect" } }
+      }
+    },
+    "hostKey.replace.text" : {
+      "comment" : "Confirmation of replacing a key: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The old key will be forgotten. You can’t undo this." } }
+      }
+    },
+    "hostKey.replace.title %@" : {
+      "comment" : "Confirmation of replacing a key: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace the trusted key for “%@”?" } }
+      }
+    },
+    "hostKey.trust" : {
+      "comment" : "Host key sheet: default button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Trust and Connect" } }
+      }
+    },
+    "hostKey.unknown.body" : {
+      "comment" : "Unknown host key sheet: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This is the first time you’re connecting to this server. Compare the fingerprint with one from the server’s administrator before trusting it." } }
+      }
+    },
+    "hostKey.unknown.title %@" : {
+      "comment" : "Unknown host key sheet: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Verify the Identity of “%@”" } }
+      }
+    },
+    "hostKey.warning" : {
+      "comment" : "Changed host key sheet: accessibility label of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
       }
     },
     "key.escape" : {
@@ -2162,6 +2512,13 @@
             }
           }
         }
+      }
+    },
+    "transfers.value.connection" : {
+      "comment" : "Part of the value of the toolbar item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "a connection needs your attention" } }
       }
     },
     "transfers.value.decision" : {

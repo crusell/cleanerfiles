@@ -112,6 +112,10 @@ extension Conformance {
 
         for target in ["file", "full"] {
             let link = try directory.appending("link-to-\(target)")
+            if context.subject.refusesToMakeLinks {
+                try await requireRefusedLink(context, link, to: target)
+                continue
+            }
             try await fileSystem.createSymlink(at: link, target: target)
             try await fileSystem.remove(link)
             try await requireMissing(context, link, "after remove of the link")
@@ -557,11 +561,7 @@ extension Conformance {
         let fileSystem = context.fileSystem
         let directory = try await context.directory()
         guard context.capabilities.symlinks else {
-            let link = try directory.appending("link")
-            try await context.expectUnsupported("createSymlink") {
-                try await fileSystem.createSymlink(at: link, target: "target")
-            }
-            return try await requireMissing(context, link, "after an unsupported createSymlink")
+            return try await requireRefusedLink(context, directory.appending("link"), to: "target")
         }
         let file = try directory.appending("file")
         try await fileSystem.writeFile(file, bytes(1, 10))
@@ -571,19 +571,34 @@ extension Conformance {
                 entry.kind == .symlink && entry.symlinkTarget.map { Array($0.utf8) } == Array(target.utf8),
                 "the link to \(target) is a \(entry.kind) to \(entry.symlinkTarget ?? "nothing")")
         }
+        let makesLinks = !context.subject.refusesToMakeLinks
         let targets = [("relative", "file"), ("absolute", "/absolute/target"), ("dangling", "missing")]
         for (name, target) in targets {
             let link = try directory.appending(name)
-            try await fileSystem.createSymlink(at: link, target: target)
-            try await requireLink(link, target)
+            if makesLinks {
+                try await fileSystem.createSymlink(at: link, target: target)
+                try await requireLink(link, target)
+            } else {
+                try await requireRefusedLink(context, link, to: target)
+            }
         }
-        for path in [file, try directory.appending("dangling")] {
+        let dangling = try directory.appending("dangling")
+        for path in makesLinks ? [file, dangling] : [file] {
             try await context.expect("createSymlink on an existing path", \.isAlreadyExists) {
                 try await fileSystem.createSymlink(at: path, target: "other")
             }
         }
         try await context.requireContent(file, bytes(1, 10))
-        try await requireLink(directory.appending("dangling"), "missing")
+        if makesLinks { try await requireLink(dangling, "missing") }
+    }
+
+    private static func requireRefusedLink(_ context: ConformanceContext, _ link: VFSPath, to target: String)
+        async throws
+    {
+        try await context.expectUnsupported("createSymlink to \(target)") {
+            try await context.fileSystem.createSymlink(at: link, target: target)
+        }
+        try await requireMissing(context, link, "after an unsupported createSymlink")
     }
 
     @Sendable private static func c43(_ context: ConformanceContext) async throws {

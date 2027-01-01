@@ -11,16 +11,18 @@ public final class MainWindow {
     public let searchField: SearchFieldModel
     /// The same one in all windows.
     public let eject: EjectModel
-    /// Both the same in all windows. nil where nothing asks.
+    /// All three the same in all windows. nil where nothing asks.
     public let prompts: PromptQueue?
     public let conflicts: ConflictModel?
+    public let coordinator: PromptCoordinator?
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
 
     init(
         model: WindowModel, services: FolderServices, sidebar: SidebarModel, eject: EjectModel, store: WindowStore?,
-        prompts: PromptQueue?, conflicts: ConflictModel?, openFile: @escaping @MainActor (URL) -> Void
+        prompts: PromptQueue?, conflicts: ConflictModel?, coordinator: PromptCoordinator?,
+        openFile: @escaping @MainActor (URL) -> Void
     ) {
         self.model = model
         self.store = store
@@ -33,6 +35,7 @@ public final class MainWindow {
         self.eject = eject
         self.prompts = prompts
         self.conflicts = conflicts
+        self.coordinator = coordinator
         searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
@@ -139,6 +142,7 @@ public final class MainWindows {
     private let transfers: TransferQueueModel?
     private let prompts: PromptQueue?
     private let conflicts: ConflictModel?
+    private let coordinator: PromptCoordinator?
     private let openFile: @MainActor (URL) -> Void
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
@@ -149,7 +153,7 @@ public final class MainWindows {
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil, conflicts: ConflictModel? = nil,
-        openFile: @escaping @MainActor (URL) -> Void
+        coordinator: PromptCoordinator? = nil, openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
@@ -160,6 +164,7 @@ public final class MainWindows {
         self.transfers = transfers
         self.prompts = prompts
         self.conflicts = conflicts
+        self.coordinator = coordinator
         self.openFile = openFile
     }
 
@@ -173,6 +178,9 @@ public final class MainWindows {
         return toRestore.filter { windows[$0]?.window == nil }
     }
 
+    /// The connections that are saved on this Mac. Throws when they could not be read.
+    public func savedConnections() async throws -> Set<ConnectionID> { try await sidebar.savedConnections() }
+
     public func appWillQuit() { store?.appWillQuit() }
 
     /// The same window for as long as somebody holds it. One of the last run is as it was. The first one gets the folders
@@ -181,7 +189,7 @@ public final class MainWindows {
         if let window = windows[id]?.window { return window }
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
-            prompts: prompts, conflicts: conflicts, openFile: openFile)
+            prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window

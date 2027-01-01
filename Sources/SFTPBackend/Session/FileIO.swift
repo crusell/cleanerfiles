@@ -23,7 +23,6 @@ extension VFSError {
         switch code {
         case .noSuchFile: self = .notFound(path)
         case .permissionDenied: self = .permissionDenied(path)
-        case .badMessage: self = .protocolViolation(detail: "SFTP server calls \(operation) a bad message")
         case .noConnection, .connectionLost: self = .connectionLost
         case .unsupported: self = .unsupported(operation: operation)
         default:
@@ -89,13 +88,19 @@ extension SFTPPipeline {
         let reply = try await request { .opendir(id: $0, path: bytes) }
         do {
             return try await openedHandle(reply, path: path, operation: "OPENDIR")
-        } catch let error as VFSError where error == .notFound(path) || error.isFailure {
-            // OpenSSH says of a file that it does not exist. OPENDIR follows links, so STAT does too.
-            guard case .success(let found) = try await look(path, followSymlinks: true),
-                found.permissions != nil, found.kind != .directory
-            else { throw error }
-            throw VFSError.notADirectory(path)
+        } catch let error as VFSError {
+            throw try await explainedFolderError(error, path)
         }
+    }
+
+    /// `notADirectory` if `error`, from OPENDIR or READDIR, only means that there is a file. OpenSSH says of a file that
+    /// it does not exist. OPENDIR follows links, so STAT does too.
+    nonisolated func explainedFolderError(_ error: VFSError, _ path: VFSPath) async throws -> VFSError {
+        guard error == .notFound(path) || error.isFailure,
+            case .success(let found) = try await look(path, followSymlinks: true),
+            found.permissions != nil, found.kind != .directory
+        else { return error }
+        return .notADirectory(path)
     }
 
     /// LSTAT, or STAT. What the server refuses is a `failure`; throws only when the session has ended or the caller is

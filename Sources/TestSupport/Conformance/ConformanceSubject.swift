@@ -36,6 +36,10 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     public var normalise: @Sendable (FileName) -> FileName
     /// Names of C32 that the server cannot hold, so that the backend refuses them.
     public var refusedNames: Set<FileName>
+    /// The server shows links, so `symlinks` is true, but it makes none: `createSymlink` is `unsupported`.
+    public var refusesToMakeLinks: Bool
+    /// The text that the server gives for the target of a link in `seed`, from the text that the link was made with.
+    public var seedLinkTarget: @Sendable (String) -> String
     /// Folders exist only through what is in them, as in S3: no write misses its parent, and none can be renamed.
     public var hasImpliedFolders: Bool
     /// Files that the volume itself adds beside others, such as "._name" on exFAT. The checks leave them out of listings.
@@ -51,6 +55,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, deniedFile: VFSPath? = nil,
         deniedDirectory: VFSPath? = nil, partSize: Int? = nil, unrepresentableName: String? = nil,
         normalise: @escaping @Sendable (FileName) -> FileName = { $0 }, refusedNames: Set<FileName> = [],
+        refusesToMakeLinks: Bool = false, seedLinkTarget: @escaping @Sendable (String) -> String = { $0 },
         hasImpliedFolders: Bool = false,
         isCompanion: @escaping @Sendable (Entry) -> Bool = { _ in false }, connectErrors: ConnectErrors? = nil,
         writer: (@Sendable () async throws -> any FileSystem)? = nil,
@@ -66,6 +71,8 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         self.unrepresentableName = unrepresentableName
         self.normalise = normalise
         self.refusedNames = refusedNames
+        self.refusesToMakeLinks = refusesToMakeLinks
+        self.seedLinkTarget = seedLinkTarget
         self.hasImpliedFolders = hasImpliedFolders
         self.isCompanion = isCompanion
         self.connectErrors = connectErrors

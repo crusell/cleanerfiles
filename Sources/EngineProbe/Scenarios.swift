@@ -66,7 +66,7 @@
         }
 
         static func client(_ hello: Hello) -> EngineClient {
-            EngineClient(hello: hello, handler: PromptCoordinator())
+            EngineClient(hello: hello, handler: RefusingHandler())
         }
 
         /// A folder on this Mac.

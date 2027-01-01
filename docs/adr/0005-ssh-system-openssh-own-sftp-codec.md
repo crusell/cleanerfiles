@@ -134,6 +134,15 @@ Rejected: ending the session when the clean-up of an abort takes longer than 500
 
 The record ends with the engine process. After an unclean end the journal therefore marks every remote temporary file that was being written, and it starts from zero (`M2-T18`). Open: `SFTPFileSink` does not answer `leavesGap` from the record yet (`M3-T22`, roadmap risk R25).
 
+## Result of M3-T17
+
+The backend passes the conformance suite against OpenSSH, with and without a chroot, and SFTPGo 2.8.0 (macOS; Linux has not run). Decided here:
+
+- What a server does differently is learnt from its answers and never from its name. At the start of a session one `REALPATH` of `/\` shows if the server takes a backslash for a slash; names with a backslash are then refused. Cost: one round trip for each session. Risk: a server that answers `/` for another reason loses those names.
+- `symlinks` stays true for a server that shows links and refuses to make one; `createSymlink` is `unsupported` for that call. Rejected: a capability of its own, which would change the contract for one server.
+- A `BAD_MESSAGE` status is an error of one item and does not end the session.
+- `SETSTAT` is never sent to a link, at the cost of one `LSTAT` for each `setAttributes`.
+
 ## Sources
 
 All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) and [research/platform.md](../research/platform.md).

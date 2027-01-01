@@ -217,7 +217,7 @@ public final class PaneViewController: NSViewController {
         let isSameFolder = asked?.tab == now.tab && asked?.location == now.location
         asked = now
         waitingForLoadingView?.cancel()
-        showBanner(chrome.banner(for: summary.state, in: folder))
+        showBanner(chrome.banner(for: summary.state, in: folder, current: bannerViewController))
 
         switch summary.state {
         // Each column shows its own state, and the others stay usable.
@@ -297,6 +297,7 @@ public final class PaneViewController: NSViewController {
     }
 
     private func showBanner(_ banner: NSViewController?) {
+        guard banner !== bannerViewController else { return }
         remove(bannerViewController)
         bannerViewController = banner
         // Between the path bar, with its bars, and the file view.
