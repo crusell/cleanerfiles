@@ -14,7 +14,21 @@ package class FileTable: NSTableView, FileContentView {
     }
 
     package override func mouseDown(with event: NSEvent) {
-        if actions.onMouseDown?(event) != true { super.mouseDown(with: event) }
+        if event.modifierFlags.contains(.control) {
+            actions.onControlClick?(event)
+        } else if actions.onMouseDown?(event) != true {
+            super.mouseDown(with: event)
+        }
+    }
+
+    /// Of a right click. The header keeps its own.
+    package override func menu(for event: NSEvent) -> NSMenu? { actions.onMenu?(event) }
+
+    package override func accessibilityPerformShowMenu() -> Bool { actions.onShowMenu?() == true }
+
+    package func row(at point: NSPoint) -> Int? {
+        let row: Int = row(at: point)
+        return row < 0 ? nil : row
     }
 
     @objc func cut(_ sender: Any?) { actions.onCommand?(.cut) }

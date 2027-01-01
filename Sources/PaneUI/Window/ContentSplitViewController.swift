@@ -71,6 +71,7 @@ public final class ContentSplitViewController: NSSplitViewController {
         window.model.onQuickLook = { [weak self] in self?.paneArea.toggleQuickLook() }
         window.model.onGoToFolder = { [weak self] in self?.paneArea.goToFolder() }
         window.model.onFilterInPane = { [weak self] in self?.paneArea.focusFilter() }
+        window.model.onOpenContextMenu = { [weak self] in self?.paneArea.openContextMenu() }
         observePanel()
     }
 

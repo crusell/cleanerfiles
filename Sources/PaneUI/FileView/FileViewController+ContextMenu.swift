@@ -1,0 +1,126 @@
+import AppCore
+import AppKit
+
+/// What the context menu of a file view needs from its pane.
+package struct ContextMenuHost {
+    package var activate: @MainActor () -> Void
+    package var title: @MainActor (_ id: String, _ hasTrash: Bool) -> String
+}
+
+/// The context menu (ui.md section 2.4, design-spec.md section 9.1): which commands it has is `MenuBar`'s, whether they
+/// can be used is the window model's.
+extension FileViewController {
+    func connectContextMenu() {
+        let actions = content.actions
+        actions.onMenu = { [weak self] event in
+            guard let self else { return nil }
+            return contextMenu(atRow: content.row(at: content.convert(event.locationInWindow, from: nil)))
+        }
+        actions.onControlClick = { [weak self] event in
+            guard let self else { return }
+            let point = content.convert(event.locationInWindow, from: nil)
+            if let menu = contextMenu(atRow: content.row(at: point)) { popUpMenu(menu, point, content) }
+        }
+        actions.onShowMenu = { [weak self] in self?.openContextMenu() ?? false }
+    }
+
+    /// For ⌃↩ and VoiceOver: at the first selected row that shows, else that of the selection, else at the top of the
+    /// list, for empty space. Returns whether there was a menu.
+    @discardableResult
+    package func openContextMenu() -> Bool {
+        var row: Int?
+        if window.isAtParentRow(tab), dataSource.hasParentRow, folder === tab {
+            row = ListingDataSource.parentRow
+        } else {
+            let selected = content.shownSelectedRows
+            let visible = content.fileRows(in: content.visibleRect)
+            row = selected.first(where: visible.contains) ?? selected.first
+        }
+        if let row { content.scrollToRow(row) }
+        guard let menu = contextMenu(atRow: row) else { return false }
+        let visible = content.visibleRect
+        var point = NSPoint(x: visible.minX + 20, y: visible.minY + 20)
+        if let row {
+            let frame = content.frame(ofRow: row)
+            point = NSPoint(x: frame.minX + min(frame.width / 2, 40), y: frame.midY)
+        }
+        popUpMenu(menu, point, content)
+        return true
+    }
+
+    /// The menu for this row, or with nil for empty space, after the pane has become active and the selection is that
+    /// which the menu acts on. nil while a refused name keeps the editor.
+    func contextMenu(atRow row: Int?) -> NSMenu? {
+        guard !isStale else { return nil }
+        commitRenameByClick()
+        guard window.fileCommands.rename?.problem == nil else { return nil }
+        contextMenuHost?.activate()
+        if !folder.isActive { onUse?() }
+        typeSelect = TypeSelect()
+
+        var isParentRow = false
+        let target: MenuBar.ContextTarget
+        if let row, dataSource.isParentRow(row) {
+            isParentRow = true
+            tab.goToParentRow()
+            target = .items(isLocal: tab.location.fileSystem == .local)
+        } else if let row {
+            let name = dataSource.entry(at: row).name
+            tab.leaveParentRow()
+            if !folder.selection.names.contains(name) { folder.selection.select(name) }
+            target = .items(isLocal: tab.location.fileSystem == .local)
+        } else {
+            tab.leaveParentRow()
+            folder.selection = Selection()
+            target = .emptySpace
+        }
+        followSelection()
+        showFocusRow()
+        view.window?.makeFirstResponder(content)
+        return menu(for: target, isParentRow: isParentRow)
+    }
+
+    private func menu(for target: MenuBar.ContextTarget, isParentRow: Bool) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for group in MenuBar.contextGroups(for: target) {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for item in group {
+                switch item {
+                case .command(let command):
+                    // The row `..` is the source of no command.
+                    menu.addItem(menuItem(for: command, isAllowed: !isParentRow || command == .open))
+                case .submenu(let id, let commands):
+                    let submenu = NSMenu()
+                    submenu.autoenablesItems = false
+                    let commands = commands.isEmpty ? window.commands(inSubmenu: id) : commands
+                    for command in commands { submenu.addItem(menuItem(for: command, isAllowed: true)) }
+                    let parent = NSMenuItem(title: title(id), action: nil, keyEquivalent: "")
+                    parent.submenu = submenu
+                    parent.isEnabled = submenu.items.contains(where: \.isEnabled)
+                    menu.addItem(parent)
+                }
+            }
+        }
+        return menu
+    }
+
+    /// Without a key equivalent, which the menu bar has already.
+    private func menuItem(for command: Command, isAllowed: Bool) -> NSMenuItem {
+        let state = window.state(of: command)
+        let item = NSMenuItem(title: title(command.id), action: #selector(performContextItem), keyEquivalent: "")
+        item.target = self
+        item.representedObject = command
+        item.isEnabled = isAllowed && state.isEnabled
+        item.state = state.isChecked ? .on : .off
+        return item
+    }
+
+    private func title(_ id: String) -> String {
+        contextMenuHost?.title(id, tab.movesToTrash) ?? id
+    }
+
+    @objc private func performContextItem(_ item: NSMenuItem) {
+        if let command = item.representedObject as? Command { perform(command) }
+    }
+}

@@ -17,6 +17,11 @@ package final class ColumnViewController: NSViewController, FileView {
     private var laidOutSize = NSSize.zero
     private var lastClick: ContinuousClock.Instant?
     private var waitingToScroll: Task<Void, Never>?
+    package var contextMenuHost: ContextMenuHost? {
+        didSet {
+            for column in columns { column.list.contextMenuHost = contextMenuHost }
+        }
+    }
 
     package init(tab: TabModel, window: WindowModel) {
         self.tab = tab
@@ -41,6 +46,12 @@ package final class ColumnViewController: NSViewController, FileView {
         // The tab can have navigated just now.
         update()
         return activeColumn.list.table
+    }
+
+    package func openContextMenu() -> Bool { columns.isEmpty ? false : activeColumn.list.openContextMenu() }
+
+    package func endRename() {
+        for column in columns { column.list.endRename() }
     }
 
     // MARK: - View
@@ -95,6 +106,7 @@ package final class ColumnViewController: NSViewController, FileView {
         let table = activeColumn.list.table
         if hadFocus, responder !== table { view.window?.makeFirstResponder(table) }
         for column in old where !columns.contains(column) {
+            column.list.removeRenameEditor()
             column.removeFromSuperview()
             column.list.removeFromParent()
         }
@@ -104,6 +116,7 @@ package final class ColumnViewController: NSViewController, FileView {
 
     private func makeColumn(_ folder: FolderColumn) -> ColumnView {
         let list = ListViewController(tab: tab, window: window, table: FileTable(), icons: LocalIcons(), column: folder)
+        list.contextMenuHost = contextMenuHost
         let column = ColumnView(folder, list: list)
         list.onRowsChange = { [weak self, weak column] in
             column?.showState()

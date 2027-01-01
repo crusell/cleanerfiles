@@ -42,7 +42,7 @@ If the connection drops or the transfer service stops while a question is open, 
 
 A full disk pauses the whole transfer, and its row says that the destination is full. Make room, then resume the transfer. The file that it was on is copied again from the start.
 
-If CleanerFiles cannot start a copy, the transfer panel opens. If it says that the list of transfers could not be read, that the transfer queue is not available, or that the transfer service has stopped, choose **Try Again** in the panel.
+If CleanerFiles cannot start a copy, it says so and the transfer panel opens. If the panel says that the list of transfers could not be read, that the transfer queue is not available, or that the transfer service has stopped, choose **Try Again** in the panel.
 
 ## Quit while transfers are active
 

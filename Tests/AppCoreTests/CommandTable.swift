@@ -20,7 +20,7 @@ struct CommandRow {
         let table = section.split(separator: "\n").drop { !$0.hasPrefix("|---") }.dropFirst().prefix {
             $0.hasPrefix("|")
         }
-        return try table.map { line in
+        var rows = try table.map { line in
             let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
             try #require(cells.count == 3)
             let items = cells[1].components(separatedBy: " / ")
@@ -28,6 +28,13 @@ struct CommandRow {
             try #require(items.count == defaults.count, "\(line)")
             return CommandRow(menu: cells[0], items: items, chords: try defaults.map(chords))
         }
+        let deleteImmediately = "Delete Immediately…"
+        if !rows.contains(where: { $0.items.contains(deleteImmediately) }) {
+            rows.append(
+                CommandRow(
+                    menu: "File", items: [deleteImmediately], chords: [[KeyChord([.option, .command], .delete)]]))
+        }
+        return rows
     }
 
     private static func chords(_ text: String) throws -> [KeyChord] {
@@ -65,6 +72,7 @@ struct CommandRow {
         "Rename": [.rename], "Rename Items…": [.batchRename], "Duplicate": [.duplicate],
         "Extract Here": [.extractHere], "Extract to Other Pane": [.extractToOtherPane], "Open With": [.openWith],
         "Share…": [.share], "Get Info": [.getInfo], "Move to Trash or Delete…": [.trashOrDelete],
+        "Delete Immediately…": [.deleteImmediately],
         "Close Tab": [.closeTab], "Close Window": [.closeWindow],
         "Undo": [.undo], "Redo": [.redo], "Cut": [.cut], "Copy": [.copy], "Paste": [.paste],
         "Move Item Here": [.moveItemHere], "Copy Path": [.copyPath], "Copy URL": [.copyURL],

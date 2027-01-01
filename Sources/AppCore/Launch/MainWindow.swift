@@ -36,6 +36,7 @@ public final class MainWindow {
         searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
+        model.fileCommands.fileSystem = services.fileSystem
     }
 
     public func folder(_ side: PaneSide) -> PaneFolder {

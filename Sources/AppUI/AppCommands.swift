@@ -87,11 +87,18 @@ struct MenuItems: View {
     private func button(_ command: Command) -> some View {
         let state = state(of: command)
         return Toggle(
-            command.title, isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
+            title(of: command), isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
         )
         .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
         .help(help(for: command))
+    }
+
+    /// File must not say Move to Trash where the command deletes for good.
+    private func title(of command: Command) -> String {
+        guard command == .trashOrDelete else { return command.title }
+        let tab = window.map { $0.pane($0.activePane).currentTab }
+        return Command.title(for: command.id, hasTrash: tab?.movesToTrash != false)
     }
 
     /// Tells folders of the same name apart.
@@ -118,6 +125,11 @@ extension Command {
     /// Of a command, or of a submenu of the menu bar.
     static func title(for id: String) -> String {
         Bundle.module.localizedString(forKey: "command.\(id)", value: nil, table: nil)
+    }
+
+    /// The same for the menus of a location. Without a Trash, Move to Trash is Delete….
+    static func title(for id: String, hasTrash: Bool) -> String {
+        title(for: id == Command.trashOrDelete.id && !hasTrash ? "file.delete" : id)
     }
 }
 

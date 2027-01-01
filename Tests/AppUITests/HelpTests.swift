@@ -32,7 +32,7 @@ struct Unit_App_Help {
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
                 "quick-look", "sidebar", "transfers",
-                "existing-items", "hidden-files",
+                "file-commands", "existing-items", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
             ])
@@ -64,6 +64,7 @@ struct Unit_App_Help {
         }
         var named: Set<String> = []
         var ofTransfers: Set<String> = []
+        var ofFileCommands: Set<String> = []
         var count = 0
         for topic in topics {
             for block in topic.blocks {
@@ -78,6 +79,7 @@ struct Unit_App_Help {
                     count += 1
                     if topic.id == "search-and-filter" { named.insert(name) }
                     if topic.id == "transfers" { ofTransfers.insert(name) }
+                    if topic.id == "file-commands" { ofFileCommands.insert(name) }
                     #expect(paths.contains(name), "\(topic.id)")
                 }
             }
@@ -85,6 +87,11 @@ struct Unit_App_Help {
         #expect(count > 20)
         #expect(named == ["Edit › Find", "Edit › Filter in Pane", "View › Show Hidden Files"])
         #expect(ofTransfers.contains("File › Copy to Other Pane"))
+        #expect(
+            ofFileCommands.isSuperset(of: [
+                "File › Copy to Other Pane", "File › Move to Other Pane", "File › Rename", "File › Duplicate",
+                "File › New Folder", "File › New File", "File › Move to Trash", "File › Delete Immediately…",
+            ]))
     }
 
     // MARK: - Markdown

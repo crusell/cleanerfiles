@@ -1,4 +1,5 @@
 import AppKit
+import InMemoryFS
 import SwiftUI
 import TestSupport
 import Testing
@@ -58,6 +59,32 @@ struct Unit_App_MenuItems {
         let item = try #require(items(.go, of: window).first { $0.title == title })
         #expect(item.submenu?.items.map(\.title) == ["two", "one"])
         #expect(item.submenu?.items.map(\.toolTip) == ["/two", "/one"])
+    }
+
+    @Test(
+        "The File menu says Move to Trash where there is a Trash or nothing is known, and Delete… where there is none",
+        arguments: [(Bool?.none, "Move to Trash"), (true, "Move to Trash"), (false, "Delete…")])
+    func trashOrDelete(trash: Bool?, title: String) throws {
+        window.pane(window.activePane).currentTab.capabilities = trash.map {
+            var capabilities = Capabilities.inMemoryDefault
+            capabilities.trash = $0
+            return capabilities
+        }
+        let titles = items(.file, of: window).map(\.title)
+        #expect(titles.contains(title))
+        #expect(titles.contains("Move to Trash") != titles.contains("Delete…"))
+        #expect(titles.contains("Delete Immediately…"))
+    }
+
+    @Test("For results, which the command puts into the Trash, the File menu says so")
+    func trashOfResults() {
+        let tab = window.pane(window.activePane).currentTab
+        var capabilities = Capabilities.inMemoryDefault
+        capabilities.trash = false
+        tab.capabilities = capabilities
+        tab.search(for: "a")
+        #expect(tab.showsResults)
+        #expect(items(.file, of: window).map(\.title).contains("Move to Trash"))
     }
 
     private func expect(_ item: NSMenuItem, _ command: Command) throws {
