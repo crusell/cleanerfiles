@@ -1,0 +1,108 @@
+import EngineClient
+import EngineProtocol
+import Foundation
+import LocalFS
+import TestSupport
+import Testing
+import TransferEngine
+import VFS
+
+@testable import AppCore
+
+private struct Disk: SessionProvider {
+    func status(of fileSystem: FileSystemID) -> SessionStatus {
+        SessionStatus(
+            isConnected: true, transferSlots: nil, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
+    }
+
+    func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem { LocalFS() }
+
+    func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        TransferSession(fileSystem: LocalFS()) {}
+    }
+}
+
+/// A window with the queue of the engine, without the process. Every item is on a test image, so it goes to the Trash of
+/// that volume and never to the user's.
+@Suite(.tags(.localDisk, .local), .timeLimit(.minutes(2)), DiskImageTrait([.apfs]))
+@MainActor
+struct LocalDisk_Transfer_UndoTrash {
+    private let disk = DiskFileSystem()
+
+    private func withWindow(_ body: (WindowModel, TransferQueueModel) async throws -> Void) async throws {
+        let journal = FileManager.default.temporaryDirectory.appending(path: "undo-trash-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: journal) }
+        let (changes, continuation) = AsyncStream.makeStream(of: Job.self)
+        let queue = try await TransferQueue.open(
+            directory: journal, engineBuild: "1", systemBootedAt: .distantPast, sessions: Disk(),
+            settings: EngineSettings(), clock: .system, performer: DataPath(),
+            onJobChange: { continuation.yield($0) })
+        let transfers = TransferQueueModel(
+            engine: JobEngine(
+                send: { request in
+                    switch request {
+                    case .submit(let spec): .jobID(try await queue.submit(spec))
+                    case .listJobs: .jobs(try await queue.jobs())
+                    case .jobItems(let id, let page): .jobItems(try await queue.items(of: id, page: page))
+                    default: .done
+                    }
+                }, status: { .running(HelloReply(processID: 1)) }, renewSession: {}, allowRelaunch: {}))
+        let root = Location(fileSystem: .local, path: .root)
+        let window = WindowModel(
+            first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
+            transfers: transfers)
+        let follower = Task { for await _ in changes { await transfers.load() } }
+        defer { follower.cancel() }
+        try await body(window, transfers)
+    }
+
+    /// A new folder on the image with a file, which is then moved to the Trash by a job.
+    private func trashFile(in window: WindowModel, _ transfers: TransferQueueModel) async throws -> VFSPath {
+        let mountPoint = try #require(DiskImages.current?.mountPoints[.apfs])
+        let folder = try DiskFileSystem.path(mountPoint).appending(UUID().uuidString)
+        try await disk.createDirectory(folder)
+        let file = try folder.appending("file")
+        try await disk.writeFile(file, Data("content".utf8))
+        try requireOnTestImage(file)
+        _ = try await transfers.submit(
+            JobSpec(operation: .trash(targets: [Location(fileSystem: .local, path: file)])), from: window.id)
+        try await until { window.undo.undo != nil }
+        #expect(!FileManager.default.fileExists(atPath: DiskFileSystem.filePath(file)))
+        return file
+    }
+
+    private func content(of path: VFSPath) -> String? {
+        FileManager.default.contents(atPath: DiskFileSystem.filePath(path)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test func theFileIsBackWithItsContentAndCanGoAgain() async throws {
+        try await withWindow { window, transfers in
+            let file = try await trashFile(in: window, transfers)
+            #expect(window.state(of: .undo) == .enabled)
+            window.perform(.undo)
+            try await until { window.undo.redo?.obstacle == nil && window.undo.redo != nil }
+            #expect(content(of: file) == "content")
+            #expect(window.undo.undo == nil)
+
+            window.perform(.redo)
+            try await until { window.undo.undo?.obstacle == nil && window.undo.undo != nil }
+            #expect(content(of: file) == nil)
+            window.perform(.undo)
+            try await until { window.undo.redo?.obstacle == nil && window.undo.redo != nil }
+            #expect(content(of: file) == "content")
+        }
+    }
+
+    @Test func withoutItsFolderUndoIsDisabledWithAReason() async throws {
+        try await withWindow { window, transfers in
+            let file = try await trashFile(in: window, transfers)
+            let folder = try #require(file.parent)
+            #expect(rmdir(DiskFileSystem.filePath(folder)) == 0)
+            window.undo.checkObstacles()
+            try await until { window.state(of: .undo) == .disabled(.cannotUndo(.folderIsMissing)) }
+            try await disk.createDirectory(folder)
+            window.undo.checkObstacles()
+            try await until { window.state(of: .undo) == .enabled }
+        }
+    }
+}

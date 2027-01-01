@@ -227,6 +227,9 @@ struct Unit_App_FileCommands {
         for (command, _) in Self.all {
             #expect(journey.model.state(of: command) == .disabled(.nameIsBeingEdited), "\(command)")
         }
+        for command in [Command.undo, .redo] {
+            #expect(journey.model.state(of: command) == .disabled(.nameIsBeingEdited), "\(command)")
+        }
         journey.commands.cancelRename()
         for (command, _) in Self.all { #expect(journey.model.state(of: command) == .enabled, "\(command)") }
         try await journey.expectSubmits(0)

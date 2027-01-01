@@ -144,6 +144,17 @@ struct FileCommandAlertContent: Equatable {
             message = String(localized: "fileCommand.move.text", bundle: .module)
             confirm = nil
             isDestructive = false
+        case .cannotUndo(let direction, let obstacle):
+            title = Self.undoTitle(direction)
+            message = Self.undoObstacle(obstacle)
+            confirm = nil
+            isDestructive = false
+        case .undoFailed(let direction, let names, let error):
+            title = Self.undoTitle(direction)
+            let reason = error.transferReason ?? String(localized: "fileCommand.failed.text", bundle: .module)
+            message = names.isEmpty ? reason : "\(Self.list(names))\n\n\(reason)"
+            confirm = nil
+            isDestructive = false
         }
     }
 
@@ -176,6 +187,22 @@ struct FileCommandAlertContent: Equatable {
         }
         // Narrow has no "and", which the last entry can have already. In the language of the text around it.
         return entries.formatted(.list(type: .and, width: .narrow).locale(Locale(identifier: "en-GB")))
+    }
+
+    private static func undoTitle(_ direction: UndoDirection) -> String {
+        switch direction {
+        case .undo: String(localized: "fileCommand.failed.undo", bundle: .module)
+        case .redo: String(localized: "fileCommand.failed.redo", bundle: .module)
+        }
+    }
+
+    private static func undoObstacle(_ obstacle: UndoObstacle) -> String {
+        switch obstacle {
+        case .folderIsMissing: String(localized: "fileCommand.undo.folderIsMissing", bundle: .module)
+        case .itemsAreMissing: String(localized: "fileCommand.undo.itemsAreMissing", bundle: .module)
+        case .needsOneVolume: String(localized: "fileCommand.undo.needsOneVolume", bundle: .module)
+        case .isUnderWay: String(localized: "fileCommand.undo.isUnderWay", bundle: .module)
+        }
     }
 
     private static func failureTitle(_ failure: FileCommandFailure) -> String {

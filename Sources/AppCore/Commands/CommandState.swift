@@ -12,6 +12,8 @@ public struct CommandState: Equatable, Sendable {
         case nameIsBeingEdited
         /// Results come from many folders, so there is none to put an item into.
         case resultsAreShown
+        case nothingToUndo
+        case cannotUndo(UndoObstacle)
         case notAvailableYet
     }
 

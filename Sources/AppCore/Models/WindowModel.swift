@@ -78,6 +78,7 @@ public final class WindowModel {
     /// The queue of the app. nil without an engine.
     public let transfers: TransferQueueModel?
     public let fileCommands: FileCommandsModel
+    public let undo: UndoModel
 
     public init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
@@ -91,7 +92,9 @@ public final class WindowModel {
         self.settings = settings
         self.transfers = transfers
         fileCommands = FileCommandsModel(transfers: transfers)
+        undo = UndoModel(window: id, transfers: transfers)
         fileCommands.window = self
+        undo.onPrompt = { [weak fileCommands] in fileCommands?.show($0) }
     }
 
     public func pane(_ side: PaneSide) -> PaneModel {

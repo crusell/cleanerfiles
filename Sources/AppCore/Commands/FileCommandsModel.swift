@@ -148,7 +148,7 @@ import VFS
         if error != .cancelled { show(.failed(failure, error)) }
     }
 
-    private func show(_ kind: FileCommandPrompt.Kind, _ targets: [Location] = []) {
+    func show(_ kind: FileCommandPrompt.Kind, _ targets: [Location] = []) {
         prompts.append(FileCommandPrompt(id: UUID(), kind: kind, targets: targets))
     }
 

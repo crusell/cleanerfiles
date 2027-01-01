@@ -101,7 +101,9 @@ var targets: [Target] = [
         module("EngineClient", ["EngineProtocol"], settings: peerSettings),
         module("ConnectionStore", ["VFS"]),
         module("Credentials", tests: ["VFS"]),
-        module("AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"]),
+        // TransferEngine, to undo on a disk what it has done.
+        module(
+            "AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"], tests: ["TransferEngine"]),
         module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
         module("TerminalUI", ["AppCore"]),
         module("AppUI", ["PaneUI", "TerminalUI"], resources: [.process("Resources")]),

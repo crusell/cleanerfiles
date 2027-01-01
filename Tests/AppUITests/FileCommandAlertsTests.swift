@@ -379,6 +379,22 @@ struct Unit_App_FileCommandAlerts {
         }
     }
 
+    @Test("An undo that is refused or fails says why, and names what has failed")
+    func undoTexts() {
+        for obstacle in [UndoObstacle.folderIsMissing, .itemsAreMissing, .needsOneVolume, .isUnderWay] {
+            let content = FileCommandAlertContent(.cannotUndo(.undo, obstacle))
+            #expect(content.title == "Couldn’t undo" && content.confirm == nil)
+            expectText(content.message)
+        }
+        let content = FileCommandAlertContent(.undoFailed(.redo, names: ["a", "b"], .readOnly))
+        #expect(content.title == "Couldn’t redo" && content.confirm == nil)
+        #expect(content.message.contains("“\(isolated("a"))”") && content.message.contains("“\(isolated("b"))”"))
+        #expect(content.message.hasSuffix(VFSError.readOnly.transferReason!))
+        #expect(
+            FileCommandAlertContent(.undoFailed(.undo, names: [], .readOnly)).message
+                == VFSError.readOnly.transferReason)
+    }
+
     // MARK: - Names and titles
 
     @Test("New items are named from the catalog")

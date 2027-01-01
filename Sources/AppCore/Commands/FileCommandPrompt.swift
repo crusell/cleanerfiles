@@ -9,6 +9,10 @@ public struct FileCommandPrompt: Equatable, Sendable, Identifiable {
         case failed(FileCommandFailure, VFSError)
         /// Move to Other Pane between two volumes, which would lose the metadata of folders. Nothing was submitted.
         case moveNeedsOneVolume
+        /// Nothing was submitted.
+        case cannotUndo(UndoDirection, UndoObstacle)
+        /// An undo or redo that did not do everything. The names of the items that failed, if it got to them.
+        case undoFailed(UndoDirection, names: [String], VFSError)
     }
 
     public enum DeleteReason: Hashable, Sendable {

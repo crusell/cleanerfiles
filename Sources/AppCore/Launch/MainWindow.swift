@@ -60,6 +60,7 @@ public final class MainWindow {
     /// The user has closed the window, or the app quits.
     public func willClose() {
         store?.closed(model.id)
+        model.undo.clear()
         eject.windowClosed(model.id)
         prompts?.windowClosed(model.id)
     }
