@@ -13,38 +13,31 @@ let faultLimits = S3TimeLimits(reply: FaultTimeouts.reply, dataStall: FaultTimeo
 
 let proxy = "seaweedfs"
 
-/// The smallest part that a store takes, except for the last one.
-let faultSizes = PartSizes(part: 5 << 20)
-
 /// A file system with short limits, and a new folder in the bucket, which is removed in the end.
 func withFaultFolder(_ body: (_ files: S3FileSystem, _ folder: VFSPath) async throws -> Void) async throws {
     let outside = try await connect(.s3Main)
     defer { outside.disconnect() }
     let folder = path("cfmtest/fault-\(UUID().uuidString)")
     try await withCleanup {
-        let files = try await connect(.s3Main, limits: faultLimits, sizes: faultSizes)
+        let files = try await connect(.s3Main, limits: faultLimits, sizes: smallParts)
         defer { files.disconnect() }
         try await body(files, folder)
     } cleanup: {
         try await Toxiproxy.current?.reset()
-        for id in try await uploads(outside.client, in: folder) {
-            try await ObjectUploads(client: outside.client, place: try #require(Place(id.key))).abort(id.upload)
-        }
+        for upload in try await uploads(outside.client, in: folder) { try await upload.object.abort(upload.id) }
         try await removeObjects(outside.client, in: folder)
     }
 }
 
 /// The uploads in parts that have not ended. The app never asks for them (protocols.md section 7.4).
-func uploads(_ client: S3Client, in folder: VFSPath) async throws -> [(key: VFSPath, upload: String)] {
+func uploads(_ client: S3Client, in folder: VFSPath) async throws -> [(object: ObjectUploads, id: String)] {
     let place = try #require(Place(folder))
     var request = S3Request(method: "GET", bucket: place.bucket)
     request.query = [("uploads", Data()), ("prefix", place.prefix)]
-    let text = String(decoding: try await client.document(request), as: UTF8.self)
-    return text.matches(of: /<Upload>.*?<\/Upload>/.dotMatchesNewlines()).compactMap { upload in
-        guard let key = upload.output.firstMatch(of: /<Key>(.*?)<\/Key>/),
-            let id = upload.output.firstMatch(of: /<UploadId>(.*?)<\/UploadId>/)
-        else { return nil }
-        return (path("cfmtest/\(key.1)"), String(id.1))
+    let list = try XMLTree(await client.document(request), root: "ListMultipartUploadsResult")
+    return try list.all("Upload").map { upload in
+        let object = Place(bucket: place.bucket, key: Data(try upload.required("Key").utf8))
+        return (ObjectUploads(client: client, place: object), try upload.required("UploadId"))
     }
 }
 
@@ -71,9 +64,9 @@ struct FaultedCopy {
         let state: JobState
         /// Of each run of the item that failed.
         let errors: [VFSError]
-        /// When each run started and ended.
+        /// When each run started, and when each of those that failed ended.
         let starts: [ContinuousClock.Instant]
-        let ends: [ContinuousClock.Instant]
+        let failures: [ContinuousClock.Instant]
         /// How often a run got past another `block` bytes of the source.
         let blocks: Int
     }
@@ -84,14 +77,14 @@ struct FaultedCopy {
     let s3: FileSystemID
     let folder: VFSPath
     var connect: @Sendable (FileSystemID) async throws -> S3FileSystem = {
-        try await S3BackendTests.connect(.s3Main, id: $0, limits: faultLimits, sizes: faultSizes)
+        try await S3BackendTests.connect(.s3Main, id: $0, limits: faultLimits, sizes: smallParts)
     }
     /// When the first run starts, with its session already there.
     var onStart: @Sendable () async throws -> Void = {}
     /// When the first run has read this much of its source.
-    var atBytes: (UInt64, @Sendable () async -> Void)?
+    var atBytes: (UInt64, @Sendable () async throws -> Void)?
     /// After a run that failed, before the next one.
-    var afterFailure: @Sendable () async throws -> Void = { try await Toxiproxy.current?.reset() }
+    var afterFailure: @Sendable () async throws -> Void
 
     /// Copies `f` from the folder to the root of the memory, or the other way.
     func run(fromMemory: Bool, size: UInt64) async throws -> Result {
@@ -102,7 +95,11 @@ struct FaultedCopy {
             FaultyFileSystem.Fault.hook(.read, atBytes: bytes) { blocks.append(bytes) }
         }
         if let (bytes, action) = atBytes {
-            faults.append(.hook(.read, atBytes: bytes) { if performer.starts.values.count == 1 { await action() } })
+            faults.append(
+                .hook(.read, atBytes: bytes) {
+                    guard performer.starts.values.count == 1 else { return }
+                    do { try await action() } catch { Issue.record(error) }
+                })
         }
         let journal = FileManager.default.temporaryDirectory.appendingPathComponent("fault-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: journal) }
@@ -123,7 +120,7 @@ struct FaultedCopy {
         }
         return Result(
             state: try #require(ends.values.first).state, errors: performer.errors.values,
-            starts: performer.starts.values, ends: performer.ends.values, blocks: blocks.values.count)
+            starts: performer.starts.values, failures: performer.failures.values, blocks: blocks.values.count)
     }
 
     private struct Performer: ItemPerformer {
@@ -131,18 +128,16 @@ struct FaultedCopy {
         let afterFailure: @Sendable () async throws -> Void
         let errors = Recorder<VFSError>()
         let starts = Recorder<ContinuousClock.Instant>()
-        let ends = Recorder<ContinuousClock.Instant>()
+        let failures = Recorder<ContinuousClock.Instant>()
         private let path = DataPath()
 
         func perform(_ work: ItemWork) async throws -> ItemDetails {
             starts.append(.now)
             if starts.values.count == 1 { try await onStart() }
             do {
-                let details = try await path.perform(work)
-                ends.append(.now)
-                return details
+                return try await path.perform(work)
             } catch {
-                ends.append(.now)
+                failures.append(.now)
                 if let error = error as? VFSError { errors.append(error) }
                 try await afterFailure()
                 throw error
