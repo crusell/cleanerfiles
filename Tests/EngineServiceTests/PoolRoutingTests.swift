@@ -610,25 +610,6 @@ extension Client {
     }
 }
 
-/// The sessions of the fake server, with files in them.
-struct FileLink: BackendLink {
-    let link: any BackendLink
-    let files: any FileSystem
-    let prepare: @Sendable () async throws -> Void
-
-    func connect(prompts: ConnectionPrompts) async throws {
-        try await link.connect(prompts: prompts)
-        try await prepare()
-    }
-
-    func openSession() async throws -> BackendSession {
-        BackendSession(fileSystem: files, close: try await link.openSession().close)
-    }
-
-    func waitForLoss() async -> VFSError { await link.waitForLoss() }
-    func close() async { await link.close() }
-}
-
 /// Holds the reads of the files, or lets them fail.
 private final class ReadGate: Sendable {
     private struct State {

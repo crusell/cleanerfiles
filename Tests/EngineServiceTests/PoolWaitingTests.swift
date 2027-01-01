@@ -214,18 +214,3 @@ extension TransferQueue {
         return currentItem(item.id)
     }
 }
-
-extension Gate {
-    fileprivate static var opened: Gate {
-        let gate = Gate()
-        gate.open()
-        return gate
-    }
-}
-
-/// As the one of `TestSupport`, for a condition that can throw.
-private func waitUntil(_ condition: @escaping @Sendable () async throws -> Bool) async throws {
-    try await withDeadline(.seconds(30)) {
-        while try await !condition() { try await Task.sleep(for: .milliseconds(10)) }
-    }
-}
