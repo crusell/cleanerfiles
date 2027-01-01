@@ -16,7 +16,7 @@ env:
   CODESIGN_IDENTITY: "-"
 
 jobs:
-  # The runners have three cores. Suites that measure time, or that start many tasks at once, run one test at a time there
+  # The runners have three cores, so the tests run one at a time there: many of them have time limits
   # (docs/testing.md section 19).
   tests:
     name: tests (${{ matrix.part }})
@@ -27,11 +27,11 @@ jobs:
       matrix:
         include:
           - part: transfers
-            skip: ""
-            serial: '^TransferEngineTests\.'
+            only: --filter '^TransferEngineTests\.'
+          - part: windows
+            only: --filter '^(AppCoreTests|AppUITests|PaneUITests)\.'
           - part: others
-            skip: '^TransferEngineTests\.|Unit_VFS_Toxiproxy|Unit_FTP_SecureTransfer|Unit_HTTP_Transport'
-            serial: 'Unit_VFS_Toxiproxy|Unit_FTP_SecureTransfer|Unit_HTTP_Transport'
+            only: --skip '^(TransferEngineTests|AppCoreTests|AppUITests|PaneUITests)\.'
     steps:
       - uses: actions/checkout@v4
       - name: Select the newest Xcode
@@ -42,13 +42,8 @@ jobs:
       - name: Build
         run: swift build --build-tests --explicit-target-dependency-import-check error
       - name: Tests
-        if: matrix.skip != ''
-        timeout-minutes: 20
-        run: swift test --skip-build --skip '${{ matrix.skip }}'
-      - name: Tests, one at a time
-        if: ${{ !cancelled() }}
         timeout-minutes: 30
-        run: swift test --skip-build --no-parallel --filter '${{ matrix.serial }}'
+        run: swift test --skip-build --no-parallel ${{ matrix.only }}
 
   bundle:
     runs-on: xcode-27
@@ -73,4 +68,5 @@ jobs:
       - name: Entitlements of the debug bundle
         run: scripts/check-entitlements build/CleanerFiles.app
       - name: XPC tests
-        run: CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'
+        # XPC_Engine_EventCoalescing measures a rate and refuses to on a machine as busy as the runner. It runs on our Macs.
+        run: CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_' --skip XPC_Engine_EventCoalescing
