@@ -276,10 +276,10 @@ struct Unit_App_PreparedTransfers {
             let other = try location("third", "a")
             try await journey.files.writeFile(other.path, Data())
             prepared.add(.copy, [try location("left", "a"), other], to: try location("right"))
-            prepared.add(.move, [try location("left", "a")], to: try location("third"))
+            prepared.add(.move, [try location("left", "a")], to: try location("fourth"))
             prepared.policy = .overwrite
             try await journey.go()
-            let held = try entry(.move, "a", to: "third")
+            let held = try entry(.move, "a", to: "fourth")
             #expect(prepared.entries.count == 3 && prepared.reasons[held] == .waitsForAnother)
 
             prepared.remove(Set(prepared.entries))
@@ -288,6 +288,18 @@ struct Unit_App_PreparedTransfers {
             try await journey.go(nil)
             #expect(prepared.entries.map(\.operation) == [.move])
             #expect(Array(prepared.reasons.values) == [.waitsForAnother])
+        }
+    }
+
+    /// The user can choose another destination for the copy, as long as its file is there.
+    @Test func aMoveWaitsForACopyWithoutItsConnection() async throws {
+        try await withJourney { journey in
+            try await journey.restart(connections: [])
+            let copy = try entry(.copy, "a", to: "w", in: .connection(ConnectionID()))
+            let move = try entry(.move, "a", to: "right")
+            for entry in [copy, move] { journey.prepared.add(entry.operation, [entry.source], to: entry.destination) }
+            try await journey.go()
+            #expect(journey.prepared.reasons == [copy: .connectionWasDeleted, move: .waitsForAnother])
         }
     }
 
