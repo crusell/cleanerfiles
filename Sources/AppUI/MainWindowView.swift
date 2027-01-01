@@ -41,6 +41,7 @@ struct MainWindowView: View {
         .onChange(of: hasRoomForSidebar, initial: true) { window.model.hasRoomForSidebar = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
         .modifier(EjectAlerts(window: window))
+        .modifier(TransferListSheets(window: window.model))
         .onAppear {
             for id in others() { openWindow(id: Self.sceneID, value: id) }
         }

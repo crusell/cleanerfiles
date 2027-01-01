@@ -28,7 +28,10 @@ public enum Command: Hashable, Sendable {
     case go(Location)
 
     case connectToServer, connections, disconnect, reconnect, openTerminalHere, synchroniseFolders
-    case startPreparedTransfers, transferLists, pauseAllTransfers, resumeAllTransfers, clearCompletedTransfers
+    case startPreparedTransfers, saveTransferList, manageTransferLists, pauseAllTransfers, resumeAllTransfers
+    case clearCompletedTransfers
+    /// By name.
+    case openTransferList(String)
     case connect(ConnectionID)
     case runSyncPreset(SyncPresetID)
 
@@ -38,7 +41,7 @@ public enum Command: Hashable, Sendable {
 
     case openContextMenu, cancel
 
-    /// Stable, because the user's own shortcuts are stored under it. A folder, server or preset is not part of it.
+    /// Stable, because the user's own shortcuts are stored under it. A folder, server, list or preset is not part of it.
     public var id: String {
         switch self {
         case .settings: "app.settings"
@@ -134,7 +137,9 @@ public enum Command: Hashable, Sendable {
         case .openTerminalHere: "server.openTerminalHere"
         case .synchroniseFolders: "server.synchroniseFolders"
         case .startPreparedTransfers: "server.startPreparedTransfers"
-        case .transferLists: "server.transferLists"
+        case .saveTransferList: "server.saveTransferList"
+        case .openTransferList: "server.openTransferList"
+        case .manageTransferLists: "server.manageTransferLists"
         case .pauseAllTransfers: "server.pauseAllTransfers"
         case .resumeAllTransfers: "server.resumeAllTransfers"
         case .clearCompletedTransfers: "server.clearCompletedTransfers"

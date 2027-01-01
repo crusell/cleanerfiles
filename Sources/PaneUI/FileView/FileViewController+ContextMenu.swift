@@ -93,8 +93,9 @@ extension FileViewController {
                 case .submenu(let id, let commands):
                     let submenu = NSMenu()
                     submenu.autoenablesItems = false
-                    let commands = commands.isEmpty ? window.commands(inSubmenu: id) : commands
-                    for command in commands { submenu.addItem(menuItem(for: command, isAllowed: true)) }
+                    for command in window.commands(inSubmenu: id, or: commands) {
+                        submenu.addItem(menuItem(for: command, isAllowed: true))
+                    }
                     let parent = NSMenuItem(title: title(id), action: nil, keyEquivalent: "")
                     parent.submenu = submenu
                     parent.isEnabled = submenu.items.contains(where: \.isEnabled)

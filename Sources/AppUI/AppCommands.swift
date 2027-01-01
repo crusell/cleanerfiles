@@ -76,7 +76,7 @@ struct MenuItems: View {
                 switch item {
                 case .command(let command): button(command)
                 case .submenu(let id, let commands):
-                    submenu(id, commands.isEmpty ? window?.commands(inSubmenu: id) ?? [] : commands)
+                    submenu(id, window?.commands(inSubmenu: id, or: commands) ?? commands)
                 }
             }
         }
@@ -100,7 +100,7 @@ struct MenuItems: View {
         )
         .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
-        .help(help(for: command))
+        .help(help(for: command, state))
     }
 
     /// File must not say Move to Trash where the command deletes for good.
@@ -111,8 +111,9 @@ struct MenuItems: View {
     }
 
     /// Tells folders of the same name apart.
-    private func help(for command: Command) -> String {
-        if case .go(let location) = command { location.path.typed } else { "" }
+    private func help(for command: Command, _ state: CommandState) -> String {
+        if case .go(let location) = command { return location.path.typed }
+        return state.disabledReason.flatMap(TransferListTexts.reason) ?? ""
     }
 
     private func state(of command: Command) -> CommandState {
@@ -125,9 +126,10 @@ struct MenuItems: View {
 }
 
 extension Command {
-    /// A folder to go to is named by itself.
+    /// A folder to go to and a saved list are named by themselves.
     var title: String {
         if case .go(let location) = self { return location.path.name }
+        if case .openTransferList(let name) = self { return VisibleName.isolated(name) }
         return Self.title(for: id)
     }
 

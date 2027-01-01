@@ -59,6 +59,9 @@ extension WindowModel {
         case .prepareCopyToOtherPane: prepare(.copy)
         case .prepareMoveToOtherPane: prepare(.move)
         case .startPreparedTransfers: startPrepared()
+        case .saveTransferList: transferListSheet = .save
+        case .openTransferList(let name): openTransferList(name)
+        case .manageTransferLists: transferListSheet = .manage
         case .undo: undo.perform(.undo)
         case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
@@ -211,6 +214,7 @@ extension WindowModel {
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
         case .newFolder, .newFile: return stateForFolder()
         case .startPreparedTransfers: return stateForPrepared
+        case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
         case .undo: return stateForUndo(.undo)
         case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }

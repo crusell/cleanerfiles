@@ -7,7 +7,7 @@ public enum MenuBar {
 
     public enum Item: Hashable, Sendable {
         case command(Command)
-        /// The identifier stands for the title. Without commands, the window has them (`commands(inSubmenu:)`).
+        /// The identifier stands for the title. `WindowModel.commands(inSubmenu:or:)` has what is shown.
         case submenu(String, [Command])
     }
 
@@ -57,14 +57,17 @@ public enum MenuBar {
                 commands(.connectToServer, .connections) + [.submenu("server.connect", [])],
                 commands(.disconnect, .reconnect, .openTerminalHere),
                 commands(.synchroniseFolders) + [.submenu("server.runSyncPreset", [])],
-                commands(
-                    .startPreparedTransfers, .transferLists, .pauseAllTransfers, .resumeAllTransfers,
-                    .clearCompletedTransfers),
+                commands(.startPreparedTransfers)
+                    + [.submenu("server.transferLists", transferLists)]
+                    + commands(.pauseAllTransfers, .resumeAllTransfers, .clearCompletedTransfers),
             ]
         case .window: [commands(.showPreviousTab, .showNextTab, .moveTabToOtherPane, .moveTabToNewWindow)]
         case .help: [commands(.help, .keyboardShortcuts)]
         }
     }
+
+    /// The saved lists come between them.
+    public static let transferLists = [Command.saveTransferList, .manageTransferLists]
 
     private static let sortBy = Item.submenu(
         "view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))
@@ -107,15 +110,26 @@ extension WindowModel {
     /// Where the keys of the window go.
     public enum KeyFocus: Sendable { case fileView, text, elsewhere }
 
-    /// The items of a submenu that change with the app. Empty also when the task that builds it is still to come.
-    public func commands(inSubmenu id: String) -> [Command] {
-        id == "go.location" ? recentFolders.locations.map(Command.go) : []
+    /// The items of a submenu: the fixed ones, and those that change with the app. Empty also when the task that builds it
+    /// is still to come.
+    public func commands(inSubmenu id: String, or fixed: [Command] = []) -> [Command] {
+        switch id {
+        case "go.location": recentFolders.locations.map(Command.go)
+        case "server.transferLists":
+            fixed.prefix(1) + (prepared?.savedLists ?? []).map { .openTransferList($0.name) } + fixed.dropFirst()
+        default: fixed
+        }
     }
 
     /// As `state(of:)`, but a menu item must not take a key from a view that needs it. Without modifiers, or with ⌥ or ⇧
     /// alone, a key belongs to every view but the file view. The arrow keys and ⌫ with ⌘ also edit text.
+    /// While the window has a sheet, that has the keyboard, and only what is not about the window is left.
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
+        if state.isEnabled, hasSheet, ![.newWindow, .help, .keyboardShortcuts].contains(command) {
+            state.disabledReason = .keyIsInUse
+            return state
+        }
         guard state.isEnabled, let chord = KeyBindingTable.cleaner.chords(for: command).first else { return state }
         let isTaken =
             switch chord.key {
