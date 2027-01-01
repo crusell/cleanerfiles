@@ -38,31 +38,51 @@ public enum UndoObstacle: Hashable, Sendable {
         let to: VFSPath
     }
 
-    let spec: JobSpec
+    private let spec: JobSpec
     let kind: UndoOffer.Kind
+    /// The command that it waits for.
+    var side: UndoDirection = .undo
     /// The last job that has done it.
-    var job: JobID
-    /// What that job has changed.
-    private(set) var changes: [Change]
+    private(set) var job: JobID
+    /// What is done and can be undone.
+    private(set) var changes: [Change] { didSet { needs = [:] } }
+    /// What was undone and can be done again.
+    private var undone: [Change] = []
     var obstacle: UndoObstacle?
-
     /// What each direction needs, as it takes a look at every item to find out.
     private var needs: [UndoDirection: UndoNeeds] = [:]
 
-    /// nil if the job has done nothing that can be undone.
-    init?(_ job: Job, _ kind: UndoOffer.Kind, _ items: [JobItem]) {
-        (spec, self.job, self.kind) = (job.spec, job.id, kind)
-        changes = Self.changes(job.spec.operation, items)
-        if changes.isEmpty { return nil }
+    /// The changes are not empty.
+    init(_ job: Job, _ kind: UndoOffer.Kind, _ changes: [Change]) {
+        (spec, self.job, self.kind, self.changes) = (job.spec, job.id, kind, changes)
     }
 
-    /// What the job has done since, after Retry or a redo.
-    func record(_ items: [JobItem]) {
+    var offer: UndoOffer {
+        UndoOffer(kind: kind, count: side == .undo ? changes.count : undone.count, obstacle: obstacle)
+    }
+
+    /// Retry has done more of the job.
+    func add(_ more: [Change]) { changes += more }
+
+    /// This job has done it again.
+    func redone(by job: JobID, _ items: [JobItem]) {
+        (self.job, undone) = (job, [])
         changes = Self.changes(spec.operation, items)
-        needs = [:]
     }
 
-    var offer: UndoOffer { UndoOffer(kind: kind, count: changes.count, obstacle: obstacle) }
+    /// These items have gone back. One that no longer exists never will, and is forgotten.
+    func takeBack(_ items: [JobItem]) {
+        var (back, lost): (Set<VFSPath>, Set<VFSPath>) = ([], [])
+        for item in items {
+            guard let path = item.source?.path else { continue }
+            if item.state == .done { back.insert(path) }
+            if item.state == .failed, item.lastError == .notFound(path) { lost.insert(path) }
+        }
+        undone += changes.filter { back.contains($0.to) }
+        changes.removeAll { back.contains($0.to) || lost.contains($0.to) }
+    }
+
+    var canBeRedone: Bool { !undone.isEmpty }
 
     /// nil for a job that cannot be undone: only these three, and only between local folders.
     static func kind(of operation: JobSpec.Operation) -> UndoOffer.Kind? {
@@ -77,7 +97,7 @@ public enum UndoObstacle: Hashable, Sendable {
 
     /// Of the items that the job names itself, those that are done. One that went to the Trash without a known place is
     /// left out, and so is a folder that was merged: what was in the other folder before would move with it.
-    private static func changes(_ operation: JobSpec.Operation, _ items: [JobItem]) -> [Change] {
+    static func changes(_ operation: JobSpec.Operation, _ items: [JobItem]) -> [Change] {
         let named: Set<Location>? =
             if case .move(let sources, _) = operation { Set(sources.map(\.location)) } else { nil }
         return items.compactMap { item in
@@ -89,19 +109,51 @@ public enum UndoObstacle: Hashable, Sendable {
     }
 
     func specs(_ direction: UndoDirection) -> [JobSpec] {
-        direction == .redo ? [spec] : reverse
+        switch direction {
+        case .undo:
+            groups.now.map { group in
+                JobSpec(
+                    operation: reverse(group.changes, in: Location(fileSystem: .local, path: group.folder)),
+                    origin: .undo)
+            }
+        case .redo: [again]
+        }
     }
 
-    /// One job for each folder that items go back to, in the order of the items.
-    private var reverse: [JobSpec] {
+    /// How many have to wait until the folder that they were in is back, because the same job has taken it too.
+    var laterCount: Int { groups.laterCount }
+
+    /// By the folder that the items go back to, in the order of the items.
+    private var groups: (now: [(folder: VFSPath, changes: [Change])], laterCount: Int) {
+        let taken = Set(changes.map(\.from))
         var byFolder = Dictionary(grouping: changes, by: \.from.parent)
-        return changes.compactMap { change in
-            guard let folder = change.from.parent, let changes = byFolder.removeValue(forKey: folder) else {
-                return nil
+        var (now, laterCount): ([(VFSPath, [Change])], Int) = ([], 0)
+        for change in changes {
+            guard let folder = change.from.parent, let group = byFolder.removeValue(forKey: folder) else { continue }
+            if sequence(first: folder, next: \.parent).contains(where: taken.contains) {
+                laterCount += group.count
+            } else {
+                now.append((folder, group))
             }
-            return JobSpec(
-                operation: reverse(changes, in: Location(fileSystem: .local, path: folder)), origin: .undo)
         }
+        return (now, laterCount)
+    }
+
+    /// The original job, without the items that were not undone: something else can have their names by now.
+    private var again: JobSpec {
+        let paths = Set(undone.map(\.from))
+        var spec = spec
+        switch spec.operation {
+        case .move(let sources, let directory):
+            spec.operation = .move(
+                sources: sources.filter { paths.contains($0.location.path) }, destinationDirectory: directory)
+        case .trash(let targets): spec.operation = .trash(targets: targets.filter { paths.contains($0.path) })
+        case .renameBatch(let directory, let renames):
+            let names = Set(undone.map(\.from.last))
+            spec.operation = .renameBatch(directory: directory, renames: renames.filter { names.contains($0.from) })
+        default: break
+        }
+        return spec
     }
 
     private func reverse(_ changes: [Change], in folder: Location) -> JobSpec.Operation {
@@ -120,7 +172,9 @@ public enum UndoObstacle: Hashable, Sendable {
     /// What has to be there for this direction.
     func needs(_ direction: UndoDirection) -> UndoNeeds {
         if let known = needs[direction] { return known }
-        let pairs = changes.map { direction == .undo ? ($0.to, $0.from) : ($0.from, $0.to) }
+        let pairs =
+            direction == .undo
+            ? groups.now.flatMap(\.changes).map { ($0.to, $0.from) } : undone.map { ($0.from, $0.to) }
         var new = UndoNeeds(items: pairs.map(\.0))
         for (now, then) in pairs {
             // The system makes the folder of the Trash itself.

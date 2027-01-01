@@ -13,20 +13,35 @@ import VFS
     /// Apart from that of the `NSWindow`, which the text fields use.
     @ObservationIgnored private let manager = UndoManager()
     private nonisolated static let stepKey = UndoManager.UserInfoKey(rawValue: "step")
-    /// The steps of the jobs, as long as the manager has them. A job can end again after Retry.
-    @ObservationIgnored private var steps: [JobID: WeakStep] = [:]
-    private struct WeakStep {
+    /// A job that did, or does again, what a step is about. It can end again after Retry.
+    private struct Known {
+        /// As long as the manager has it.
         weak var step: UndoStep?
+        /// The items that a step was told of.
+        var items: Set<JobItemID>
     }
+    @ObservationIgnored private var known: [JobID: Known] = [:]
+    /// A job that undoes what another did. It too can end again after Retry.
+    private struct Reverse {
+        weak var step: UndoStep?
+        let original: JobID
+    }
+    @ObservationIgnored private var reverses: [JobID: Reverse] = [:]
 
-    /// An undo or redo whose jobs have not all ended.
+    /// An undo or redo that has not ended.
     private struct Run {
         let step: UndoStep
         let direction: UndoDirection
-        /// nil until all are submitted.
+        /// Those that have not ended. nil until all are submitted.
         var jobs: [JobID]?
-        /// Why one of them was not accepted.
+        /// Without this a job whose row is still to come would count as removed.
+        var hadRow: Set<JobID> = []
+        /// Of the jobs that have ended.
+        var items: [JobItem] = []
+        /// Why one of them was not accepted, or could do nothing.
         var error: VFSError?
+        /// Nobody knows what one of them has done.
+        var isLost = false
     }
     private var run: Run?
     /// Until the last undo or redo has ended, there is no other.
@@ -79,8 +94,9 @@ import VFS
                         break
                     }
                 }
-                // A job that has left the queue by now gets no row.
-                await transfers.listed()
+                if direction == .undo {
+                    for job in jobs { reverses[job] = Reverse(step: step, original: step.job) }
+                }
                 run?.jobs = jobs
             }
             work()
@@ -130,76 +146,126 @@ import VFS
     /// While an undo or redo runs, other jobs wait: what they did comes after it. Returns whether there was something.
     private func dealWithNext() async -> Bool {
         guard let transfers else { return false }
-        if let run {
-            // A row that has gone was removed.
-            guard let jobs = run.jobs, jobs.allSatisfy({ transfers.job($0)?.job.state.isTerminal != false }) else {
-                return false
-            }
-            await finish(run, jobs, transfers)
-            waiting.removeAll(where: jobs.contains)
-            self.run = nil
-            update()
-            return true
-        }
+        if let run { return await follow(run, transfers) }
         guard let id = waiting.first else { return false }
         // Whose job it is may still become known, and the observers are told.
         if transfers.origin(of: id) == nil, transfers.isSubmitting { return false }
         waiting.removeFirst()
-        guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job, job.spec.origin != .undo,
-            let kind = UndoStep.kind(of: job.spec.operation), let items = try? await transfers.allItems(of: id)
+        guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job,
+            let kind = UndoStep.kind(of: job.spec.operation), let items = try? await items(of: id, transfers)
         else { return true }
-        if let known = steps[id] {
-            // Retry has done more of it. After an undo the step is no longer about this job.
-            if let step = known.step, step.job == id, isOn(.undo, step) {
-                step.record(items)
-                update()
-            }
-        } else if let step = UndoStep(job, kind, items) {
-            steps = steps.filter { $0.value.step != nil }
-            steps[id] = WeakStep(step: step)
-            // This also clears what could be redone.
-            manager.beginUndoGrouping()
-            register(step)
-            manager.endUndoGrouping()
-            update()
+        guard run == nil else {
+            // The user was faster.
+            waiting.insert(id, at: 0)
+            return true
         }
+        if job.spec.origin == .undo {
+            if let reverse = reverses[id], let step = reverse.step, step.side == .undo, step.job == reverse.original {
+                takeBack(items, step)
+            }
+        } else {
+            register(job, kind, items)
+        }
+        update()
         return true
     }
 
-    /// The step changes sides if anything was done.
-    private func finish(_ run: Run, _ jobs: [JobID], _ transfers: TransferQueueModel) async {
-        let step = run.step
-        var items: [JobItem] = []
-        var error = run.error
-        for id in jobs {
-            guard let job = transfers.job(id)?.job, let new = try? await transfers.allItems(of: id) else {
-                // Nobody knows what it has done.
-                manager.removeAllActions(withTarget: step)
-                return
+    /// What the job has done since it last ended.
+    private func register(_ job: Job, _ kind: UndoOffer.Kind, _ items: [JobItem]) {
+        let old = known[job.id]
+        let new = items.filter { $0.state == .done && old?.items.contains($0.id) != true }
+        let changes = UndoStep.changes(job.spec.operation, new)
+        var step = old?.step
+        if !changes.isEmpty {
+            if let step, step.side == .undo, step.job == job.id {
+                step.add(changes)
+            } else {
+                let next = UndoStep(job, kind, changes)
+                // This also clears what could be redone.
+                manager.beginUndoGrouping()
+                register(next)
+                manager.endUndoGrouping()
+                step = next
             }
-            items += new
-            error = error ?? job.summary?.frequentErrors.first?.error
         }
-        let failed = items.filter { $0.state == .failed }
-        if let error = failed.first?.lastError ?? error, error != .cancelled {
-            let names = failed.compactMap { $0.source?.path.name }
-            onPrompt?(.undoFailed(run.direction, names: names, error))
+        known[job.id] = Known(step: step, items: (old?.items ?? []).union(new.map(\.id)))
+    }
+
+    /// Once more if the connection was lost, as the engine comes back.
+    private func items(of job: JobID, _ transfers: TransferQueueModel) async throws -> [JobItem] {
+        do {
+            return try await transfers.allItems(of: job)
+        } catch  where TransferQueueModel.vfsError(error) == .connectionLost {
+            await transfers.load()
+            return try await transfers.allItems(of: job)
         }
-        guard items.contains(where: { $0.state == .done }), isOn(run.direction, step) else { return }
-        if run.direction == .undo {
-            manager.undo()
-        } else {
-            step.job = jobs[0]
-            steps[jobs[0]] = WeakStep(step: step)
-            step.record(items)
-            manager.redo()
-            // Done, but it cannot be undone.
-            if step.changes.isEmpty { manager.removeAllActions(withTarget: step) }
+    }
+
+    /// Takes the items of each job as soon as it has ended, because the user can remove its row.
+    private func follow(_ run: Run, _ transfers: TransferQueueModel) async -> Bool {
+        guard let jobs = run.jobs else { return false }
+        for id in jobs {
+            let row = transfers.job(id)?.job
+            if row != nil { self.run?.hadRow.insert(id) }
+            guard row.map(\.state.isTerminal) ?? run.hadRow.contains(id) else { continue }
+            if row != nil, let new = try? await items(of: id, transfers) {
+                self.run?.items += new
+                if run.error == nil { self.run?.error = row?.summary?.frequentErrors.first?.error }
+            } else {
+                self.run?.isLost = true
+            }
+            self.run?.jobs?.removeAll { $0 == id }
+            waiting.removeAll { $0 == id }
+            return true
         }
-        step.obstacle = nil
+        guard jobs.isEmpty else { return false }
+        self.run = nil
+        finish(run)
+        update()
+        return true
+    }
+
+    private func finish(_ run: Run) {
+        let step = run.step
+        let failed = run.items.filter { $0.state == .failed }
+        if let error = failed.first?.lastError ?? run.error, error != .cancelled {
+            onPrompt?(.undoFailed(run.direction, names: failed.compactMap { $0.source?.path.name }, error))
+        }
+        if run.isLost {
+            manager.removeAllActions(withTarget: step)
+            return
+        }
+        switch run.direction {
+        case .undo:
+            let laterCount = step.laterCount
+            takeBack(run.items, step)
+            // Their folder is there now.
+            if laterCount > 0, step.changes.count == laterCount { perform(.undo) }
+        case .redo:
+            let done = run.items.filter { $0.state == .done }
+            guard let job = done.first?.jobID else { return }
+            step.redone(by: job, run.items)
+            known[job] = Known(step: step, items: Set(done.map(\.id)))
+            // Done, but it may be that it cannot be undone.
+            move(step, to: step.changes.isEmpty ? nil : .undo)
+        }
+    }
+
+    /// With what is left, the step stays where it is.
+    private func takeBack(_ items: [JobItem], _ step: UndoStep) {
+        step.takeBack(items)
+        if step.changes.isEmpty { move(step, to: step.canBeRedone ? .redo : nil) }
     }
 
     // MARK: - Steps
+
+    /// The manager can only move the one that is next. Any other goes, as the order would be wrong.
+    private func move(_ step: UndoStep, to side: UndoDirection?) {
+        guard let side, isOn(step.side, step) else { return manager.removeAllActions(withTarget: step) }
+        if side == .redo { manager.undo() } else { manager.redo() }
+        step.side = side
+        step.obstacle = nil
+    }
 
     /// While the manager undoes, this registers the redo, and the other way round. The closure keeps the step alive.
     private func register(_ step: UndoStep) {
