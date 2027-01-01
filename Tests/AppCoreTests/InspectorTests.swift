@@ -244,6 +244,15 @@ struct Unit_App_Inspector {
         #expect(desk.specs.count == (hasPermissions && isConnected ? 1 : 0))
     }
 
+    /// Some servers tell the modes and cannot set them.
+    @Test func knownPermissionsAreNotEnough() async throws {
+        let desk = try await Desk()
+        try await desk.show("a")
+        #expect(desk.inspector.canChange(.permissions))
+        desk.left.capabilities?.posixPermissions = false
+        #expect(desk.inspector.mode == 0o644 && !desk.inspector.canChange(.permissions))
+    }
+
     @Test func nothingCanBeChangedInAReadOnlyPlace() async throws {
         let desk = try await Desk(readOnly: true)
         try await desk.show("a")
@@ -438,10 +447,14 @@ struct Unit_App_Inspector {
     @Test func aFolderThatCannotBeListedStillHasItsValues() async throws {
         let desk = try await Desk()
         try await until { desk.item?.entry != nil }
-        try await desk.files.setAttributes(place("left"), AttributeChanges(permissions: 0o111))
         await desk.files.deny(place("left"))
         desk.window.perform(.reload)
-        try await until { desk.inspector.mode == 0o111 }
+        try await until { if case .error = desk.left.listing.state { true } else { false } }
+        try await desk.double.settle()
+        let readAt = try #require(desk.inspector.readAt)
+        desk.window.perform(.reload)
+        try await until { desk.inspector.readAt.map { $0 > readAt } == true }
+        #expect(desk.item?.entry?.kind == .directory && desk.inspector.detailsError == nil)
     }
 
     // MARK: - Links
@@ -504,8 +517,12 @@ struct Unit_App_Inspector {
         walk.yield(size(30))
         walk.finish()
         try await until { desk.inspector.size?.bytes == 30 && desk.inspector.size?.isCalculating == false }
-        try await until { desk.left.folderColumns.count > 1 && desk.left.folderColumns[1].listing.state == .loaded }
-        desk.left.folderColumns[1].listing.refresh()
+        let folder = try desk.at("left", "folder")
+        var column: FolderColumn? { desk.left.folderColumns.first { $0.location == folder } }
+        try await until { column?.listing.state == .loaded }
+        try await desk.double.settle()
+        #expect(desk.inspector.size?.bytes == 30)
+        column?.listing.refresh()
         try await until { desk.inspector.size?.bytes == nil }
     }
 
@@ -574,6 +591,22 @@ struct Unit_App_Inspector {
         last.finish()
         try await until { desk.inspector.size?.isCalculating == false }
         #expect(desk.inspector.size?.bytes == 1305 && desk.inspector.size?.items == 3)
+    }
+
+    /// As after a reconnect.
+    @Test func aSizeGoesWhenTheFolderIsListedFromTheStart() async throws {
+        let desk = try await Desk(in: server)
+        let folder = try desk.at("left", "folder")
+        try await desk.show("folder")
+        desk.window.perform(.calculateSize)
+        let walk = try await desk.walk("left", "folder")
+        walk.yield(size(10))
+        walk.finish()
+        try await until { desk.window.folderSizes?.sizes[folder] == .known(size(10)) }
+        desk.left.listing.connectionStateChanged(.disconnected(.idle))
+        #expect(desk.window.folderSizes?.sizes[folder] == .known(size(10)))
+        desk.left.listing.connectionStateChanged(.connected)
+        try await until { desk.window.folderSizes?.sizes[folder] == nil }
     }
 
     /// The sizes are those of all windows.
@@ -667,9 +700,10 @@ struct Unit_App_Inspector {
         let walk = try await desk.walk("left", "folder")
         walk.yield(size(10))
         walk.finish()
-        try await until { desk.inspector.size?.canCalculate == false }
+        try await until { desk.window.folderSizes?.sizes[folder] == .known(size(10)) }
         desk.window.activePane = .second
         try await until { desk.item?.location.path == place("right") }
+        #expect(desk.window.folderSizes?.sizes[folder] == .known(size(10)))
         desk.window.folderSizes?.drop(around: try desk.at("link"))
         #expect(desk.window.folderSizes?.sizes[folder] == nil)
     }
