@@ -750,6 +750,9 @@ The product owner provides everything these rows need (decided 2026-12-28; [road
 - **Finding flakiness early.** The nightly tier runs the fault tier with `swift test --repeat-until fail --maximum-repetitions 20` (Swift 6.4, proposal ST-0024).
 - **Evidence.** On failure, integration and fault tests attach the protocol transcript, the toxiproxy state and the last 200 lines of the server's log to the test result (Swift Testing attachments). The health checks write to the same logs, but only every 30 s once a server is up. The trait `.serverEvidence(<services>)` attaches the toxiproxy state and the logs; list it after `.faultReset`. `cancelRejectsTheKeyAndNoAuthenticationReachesTheServer` of `Integration_SSH_HostKey` reads the log to decide, so it needs the `docker` command where the tests run. The protocol transcript is not attached yet. The files are kept only with `swift test --attachments-path <existing folder>`, which `scripts/test-fault` and CI do not pass yet.
 - **Isolation.** Each test uses its own scratch directory. Shared resources (one FTP server's passive ports, the `ssh-swap` proxy) are owned by one `.serialized` suite.
+- **Open points.** Neither has an owner yet.
+  - `Unit_SSH_AgentSocket`, `onlyAnAgentThatAnswersIsReachable`: on Linux arm64 (container) it fails in 8 of 15 runs of `SSHTransportTests`, and in none of 40 when it runs alone: a closed agent socket does not always refuse a connection (2027-01-01).
+  - `Unit_FTP_DataCertificate`, `aReplyThatComesTogetherWithTheCertificateDoesNotHideIt`: failed in 1 of 3 full runs on Linux arm64 (container), in one of its 32 cases (2027-01-01).
 
 ## 18. Commands for every tier
 
