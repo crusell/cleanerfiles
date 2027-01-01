@@ -39,6 +39,8 @@ import VFS
         var hadRow: Set<JobID> = []
         /// Of the jobs that have ended.
         var items: [JobItem] = []
+        /// Those that were gone before it began.
+        var gone: [VFSPath] = []
         /// Why one of them was not accepted, or could do nothing.
         var error: VFSError?
         /// Nobody knows what one of them has done.
@@ -59,8 +61,9 @@ import VFS
     @ObservationIgnored private let transfers: TransferQueueModel?
     @ObservationIgnored var onPrompt: ((FileCommandPrompt.Kind) -> Void)?
     /// For tests.
-    @ObservationIgnored var findObstacle: @Sendable (UndoNeeds) async -> UndoObstacle? = {
-        await $0.obstacle()
+    @ObservationIgnored var look: @Sendable (UndoNeeds) async -> UndoFinding = { await $0.look() }
+    @ObservationIgnored var readNumbers: @Sendable ([VFSPath]) async -> [VFSPath: FileNumber] = {
+        await FileNumber.read($0)
     }
 
     init(window: WindowID, transfers: TransferQueueModel?) {
@@ -80,9 +83,18 @@ import VFS
         guard let transfers, run == nil, let step = step(direction) else { return }
         run = Run(step: step, direction: direction)
         Task {
-            if let obstacle = await findObstacle(step.needs(direction)) {
+            var finding = await look(step.needs(direction))
+            // Something else can have their paths, so they must not be in the jobs.
+            while !finding.gone.isEmpty, !isMovingItems {
+                step.forget(finding.gone, direction)
+                run?.gone += finding.gone
+                if step.isEmpty(direction) { break }
+                finding = await look(step.needs(direction))
+            }
+            if let obstacle = finding.gone.isEmpty ? finding.obstacle : .itemsAreMissing {
                 step.obstacle = obstacle
                 run = nil
+                settle(step)
                 update()
                 onPrompt?(.cannotUndo(direction, obstacle))
             } else {
@@ -141,6 +153,7 @@ import VFS
         worker = Task {
             while await dealWithNext() {}
             worker = nil
+            checkObstacles()
         }
     }
 
@@ -151,31 +164,32 @@ import VFS
         guard let id = waiting.first else { return false }
         // Whose job it is may still become known, and the observers are told.
         if transfers.origin(of: id) == nil, transfers.isSubmitting { return false }
-        waiting.removeFirst()
+        // It waits until then, so that nothing is taken for gone that it has moved.
+        defer { if run == nil { waiting.removeFirst() } }
         guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job,
             let kind = UndoStep.kind(of: job.spec.operation), let items = try? await items(of: id, transfers)
         else { return true }
-        guard run == nil else {
-            // The user was faster.
-            waiting.insert(id, at: 0)
-            return true
-        }
+        let numbers = await numbers(of: items)
+        // The user was faster.
+        guard run == nil else { return true }
         if job.spec.origin == .undo {
             if let reverse = reverses[id], let step = reverse.step, step.side == .undo, step.job == reverse.original {
-                takeBack(items, step)
+                takeBack(items, step, numbers)
             }
         } else {
-            register(job, kind, items)
+            register(job, kind, items, numbers)
         }
         update()
         return true
     }
 
     /// What the job has done since it last ended.
-    private func register(_ job: Job, _ kind: UndoOffer.Kind, _ items: [JobItem]) {
+    private func register(
+        _ job: Job, _ kind: UndoOffer.Kind, _ items: [JobItem], _ numbers: [VFSPath: FileNumber]
+    ) {
         let old = known[job.id]
         let new = items.filter { $0.state == .done && old?.items.contains($0.id) != true }
-        let changes = UndoStep.changes(job.spec.operation, new)
+        let changes = UndoStep.changes(job.spec.operation, new, numbers)
         var step = old?.step
         if !changes.isEmpty {
             if let step, step.side == .undo, step.job == job.id {
@@ -219,17 +233,25 @@ import VFS
             return true
         }
         guard run.isSubmitted, run.jobs.isEmpty else { return false }
+        let numbers = await numbers(of: run.items)
         self.run = nil
-        finish(run)
+        finish(run, numbers)
         update()
         return true
     }
 
-    private func finish(_ run: Run) {
+    /// The numbers of the items where the job has put them.
+    private func numbers(of items: [JobItem]) async -> [VFSPath: FileNumber] {
+        await readNumbers(items.compactMap { $0.state == .done ? $0.place : nil })
+    }
+
+    private func finish(_ run: Run, _ numbers: [VFSPath: FileNumber]) {
         let step = run.step
         let failed = run.items.filter { $0.state == .failed }
-        if let error = failed.first?.lastError ?? run.error, error != .cancelled {
-            onPrompt?(.undoFailed(run.direction, names: failed.compactMap { $0.source?.path.name }, error))
+        let error = failed.first?.lastError ?? run.error ?? run.gone.first.map { .notFound($0) }
+        if let error, error != .cancelled {
+            let names = run.gone.map(\.name) + failed.compactMap { $0.source?.path.name }
+            onPrompt?(.undoFailed(run.direction, names: names, error))
         }
         if run.isLost {
             manager.removeAllActions(withTarget: step)
@@ -238,23 +260,38 @@ import VFS
         switch run.direction {
         case .undo:
             let laterCount = step.laterCount
-            takeBack(run.items, step)
+            takeBack(run.items, step, numbers)
             // Their folder is there now.
             if laterCount > 0, step.changes.count == laterCount { perform(.undo) }
         case .redo:
             let done = run.items.filter { $0.state == .done }
             guard let job = done.first?.jobID else { return }
-            step.redone(by: job, run.items)
+            step.redone(by: job, run.items, numbers)
             known[job] = Known(step: step, items: Set(done.map(\.id)))
             // Done, but it may be that it cannot be undone.
-            move(step, to: step.changes.isEmpty ? nil : .undo)
+            move(step, to: step.isEmpty(.undo) ? nil : .undo)
         }
     }
 
+    private func takeBack(_ items: [JobItem], _ step: UndoStep, _ numbers: [VFSPath: FileNumber]) {
+        step.takeBack(items, numbers)
+        settle(step)
+    }
+
     /// With what is left, the step stays where it is.
-    private func takeBack(_ items: [JobItem], _ step: UndoStep) {
-        step.takeBack(items)
-        if step.changes.isEmpty { move(step, to: step.canBeRedone ? .redo : nil) }
+    private func settle(_ step: UndoStep) {
+        guard step.isEmpty(step.side) else { return }
+        move(step, to: step.side == .undo && !step.isEmpty(.redo) ? .redo : nil)
+    }
+
+    /// A job of this window can have moved what a step misses, and undoing that job brings it back.
+    private var isMovingItems: Bool {
+        guard let transfers else { return false }
+        return !waiting.isEmpty || transfers.isSubmitting
+            || transfers.order.contains { id in
+                guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job else { return false }
+                return !job.state.isTerminal && UndoStep.kind(of: job.spec.operation) != nil
+            }
     }
 
     // MARK: - Steps
@@ -294,20 +331,28 @@ import VFS
         if newRedo != redo { redo = newRedo }
     }
 
-    /// Looks again whether the next steps are possible. Another app can have changed that, so also when the user comes
-    /// back. `perform` looks once more.
+    /// Looks again whether the next steps are possible, and drops those whose items are gone. Another app can have
+    /// changed that, so also when the user comes back. `perform` looks once more.
     func checkObstacles() {
         check?.cancel()
+        // It ends with another check.
+        guard run == nil else { return }
         check = Task {
             for direction in [UndoDirection.undo, .redo] {
                 // Several calls in a row are one check.
-                guard !Task.isCancelled else { return }
-                guard let step = step(direction) else { continue }
-                let obstacle = await findObstacle(step.needs(direction))
-                guard !Task.isCancelled else { return }
-                if isOn(direction, step) { step.obstacle = obstacle }
+                while !Task.isCancelled, let step = step(direction) {
+                    let finding = await look(step.needs(direction))
+                    guard !Task.isCancelled, run == nil else { return }
+                    guard isOn(direction, step) else { continue }
+                    if finding.gone.isEmpty || isMovingItems {
+                        step.obstacle = finding.obstacle
+                        break
+                    }
+                    step.forget(finding.gone, direction)
+                    settle(step)
+                }
             }
-            show()
+            if !Task.isCancelled { show() }
         }
     }
 }
