@@ -97,12 +97,14 @@ actor FileCache {
             guard original.kind != .directory else { throw VFSError.isADirectory(location.path) }
             guard original.kind == .file else { throw VFSError.unsupported(operation: "fetchToCache") }
             let snapshot = Snapshot(size: original.size, modified: original.modified, etag: nil)
+            var purpose = purpose
             // Read again: an editor can have saved meanwhile.
             if let entry = entry(in: folder) {
                 // A size alone proves nothing.
                 let isCurrent =
                     entry.copy == entry.record.copy && entry.record.snapshot == snapshot && snapshot.modified != nil
                 if isCurrent || entry.hasUnsentChanges { return try use(entry, for: purpose) }
+                purpose = Self.purpose(entry.record.purpose, and: purpose)
             }
 
             remove(folder)
@@ -253,10 +255,14 @@ actor FileCache {
     private func use(_ entry: Entry, for purpose: CachePurpose) throws -> CachedFile {
         var record = entry.record
         record.lastUsed = clock.date()
-        // A look at a file that is being edited does not end that.
-        if record.purpose == .preview { record.purpose = purpose }
+        record.purpose = Self.purpose(record.purpose, and: purpose)
         try write(record, in: entry.folder)
         return CachedFile(path: entry.file.path(percentEncoded: false), snapshot: record.snapshot)
+    }
+
+    /// A look at a file that is being edited does not end that.
+    private static func purpose(_ old: CachePurpose, and new: CachePurpose) -> CachePurpose {
+        old == .preview ? new : old
     }
 
     private func makeFolder(_ folder: URL) throws {

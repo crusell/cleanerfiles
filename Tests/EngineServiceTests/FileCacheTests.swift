@@ -123,6 +123,17 @@ final class Unit_Engine_Cache: Sendable {
         #expect(FileManager.default.contents(atPath: file.path) == edited)
     }
 
+    @Test func aPreviewOfAFileThatIsEditedKeepsItAnEditCopy() async throws {
+        let cache = makeCache()
+        try await fetch("a", purpose: .edit, from: cache)
+        let file = try await fetch("a", modified: 2, from: cache)
+        #expect(downloadCount == 2)
+        let edited = Data("edited".utf8)
+        try edited.write(to: URL(filePath: file.path))
+        try await cache.remove(try location("a"))
+        #expect(FileManager.default.contents(atPath: file.path) == edited)
+    }
+
     @Test func theStartRemovesWhatWasNotUsedForSevenDays() async throws {
         let old = try await fetch("old", from: makeCache())
         pass(days: 4)

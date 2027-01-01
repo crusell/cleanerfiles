@@ -15,6 +15,8 @@ final class Unit_App_QuickLookCache {
     private let connections = ConnectionStates()
     private let cache: QuickLookCache
     private let fetches = Fetches()
+    /// The files that the engine has removed by itself.
+    private let evicted = Recorder<URL>()
 
     /// The fetches that wait for the test.
     @MainActor private final class Fetches {
@@ -39,7 +41,9 @@ final class Unit_App_QuickLookCache {
     init() {
         var jobs = engine.engine
         jobs.fetchPreview = { [fetches] in try await fetches.run($0, $1) }
-        cache = QuickLookCache(engine: jobs, connections: connections, clock: clock)
+        cache = QuickLookCache(engine: jobs, connections: connections, clock: clock) { [evicted] in
+            !evicted.values.contains($0)
+        }
         connections.add(connection)
         _ = connections.change(connection, to: .connected)
     }
@@ -234,6 +238,31 @@ final class Unit_App_QuickLookCache {
         try await until { clock.sleeps == [.milliseconds(150)] }
         clock.advance(by: .milliseconds(150))
         try await until { fetches.count == 1 }
+    }
+
+    @Test("A download that runs ends with the connection, and starts again with it")
+    func disconnected() async throws {
+        let id = try await showAndFetch(item("a"))
+        _ = connections.change(connection, to: .reconnecting(attempt: 1))
+        try await engine.settle()
+        #expect(fetches.cancelled.isEmpty, "The engine goes on when it is back")
+        _ = connections.change(connection, to: .disconnected(.requested))
+        try await until { fetches.cancelled == [id] }
+        #expect(cache.state == .offline)
+        _ = connections.change(connection, to: .connected)
+        try await settle()
+        try await until { fetches.count == 2 }
+    }
+
+    @Test("A file that the engine has evicted meanwhile is fetched again")
+    func evictedFile() async throws {
+        _ = try await showAndFetch(item("a"))
+        try finish(.success("/cache/a"))
+        try await until { isReady("/cache/a") }
+        cache.show(item("folder", kind: .directory))
+        evicted.append(URL(filePath: "/cache/a"))
+        _ = try await showAndFetch(item("a"))
+        #expect(fetches.count == 2)
     }
 
     @Test("A fetch that the connection has lost starts again with it, and another failure waits for the user")

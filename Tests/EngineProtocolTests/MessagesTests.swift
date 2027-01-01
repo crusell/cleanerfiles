@@ -27,6 +27,7 @@ private struct FutureJobStateChange: Codable, Sendable {
     var summary = Samples.jobStateChange.summary
     var rememberedChoices = Samples.jobStateChange.rememberedChoices
     var revision = Samples.jobStateChange.revision
+    var showInQueue = Samples.jobStateChange.showInQueue
 }
 
 private func json(_ value: some Encodable) throws -> String {

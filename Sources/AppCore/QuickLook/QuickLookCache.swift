@@ -51,6 +51,7 @@ import VFS
     private let engine: JobEngine
     private let connections: ConnectionStates
     private let clock: any Clock<Duration>
+    private let isThere: (URL) -> Bool
 
     /// What the panel shows now.
     private var current: Item?
@@ -66,10 +67,14 @@ import VFS
     @ObservationIgnored private var removal: Task<Void, Never>?
     @ObservationIgnored private var wasConnected = false
 
-    package init(engine: JobEngine, connections: ConnectionStates, clock: any Clock<Duration> = ContinuousClock()) {
+    package init(
+        engine: JobEngine, connections: ConnectionStates, clock: any Clock<Duration> = ContinuousClock(),
+        isThere: @escaping (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+    ) {
         self.engine = engine
         self.connections = connections
         self.clock = clock
+        self.isThere = isThere
         followConnections()
     }
 
@@ -100,6 +105,8 @@ import VFS
     /// The panel shows this item now. nil for one that needs no download.
     public func show(_ item: Item?) {
         guard item != current else { return }
+        // The engine can have evicted it for another one.
+        if let item, let file = files[item.location], !isThere(file.url) { files[item.location] = nil }
         current = item
         start()
     }
@@ -219,6 +226,11 @@ import VFS
         guard let current else { return }
         let isConnected = isConnected(current)
         defer { wasConnected = isConnected }
+        if isOffline(current), case .fetching = phase {
+            // The job would wait for a connection that may never come.
+            work?.cancel()
+            phase = .settling
+        }
         guard isConnected, !wasConnected else { return }
         switch phase {
         case .settling, .failed(.connectionLost): start()
