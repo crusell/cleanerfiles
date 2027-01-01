@@ -279,7 +279,8 @@ struct Unit_Engine_CertificateTrust {
 
     // MARK: No result
 
-    @Test func anEvaluationThatTakesTooLongRefuses() async throws {
+    /// Nothing is accepted, but the connection can be tried again.
+    @Test func anEvaluationThatTakesTooLongTimesOut() async throws {
         let leaf = try await TestCertificates.made().selfSigned
         let gate = Gate()
         evaluation.gate = gate
@@ -288,12 +289,26 @@ struct Unit_Engine_CertificateTrust {
         await clock.waitForSleeper()
         #expect(clock.sleeps == [.seconds(15)])
         clock.advance(by: .seconds(15))
-        await expectRefusal { try await check.value }
+        await #expect(throws: VFSError.timedOut) { try await check.value }
         // The late result is good, and changes nothing.
         gate.open()
         try await waitUntil { [evaluation] in evaluation.finished == 1 }
         await expectRefusal { try trust.verifyDataConnection([leaf]) }
         #expect(app.log.values.isEmpty)
+    }
+
+    @Test func anEvaluationThatTakesTooLongTakesNothingFromOtherSessions() async throws {
+        let leaf = try await TestCertificates.made().selfSigned
+        let trust = trust()
+        try await trust.verify([leaf], prompts: prompts())
+        let gate = Gate()
+        defer { gate.open() }
+        evaluation.gate = gate
+        let check = Task { try await trust.verify([leaf], prompts: nil) }
+        await clock.waitForSleeper()
+        clock.advance(by: .seconds(15))
+        await #expect(throws: VFSError.timedOut) { try await check.value }
+        try trust.verifyDataConnection([leaf])
     }
 
     @Test(arguments: [VFSError.connectionLost, .cancelled])

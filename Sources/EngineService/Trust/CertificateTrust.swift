@@ -55,9 +55,9 @@ final class CertificateTrust: Sendable {
         do {
             try await decide(chain, hash, prompts)
             _ = state.withLock { $0.letThrough.insert(hash) }
-        } catch VFSError.cancelled {
+        } catch let error as VFSError where error == .cancelled || error == .timedOut {
             // Says nothing about the leaf, which another session can be using.
-            throw VFSError.cancelled
+            throw error
         } catch {
             _ = state.withLock { $0.letThrough.remove(hash) }
             throw error
@@ -127,7 +127,9 @@ final class CertificateTrust: Sendable {
         }
         let timer = Task { [clock] in
             try await clock.sleep(for: Self.timeLimit)
-            sink.yield(.failure(Self.refusal("The certificate could not be evaluated in time.")))
+            log.warning("A server certificate could not be evaluated in time")
+            // Not a refusal, which would end every further try.
+            sink.yield(.failure(.timedOut))
         }
         defer {
             work.cancel()
