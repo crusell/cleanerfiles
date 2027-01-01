@@ -931,6 +931,26 @@ struct Unit_SFTP_Mapping {
         #expect(setup.server.violations == [])
     }
 
+    /// The space is asked for while the unfinished copy still fills it.
+    @Test(arguments: [0, 1] as [UInt64]) func aFailedCopyOnAFullDiskSaysSo(freeBlocks: UInt64) async throws {
+        let setup = try await MappingSetup(extensions: all)
+        setup.server.put(bytes("/source"), Data([1]))
+        setup.server.override = { request in
+            switch wire(request) {
+            case "copy-data": return .reply(.status(id: request.id ?? 0, code: .failure, text: nil))
+            case "statvfs /target":
+                return .reply(.extendedReply(id: request.id ?? 0, body: statistics(freeBlocks, of: 4096).body))
+            default: return nil
+            }
+        }
+        await expect(freeBlocks == 0 ? .insufficientSpace : failure) {
+            try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
+        }
+        #expect(setup.server.paths == ["/source"])
+        let end = setup.wire.drop { $0 != "copy-data" }
+        #expect(end.first { $0.hasPrefix("statvfs") || $0.hasPrefix("REMOVE") } == "statvfs /target")
+    }
+
     @Test func aCancelledCopyRemovesItsTarget() async throws {
         let setup = try await MappingSetup(extensions: all)
         setup.server.put(bytes("/source"), Data([1]))
@@ -964,10 +984,7 @@ struct Unit_SFTP_Mapping {
         let setup = try await MappingSetup(extensions: all)
         setup.server.override = { request in
             guard case .extended(let id, _, _) = request else { return nil }
-            let statistics = SFTPFileSystemStatistics(
-                blockSize: 1, fragmentSize: size, blocks: 0, freeBlocks: 7, availableBlocks: blocks, files: 0,
-                freeFiles: 0, availableFiles: 0, fileSystemID: 0, flags: 0, maximumNameLength: 0)
-            return .reply(.extendedReply(id: id, body: statistics.body))
+            return .reply(.extendedReply(id: id, body: statistics(blocks, of: size).body))
         }
         #expect(try await setup.fileSystem.freeSpace(at: path("/a")) == expected)
         try await setup.expectWire(["statvfs /a"])
@@ -1172,6 +1189,12 @@ private let source = path("/source")
 private let target = path("/target")
 private let failure = VFSError.other(domain: "sftp", code: 4, message: "")
 private let tooLong = VFSError.protocolViolation(detail: "SFTP listing with too many entries")
+
+private func statistics(_ availableBlocks: UInt64, of size: UInt64) -> SFTPFileSystemStatistics {
+    SFTPFileSystemStatistics(
+        blockSize: 1, fragmentSize: size, blocks: 0, freeBlocks: 7, availableBlocks: availableBlocks, files: 0,
+        freeFiles: 0, availableFiles: 0, fileSystemID: 0, flags: 0, maximumNameLength: 0)
+}
 
 /// From the first handle of the server to the second.
 private func copyData(at offset: UInt64, length: UInt64) -> SFTPExtendedRequest {

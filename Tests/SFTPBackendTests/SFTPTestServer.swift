@@ -25,15 +25,22 @@ final class SFTPTestConnection: Sendable {
         self.root = root
     }
 
-    static func open(to server: TestServer) async throws -> SFTPTestConnection {
+    /// `atHostKey` runs when the server has shown its key, so before the authentication.
+    static func open(
+        to server: TestServer, loginTimeLimit: Duration = .seconds(50),
+        atHostKey: @escaping @Sendable () async throws -> Void = {}
+    ) async throws -> SFTPTestConnection {
         let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
         let host = String(try #require(endpoint.first))
         let port = try #require(endpoint.last.flatMap { UInt16($0) })
-        return try await open(host: host, port: port)
+        return try await open(host: host, port: port, loginTimeLimit: loginTimeLimit, atHostKey: atHostKey)
     }
 
     /// Any address, for the connect errors of C46. Leaves nothing behind when it throws.
-    static func open(host: String, port: UInt16) async throws -> SFTPTestConnection {
+    static func open(
+        host: String, port: UInt16, loginTimeLimit: Duration = .seconds(50),
+        atHostKey: @escaping @Sendable () async throws -> Void = {}
+    ) async throws -> SFTPTestConnection {
         // Short, because the limit for the path of a socket is 104 bytes.
         let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
         let files = FileManager.default
@@ -65,9 +72,10 @@ final class SFTPTestConnection: Sendable {
             let settings = SSHTransportSettings(
                 runtimeDirectory: "\(root)/run", knownHosts: KnownHostsStore(path: "\(root)/known_hosts"),
                 homeDirectory: "\(root)/home", userName: "test", authSocket: nil, askpassPath: askpassTool.path)
-            let transport = SSHProcessTransport(settings: settings, connection: UUID(), peerCheck: .none)
+            let transport = SSHProcessTransport(
+                settings: settings, connection: UUID(), peerCheck: .none, loginTimeLimit: loginTimeLimit)
             do {
-                try await transport.connect(spec, prompts: HostKeyApproval())
+                try await transport.connect(spec, prompts: HostKeyApproval(before: atHostKey))
             } catch {
                 await transport.disconnect()
                 throw error
@@ -128,9 +136,14 @@ func withSFTPFileSystem(
 
 /// Accepts the key of the host and refuses every other question.
 private struct HostKeyApproval: SSHPromptHandler {
+    let before: @Sendable () async throws -> Void
+
     func answer(_ question: PromptClass, text: String) async -> Secret? { nil }
 
-    func confirmHostKey(_ request: HostKeyRequest) async -> HostKeyDecision { .trust }
+    func confirmHostKey(_ request: HostKeyRequest) async -> HostKeyDecision {
+        do { try await before() } catch { Issue.record(error) }
+        return .trust
+    }
 
     func hostKeyNotSaved(host: String, port: UInt16) async {}
 

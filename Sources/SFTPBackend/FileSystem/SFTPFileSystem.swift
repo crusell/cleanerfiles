@@ -25,8 +25,16 @@ package final class SFTPFileSystem: FileSystem {
     package static func open(
         id: FileSystemID, on provider: any SSHChannelProvider, options: SFTPOptions, gaps: SFTPGapRecord
     ) async throws -> SFTPFileSystem {
+        try await open(id: id, on: provider, options: options, gaps: gaps, timeLimits: SFTPTimeLimits())
+    }
+
+    /// For tests, which do not wait for the limits of the app.
+    static func open(
+        id: FileSystemID, on provider: any SSHChannelProvider, options: SFTPOptions, gaps: SFTPGapRecord,
+        timeLimits: SFTPTimeLimits
+    ) async throws -> SFTPFileSystem {
         // The session closes the channel when it cannot start.
-        let session = try await SFTPSession.open(on: provider.openSubsystem("sftp"))
+        let session = try await SFTPSession.open(on: provider.openSubsystem("sftp"), timeLimits: timeLimits)
         do {
             return SFTPFileSystem(
                 id: id, session: session, takesBackslashForSlash: try await takesBackslashForSlash(session.pipeline),
@@ -317,6 +325,11 @@ package final class SFTPFileSystem: FileSystem {
             await startClose()
             try await pipeline.checkStatus(try await close.value(), path: to, operation: "CLOSE")
         } catch {
+            var error = error
+            // Before the removal, which frees space.
+            if case VFSError.other("sftp", 4, _) = error, (try? await freeSpace(at: to)) == 0 {
+                error = VFSError.insufficientSpace
+            }
             // Both are on their way when the caller hears of the error, so they cannot meet a later file of this name.
             await startClose()
             let (removal, bytes) = (SFTPPendingReply(), to.sftpBytes)
