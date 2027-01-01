@@ -6,10 +6,19 @@ import SwiftUI
 /// shortcuts of their own (ui.md section 3.2).
 struct AppCommands: Commands {
     let help: HelpModel
+    let windows: MainWindows
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
+    /// Only SwiftUI can open a window, and the app delegate has no environment.
+    private func connectNewWindow() {
+        windows.onNewWindow = { [openWindow, weak windows] in
+            if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
+        }
+    }
+
     var body: some Commands {
+        let _ = connectNewWindow()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.

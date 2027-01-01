@@ -72,6 +72,11 @@ public final class ContentSplitViewController: NSSplitViewController {
         window.model.onGoToFolder = { [weak self] in self?.paneArea.goToFolder() }
         window.model.onFilterInPane = { [weak self] in self?.paneArea.focusFilter() }
         window.model.onOpenContextMenu = { [weak self] in self?.paneArea.openContextMenu() }
+        window.onBringToFront = { [weak self] in
+            guard let shown = self?.view.window else { return }
+            if shown.isMiniaturized { shown.deminiaturize(nil) }
+            shown.makeKeyAndOrderFront(nil)
+        }
         observePanel()
     }
 

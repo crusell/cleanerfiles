@@ -16,10 +16,17 @@ struct XPC_Engine_CrashRelaunch {
         #expect(relaunch.milliseconds < 2_000)
     }
 
+    /// Among many other launches an engine can need almost 10 s until its first answer. Killed then, it is too old for
+    /// launchd to hold its relaunch, so another one is taken.
     @Test func aRequestAfterAnEarlyCrashIsHeldAndThePaneShowsTheWaiting() async throws {
-        let relaunch = try await killEngine(afterHolding: 0)
+        var relaunch = try await killEngine(afterHolding: 0)
+        for _ in 0..<4 where relaunch.age > 7 {
+            print("XPC_Engine_CrashRelaunch: too old for this test: \(relaunch)")
+            relaunch = try await killEngine(afterHolding: 0)
+        }
+        try #require(relaunch.age <= 7, "No engine answered early enough: \(relaunch)")
         #expect(relaunch.milliseconds < 15_000)
-        #expect(relaunch.panes.contains("waitingForService"), "\(relaunch.panes)")
+        #expect(relaunch.panes.contains("waitingForService"), "\(relaunch)")
     }
 
     @Test func aTransferGoesOnInTheNextEngine() async throws {
@@ -57,17 +64,24 @@ struct XPC_Engine_CrashRelaunch {
         }
     }
 
-    /// Checks what holds for an engine of any age. The panes are those shown after the crash.
-    private func killEngine(afterHolding hold: Int) async throws -> (milliseconds: Double, panes: [String]) {
+    /// Checks what holds for an engine of any age. The panes are those shown after the crash, and `age` is that of the
+    /// killed engine in seconds.
+    private func killEngine(
+        afterHolding hold: Int
+    ) async throws -> (age: Double, milliseconds: Double, panes: [String]) {
         let killed = Mutex<Date?>(nil)
+        let started = Mutex<Date?>(nil)
         let run = try await ProbeRun.run(["relaunch", "--hold", "\(hold)"], in: #require(DebugBundle.url)) { engine in
+            started.withLock { $0 = Self.start(of: engine) }
             killed.withLock { $0 = Date() }
             kill(engine, SIGKILL)
         }
         #expect(run.status == 0, "\(run.lines)")
         let interrupted = try #require(run.lines("interrupted").first)
         let time = Date(timeIntervalSince1970: try #require(interrupted.time))
-        #expect(time.timeIntervalSince(try #require(killed.withLock { $0 })) < 1)
+        let end = try #require(killed.withLock { $0 })
+        #expect(time.timeIntervalSince(end) < 1)
+        let age = end.timeIntervalSince(try #require(started.withLock { $0 }))
         #expect(interrupted.name == "disconnected")
 
         let first = try #require(run.lines("hello").first)
@@ -79,6 +93,13 @@ struct XPC_Engine_CrashRelaunch {
         let panes = run.lines[crash...].filter { $0.kind == "pane" }.compactMap(\.name)
         #expect(panes.first == "reconnecting(attempt: nil)")
         #expect(panes.last == "content")
-        return (try #require(relaunched.milliseconds), panes)
+        return (age, try #require(relaunched.milliseconds), panes)
+    }
+
+    private static func start(of process: pid_t) -> Date? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(process, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
     }
 }

@@ -31,6 +31,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Keyboard control of a pane: arrows, type to select, open a folder, switch pane | Done |
 | App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app, sidebar with favourites and volumes, Help window, windows that come back after a relaunch, Quick Look for local files, column view and icon view | Done |
 | Search by name in a local folder and everything below it, items with a tag, and Filter in Pane | Done |
+| "Open in CleanerFiles" for folders and files in Finder's context menu | Done; not yet tried by hand |
 | Optional row `..` at the top of each pane that leads to the enclosing folder (View › Show Parent Folder Row) | Done |
 | File commands on local folders: copy and move to the other pane (F5, F6; a move within one volume), rename in place, duplicate, new folder, new file, Move to Trash, Delete Immediately after a confirmation, and the context menu | Done |
 | Undo and redo of a move, a rename and Move to Trash on this Mac, 20 steps for each window | Done |
