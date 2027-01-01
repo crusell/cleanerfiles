@@ -23,9 +23,8 @@ extension FileCommandsModel {
         }
         switch job?.state {
         // An item that was skipped is not there, although the job is completed.
-        case .completed where job?.counters.itemsDone == 0: throw CocoaError(.userCancelled)
+        case .completed where job?.counters.itemsDone == 0, .cancelled: throw CocoaError(.userCancelled)
         case .completed: return
-        case .cancelled: throw CocoaError(.userCancelled)
         default: throw CocoaError(.fileWriteUnknown)
         }
     }

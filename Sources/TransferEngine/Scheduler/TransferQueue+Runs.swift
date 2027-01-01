@@ -334,7 +334,7 @@ extension TransferQueue {
     /// The name under which a promised item arrives. A promise has one source.
     private static func heldPlace(of spec: JobSpec) -> VFSPath? {
         guard spec.destinationIsHeld == true, case .copy(let sources, let directory) = spec.operation,
-            let source = sources.first, let name = source.newName ?? source.location.path.components.last
+            let name = sources.first?.finalName
         else { return nil }
         return try? directory.path.appending(name)
     }

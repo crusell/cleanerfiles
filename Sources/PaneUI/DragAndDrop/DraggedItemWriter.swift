@@ -25,7 +25,7 @@ final class DraggedItemWriter: NSObject, NSPasteboardWriting {
         case .cleanerLocation: item.pasteboardData
         // Without a slash at the end for a folder: to know whether it is one would take a look at the disk.
         case .fileURL: item.location.path.fileURL(isDirectory: false)?.absoluteString
-        case .string: item.location.path.components.last?.display
+        case .string: item.location.path.name
         default: nil
         }
     }

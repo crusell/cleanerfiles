@@ -71,7 +71,7 @@ import VFS
 
     init(transfers: TransferQueueModel?) {
         self.transfers = transfers
-        transfers?.observe(self) { [weak self] _ in self?.queueChanged() }
+        transfers?.observe(self) { [weak self] in self?.queueChanged($0) }
     }
 
     // MARK: - Commands
@@ -136,7 +136,7 @@ import VFS
                     operation: operation, conflictPolicy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
                 let job = try await transfers.submit(spec, from: id)
                 followed[job] = Followed(operation: operation, failure: failure, change: change, onEnd: onEnd)
-                queueChanged()
+                queueChanged(.jobs([job]))
                 Task { await expectRow(of: job) }
                 return .success(job)
             } catch {
@@ -353,10 +353,18 @@ import VFS
 
     // MARK: - After a job
 
-    private func queueChanged() {
+    /// There can be thousands of jobs here after a drag out of the app, so only those of the change are looked at.
+    private func queueChanged(_ change: TransferChange) {
         guard let transfers, !followed.isEmpty else { return }
-        // What is told of an end can submit another job and so come here again.
-        for (id, job) in followed where followed[id] != nil {
+        let changed: [JobID]
+        switch change {
+        case .jobs(let ids): changed = Array(ids)
+        case .items: return
+        case .structure, .problem: changed = Array(followed.keys)
+        }
+        for id in changed {
+            // What is told of an end can submit another job and so come here again.
+            guard let job = followed[id] else { continue }
             if let row = transfers.job(id) {
                 if row.job.state.isTerminal {
                     followed[id] = nil

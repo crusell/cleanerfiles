@@ -29,8 +29,7 @@ final class PromisedItemWriter: NSFilePromiseProvider, NSFilePromiseProviderDele
     /// neither data nor a folder.
     private static func fileType(of item: Location, isFolder: Bool) -> UTType {
         if isFolder { return .folder }
-        let name = item.path.components.last?.display ?? ""
-        return UTType(filenameExtension: (name as NSString).pathExtension, conformingTo: .data) ?? .data
+        return UTType(filenameExtension: (item.path.name as NSString).pathExtension, conformingTo: .data) ?? .data
     }
 
     // MARK: - On the pasteboard
@@ -53,7 +52,7 @@ final class PromisedItemWriter: NSFilePromiseProvider, NSFilePromiseProviderDele
     // MARK: - What the other app asks for
 
     func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        item.location.path.components.last?.display ?? ""
+        item.location.path.name
     }
 
     func operationQueue(for provider: NSFilePromiseProvider) -> OperationQueue { Self.queue }

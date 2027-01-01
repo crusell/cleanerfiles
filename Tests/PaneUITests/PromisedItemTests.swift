@@ -29,7 +29,7 @@ struct Unit_App_PromisedItem {
     }
 
     private func writer(_ name: String, in app: FileCommandApp) throws -> PromisedItemWriter {
-        let row = try #require(app.fileView.dataSource.row(of: PaneUITests.name(name)))
+        let row = try #require(app.row(of: name))
         return try #require(app.fileView.dragWriter(forRow: row) as? PromisedItemWriter)
     }
 
