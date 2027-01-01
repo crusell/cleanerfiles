@@ -148,26 +148,23 @@ struct ConnectionFieldView: View {
             .accessibilityLabel(label)
             .accessibilityHint(message ?? "")
         case .mode:
-            optionPicker(Binding(get: { editor.draft.options.ftp?.mode ?? .passive }, set: { editor.choose($0) })) {
-                ConnectionEditorTexts.name($0)
-            }
+            optionPicker(\.mode) { ConnectionEditorTexts.name($0) }
         case .encoding:
-            optionPicker(Binding(get: { editor.draft.options.ftp?.encoding ?? .utf8 }, set: { editor.choose($0) })) {
-                ConnectionEditorTexts.name($0)
-            }
+            optionPicker(\.encoding) { ConnectionEditorTexts.name($0) }
         case .listCommand:
-            optionPicker(
-                Binding(get: { editor.draft.options.ftp?.listCommand ?? .automatic }, set: { editor.choose($0) })
-            ) { ConnectionEditorTexts.name($0) }
+            optionPicker(\.listCommand) { ConnectionEditorTexts.name($0) }
         default:
             EmptyView()
         }
     }
 
     private func optionPicker<Value: Hashable & CaseIterable>(
-        _ selection: Binding<Value>, name: @escaping (Value) -> String
+        _ option: WritableKeyPath<FTPOptions, Value>, name: @escaping (Value) -> String
     ) -> some View where Value.AllCases: RandomAccessCollection {
-        Picker(label, selection: selection) {
+        let selection = Binding(
+            get: { (editor.draft.options.ftp ?? FTPOptions())[keyPath: option] },
+            set: { editor.set(option, to: $0) })
+        return Picker(label, selection: selection) {
             ForEach(Value.allCases, id: \.self) { Text(verbatim: name($0)).tag($0) }
         }
         .accessibilityLabel(label)

@@ -189,17 +189,6 @@ struct Unit_Engine_FTPPoolServer {
         await #expect(throws: RawClient.Closed.self) { try await client.reply() }
         await #expect(throws: (any Error).self) { try await RawClient.connect(port: port) }
     }
-
-    private func serving(
-        _ mode: FTPPoolServer.Mode = .plain, _ body: (FTPPoolServer) async throws -> Void
-    ) async throws {
-        let server = try await FTPPoolServer(mode: mode)
-        try await withCleanup {
-            try await body(server)
-        } cleanup: {
-            await server.stop()
-        }
-    }
 }
 
 // MARK: - The client

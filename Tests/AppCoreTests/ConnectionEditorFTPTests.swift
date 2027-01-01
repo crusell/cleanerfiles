@@ -64,16 +64,16 @@ extension Unit_App_ConnectionEditor {
             model.step { model.set(field, to: true) }
             expected.anonymous = true
         case .mode:
-            model.step { model.choose(FTPOptions.Mode.active) }
+            model.step { model.set(\.mode, to: .active) }
             expected.mode = .active
         case .encoding:
-            model.step { model.choose(FTPOptions.Encoding.shiftJIS) }
+            model.step { model.set(\.encoding, to: .shiftJIS) }
             expected.encoding = .shiftJIS
         case .serverTimeZone:
             model.enter("Europe/Stockholm", in: field)
             expected.serverTimeZone = "Europe/Stockholm"
         case .listCommand:
-            model.step { model.choose(FTPOptions.ListCommand.list) }
+            model.step { model.set(\.listCommand, to: .list) }
             expected.listCommand = .list
         case .keepAliveDuringTransfers:
             model.step { model.set(field, to: false) }

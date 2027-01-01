@@ -277,7 +277,7 @@ public final class ConnectionEditorModel {
         guard try await library.edit(new.id, { @Sendable record in record = new.placed(as: record) }) != nil else {
             return
         }
-        if let old = stored.flatMap(Self.address), let address = Self.address(of: new), old != address {
+        if let old = stored?.accountReference, let address = new.accountReference, old != address {
             // The store logs a failure. The next connect then asks for the password.
             _ = try? await coordinator.credentials.rebind(old, to: address)
         }
@@ -397,14 +397,6 @@ public final class ConnectionEditorModel {
     private static func keyPath(of spec: ConnectionSpec) -> String? {
         guard let ssh = spec.options.ssh, ssh.authentication == .key, let path = ssh.privateKeyPath else { return nil }
         return path.hasPrefix("~/") ? NSHomeDirectory() + path.dropFirst() : path
-    }
-
-    /// What the password is bound to, whatever the authentication is now: it may become Password again.
-    private static func address(of spec: ConnectionSpec) -> CredentialReference? {
-        var spec = spec
-        spec.options.changeSSH { $0.authentication = .password }
-        spec.options.changeFTP { $0.anonymous = false }
-        return spec.passwordReference
     }
 
     // MARK: - Host keys

@@ -2,15 +2,9 @@ import VFS
 
 /// The options of FTP and FTPS (protocols.md section 6.9).
 extension ConnectionEditorModel {
-    public func choose(_ mode: FTPOptions.Mode) { changeFTP { $0.mode = mode } }
-
-    public func choose(_ encoding: FTPOptions.Encoding) { changeFTP { $0.encoding = encoding } }
-
-    public func choose(_ listCommand: FTPOptions.ListCommand) { changeFTP { $0.listCommand = listCommand } }
-
-    private func changeFTP(_ body: (inout FTPOptions) -> Void) {
+    public func set<Value>(_ option: WritableKeyPath<FTPOptions, Value>, to value: Value) {
         var new = draft
-        new.options.changeFTP(body)
+        new.options.changeFTP { $0[keyPath: option] = value }
         change(to: new)
     }
 }

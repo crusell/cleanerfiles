@@ -43,8 +43,6 @@ import VFS
         let prompt: Prompt
         /// Only for a conflict: how many others wait.
         var remaining = 0
-        /// Only for the warning about a connection without encryption: whether the answer is remembered.
-        var isSaved = false
 
         fileprivate var conflict: Conflict? {
             if case .conflict(let conflict) = prompt.content { conflict } else { nil }
@@ -214,11 +212,11 @@ import VFS
                 CertificateSheet(
                     request: request, inputGuard: inputGuard,
                     answer: { answer($0 == .cancel ? .cancel : .certificate($0)) }))
-        case .request(.unencrypted(let connection)):
+        case .request(.unencrypted(let connection, let isSaved)):
             guard let inputGuard else { return nil }
             return .unencrypted(
                 UnencryptedSheet(
-                    content: UnencryptedSheetContent(connection, isSaved: question.isSaved), inputGuard: inputGuard,
+                    content: UnencryptedSheetContent(connection, isSaved: isSaved), inputGuard: inputGuard,
                     answer: { answer($0 ? .connectAnyway : .cancel) }))
         }
     }
@@ -254,9 +252,6 @@ import VFS
                     return main.conflicts.map {
                         PromptSheetPresenter.Question(prompt: prompt, remaining: $0.remaining(besides: conflict))
                     }
-                case .request(.unencrypted(let connection)):
-                    return PromptSheetPresenter.Question(
-                        prompt: prompt, isSaved: main.coordinator?.isSaved(connection.id) ?? false)
                 case .request: return PromptSheetPresenter.Question(prompt: prompt)
                 }
             },

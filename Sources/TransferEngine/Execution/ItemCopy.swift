@@ -664,7 +664,7 @@ private struct Attempt {
             }
         }
         // With one session for both sides a file cannot be read and written at the same time.
-        if source.id == destination.id, capabilities.maxConcurrentOperations < 2, !work.hasTwoSessions {
+        if source.id == destination.id, capabilities.doesOneThingAtATime, !work.hasTwoSessions {
             throw VFSError.unsupported(operation: "copy within one connection")
         }
         if let offset {

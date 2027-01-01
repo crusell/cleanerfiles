@@ -215,8 +215,9 @@ final class FTPFileSystem: FileSystem {
         }
     }
 
-    /// nil if there is nothing. Without `MLST` this lists the folder that `path` is in.
-    private func entry(_ path: VFSPath) async throws -> Entry? {
+    /// nil if there is nothing. Without `MLST` this lists the folder that `path` is in. `isExact` false leaves the size
+    /// and the time as the listing has them, which saves two commands.
+    private func entry(_ path: VFSPath, isExact: Bool = true) async throws -> Entry? {
         guard let name = path.components.last, let parent = path.parent else {
             try await send("CWD", .root)
             return Entry(
@@ -260,7 +261,7 @@ final class FTPFileSystem: FileSystem {
                 name: name, kind: .file, size: size, modified: try await modified(path), isHidden: true,
                 backendSpecific: [:])
         }
-        guard let entry = found, entry.kind == .file else { return found }
+        guard isExact, let entry = found, entry.kind == .file else { return found }
         let size = try await size(path)
         return Entry(
             name: entry.name, kind: .file, size: size ?? entry.size,
@@ -511,7 +512,7 @@ final class FTPFileSystem: FileSystem {
             // A refused name is not even looked for.
             _ = try bytes(path)
             // Servers change the target of a link instead, which is another file.
-            guard let entry = try await entry(path) else { throw VFSError.notFound(path) }
+            guard let entry = try await entry(path, isExact: false) else { throw VFSError.notFound(path) }
             guard entry.kind != .symlink else {
                 throw VFSError.unsupported(operation: time != nil ? "modified" : "permissions")
             }

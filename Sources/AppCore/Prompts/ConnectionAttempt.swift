@@ -95,7 +95,12 @@ extension ConnectionSpec {
     /// nil when the password may not be stored, and for an anonymous login, which has none.
     var passwordReference: CredentialReference? {
         guard options.ssh?.authentication != .askEachTime, options.ftp?.anonymous != true else { return nil }
-        return CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
+        return accountReference
+    }
+
+    /// What a password is bound to, whatever the login is now: it may become one with a password again.
+    var accountReference: CredentialReference? {
+        CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
             .connection(id, protocol: $0, host: host, port: port, user: user)
         }
     }

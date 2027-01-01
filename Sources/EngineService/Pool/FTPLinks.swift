@@ -26,7 +26,7 @@ final class FTPLinks: Sendable {
         limits.keepAlive = context.keepAlive
         // Plain FTP has no certificate.
         let trust =
-            spec.protocol == .ftp
+            spec.isUnencrypted
             ? nil
             : CertificateTrust(
                 connection: spec.id, host: spec.host, port: port, pin: context.certificatePin, evaluate: evaluate)

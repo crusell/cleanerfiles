@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import NIOSSL
+import TestSupport
 
 /// A self-signed certificate for localhost and 127.0.0.1 with its key. Made at run time, because no private key is
 /// checked in (testing.md section 21).
@@ -25,36 +26,14 @@ struct TestCertificate: Sendable {
         defer { try? FileManager.default.removeItem(at: directory) }
         let certificateFile = directory.appending(path: "certificate.pem").path
         let keyFile = directory.appending(path: "key.pem").path
-        try await openssl([
+        let arguments = [
             "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
             "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", keyFile, "-out", certificateFile,
-        ])
+        ]
+        try await onDedicatedThread { try TestCertificates.openssl(arguments, in: directory) }
         let certificate = try NIOSSLCertificate.fromPEMFile(certificateFile)[0]
         return TestCertificate(
             certificate: certificate, key: try NIOSSLPrivateKey(file: keyFile, format: .pem),
             sha256: Data(SHA256.hash(data: try certificate.toDERBytes())))
-    }
-
-    private struct Failed: Error {
-        let status: Int32
-    }
-
-    private static func openssl(_ arguments: [String]) async throws {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/openssl")
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        let status = try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do {
-                try process.run()
-            } catch {
-                process.terminationHandler = nil
-                continuation.resume(throwing: error)
-            }
-        }
-        guard status == 0 else { throw Failed(status: status) }
     }
 }

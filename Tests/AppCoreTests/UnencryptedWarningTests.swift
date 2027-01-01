@@ -70,7 +70,7 @@ final class Unit_App_UnencryptedWarning {
     // MARK: The steps
 
     private func warned(in window: WindowID? = nil) -> ConnectionSpec? {
-        if case .request(.unencrypted(let spec)) = queue.prompt(in: window ?? fixture.window)?.content {
+        if case .request(.unencrypted(let spec, _)) = queue.prompt(in: window ?? fixture.window)?.content {
             spec
         } else {
             nil
@@ -329,7 +329,7 @@ final class Unit_App_UnencryptedWarning {
             fixture.report(copy, .connecting)
             let reply = fixture.ask(.password, copy)
             try await until { model.question != nil }
-            #expect(model.question?.content == .request(.unencrypted(copy)) && warned() == nil)
+            #expect(model.question?.content == .request(.unencrypted(copy, isSaved: false)) && warned() == nil)
             model.answer(try #require(model.question).id, with: .connectAnyway)
             try await until { if case .request(.credential) = model.question?.content { true } else { false } }
             model.cancel()

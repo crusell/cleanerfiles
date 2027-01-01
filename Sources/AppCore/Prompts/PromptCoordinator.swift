@@ -97,9 +97,6 @@ public final class PromptCoordinator: EngineRequestHandler {
     /// What the app asked the engine to connect.
     public func connection(_ id: ConnectionID) -> ConnectionSpec? { targets[id]?.spec }
 
-    /// Whether that was a saved connection.
-    public func isSaved(_ id: ConnectionID) -> Bool { targets[id]?.isSaved ?? false }
-
     private func begin(_ target: Target, origin: PromptOrigin) -> ConnectionAttempt {
         let id = target.spec.id
         let hasOtherValues =
@@ -286,8 +283,8 @@ public final class PromptCoordinator: EngineRequestHandler {
         guard case .connection(let connection) = request.fileSystem, isOpen(connection),
             let target = targets[connection], let attempt = attempts[connection], !attempt.followsOtherValues
         else { return .cancelled }
-        if request.kind.isSentAsItIs, target.spec.isUnencrypted {
-            // An anonymous login has no password, so a request for one is refused.
+        if target.spec.isUnencrypted {
+            // An anonymous login has no secret, so a request for one is refused.
             guard target.spec.sendsPasswordUnencrypted, await mayGoUnencrypted(target, during: attempt) else {
                 return .cancelled
             }
@@ -317,8 +314,8 @@ public final class PromptCoordinator: EngineRequestHandler {
         }
         let store = target.isSaved ? acknowledgements : nil
         if await store?.hasAcknowledgedUnencrypted(spec) != true {
-            guard goesOn(), case .connectAnyway = await ask(.unencrypted(spec), of: spec.id, during: attempt),
-                goesOn()
+            let warning = PromptRequest.unencrypted(spec, isSaved: target.isSaved)
+            guard goesOn(), case .connectAnyway = await ask(warning, of: spec.id, during: attempt), goesOn()
             else { return false }
             do {
                 try await store?.acknowledgeUnencrypted(acceptedFor: spec)
@@ -464,19 +461,8 @@ extension Prompt {
         case .request(.credential(let question)): question.connection.id
         case .request(.hostKey(let request)): request.connection
         case .request(.certificate(let request)): request.connection
-        case .request(.unencrypted(let connection)): connection.id
+        case .request(.unencrypted(let connection, _)): connection.id
         case .conflict: nil
-        }
-    }
-}
-
-extension CredentialKind {
-    /// The server gets the secret itself, so whoever listens to an unencrypted connection has it.
-    fileprivate var isSentAsItIs: Bool {
-        switch self {
-        case .password: true
-        // No protocol without encryption asks for these yet. Those of S3 come with M6-T14.
-        case .keyPassphrase, .oneTimeCode, .s3SecretKey, .s3SessionToken, .archivePassword: false
         }
     }
 }

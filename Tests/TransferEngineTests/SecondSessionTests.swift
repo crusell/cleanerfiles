@@ -115,8 +115,8 @@ extension TestQueue {
     /// No transfer slot of `fileSystem` is taken, and none was given back twice.
     fileprivate func hasAllSlots(of fileSystem: FileSystemID, sourceLocation: SourceLocation = #_sourceLocation) async {
         let ledger = await queue.ledger
-        #expect(ledger.hasTransferSlot(on: fileSystem, limit: 1), sourceLocation: sourceLocation)
-        #expect(!ledger.hasTransferSlot(on: fileSystem, limit: 0), sourceLocation: sourceLocation)
+        #expect(ledger.hasTransferSlots(on: fileSystem, limit: 1), sourceLocation: sourceLocation)
+        #expect(!ledger.hasTransferSlots(on: fileSystem, limit: 0), sourceLocation: sourceLocation)
         #expect(sessions.usage(of: fileSystem).open == 0, sourceLocation: sourceLocation)
     }
 }
@@ -193,7 +193,7 @@ struct Unit_Transfer_SecondSession: SchedulerFixtures {
             await performer.started(2)
             #expect(test.sessions.usage(of: far) == .init(open: 4, most: 4, total: 4, seconds: 2))
             #expect(try await test.queue.names(.pending, of: job) == ["w2"])
-            #expect(await !test.queue.ledger.hasTransferSlot(on: far, limit: 4))
+            #expect(await !test.queue.ledger.hasTransferSlots(on: far, limit: 4))
 
             performer.release(performer.now.starts[0].id)
             await performer.started(3)

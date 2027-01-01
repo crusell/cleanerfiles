@@ -28,15 +28,12 @@ package struct SlotLedger: Sendable {
         }
     }
 
-    /// `limit` is nil if the file system has none of its own.
-    package func hasTransferSlot(on fileSystem: FileSystemID, limit: Int?) -> Bool {
-        guard let limit else { return true }
-        return transfers[fileSystem, default: 0] < limit
-    }
-
     /// For a run that wants `slots` transfer slots, while `reserved` are kept for others. If the limit is lower than
-    /// what it wants, it has to be alone (transfers.md section 4.1).
-    package func hasTransferSlots(_ slots: Int, on fileSystem: FileSystemID, limit: Int?, reserved: Int) -> Bool {
+    /// what it wants, it has to be alone (transfers.md section 4.1). `limit` is nil if the file system has none of its
+    /// own.
+    package func hasTransferSlots(
+        _ slots: Int = 1, on fileSystem: FileSystemID, limit: Int?, reserved: Int = 0
+    ) -> Bool {
         guard let limit else { return true }
         return transfers[fileSystem, default: 0] + Self.need(slots, limit: limit) <= limit - reserved
     }

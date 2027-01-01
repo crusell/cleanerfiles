@@ -213,19 +213,6 @@ struct Unit_Engine_FTPPool {
             }
         }
     }
-
-    // MARK: Helpers
-
-    private func serving(
-        _ mode: FTPPoolServer.Mode = .plain, _ body: (FTPPoolServer) async throws -> Void
-    ) async throws {
-        let server = try await FTPPoolServer(mode: mode)
-        try await withCleanup {
-            try await body(server)
-        } cleanup: {
-            await server.stop()
-        }
-    }
 }
 
 /// The app at the other end of a session, with the real models and a user who accepts every certificate and types the

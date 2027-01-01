@@ -249,7 +249,7 @@ actor ConnectionPool {
         status.canResumeRead = capabilities.resumeRead
         status.canResumeWrite = capabilities.resumeWrite
         status.canRemoveMany = capabilities.bulkRemove
-        status.doesOneThingAtATime = capabilities.maxConcurrentOperations < 2
+        status.doesOneThingAtATime = capabilities.doesOneThingAtATime
         lossWatch = Task { [weak self, epoch] in
             let error = await link.waitForLoss()
             await self?.linkWasLost(error, epoch)

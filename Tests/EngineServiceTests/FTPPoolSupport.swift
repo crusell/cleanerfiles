@@ -34,6 +34,18 @@ extension FTPPoolServer {
     }
 }
 
+/// Stops the server also when `body` throws.
+func serving(
+    _ mode: FTPPoolServer.Mode = .plain, _ body: (FTPPoolServer) async throws -> Void
+) async throws {
+    let server = try await FTPPoolServer(mode: mode)
+    try await withCleanup {
+        try await body(server)
+    } cleanup: {
+        await server.stop()
+    }
+}
+
 /// The real `ConnectionPools` with the links of `FTPLinks`, one connection, and the clocks of both.
 final class FTPPoolHarness: Sendable {
     private final class SessionKey: Sendable {}

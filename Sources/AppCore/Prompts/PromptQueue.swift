@@ -9,7 +9,7 @@ public enum PromptRequest: Sendable, Equatable {
     case hostKey(HostKeyRequest)
     case certificate(CertificateRequest)
     /// The password of this connection is about to be sent unencrypted.
-    case unencrypted(ConnectionSpec)
+    case unencrypted(ConnectionSpec, isSaved: Bool)
 
     /// Whether one answer counts for both. Trust requests must be equal as a whole, so that an answer about one key or
     /// certificate never counts for another one.
