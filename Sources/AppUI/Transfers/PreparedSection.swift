@@ -11,6 +11,8 @@ struct PreparedSection: View {
 
     @Bindable var prepared: PreparedTransfersModel
     let start: () -> Void
+    /// The one that it is in, for the Lists menu.
+    var window: WindowModel?
     var onFocusChange: (Bool) -> Void = { _ in }
 
     @FocusState private var listHasFocus
@@ -67,6 +69,7 @@ struct PreparedSection: View {
             }
             .fixedSize()
             .disabled(prepared.isStarting)
+            if let window { TransferListsMenu(window: window) }
             // Return belongs to the panes and to the table below, so it is not the key of this button.
             Button(Self.go, action: start).buttonStyle(.borderedProminent).disabled(prepared.isStarting)
         }

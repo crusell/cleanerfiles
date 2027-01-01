@@ -24,4 +24,44 @@ extension WindowModel {
         guard let prepared else { return .disabled(.notAvailableYet) }
         return prepared.entries.isEmpty || prepared.isStarting ? .disabled(.nothingPrepared) : .enabled
     }
+
+    /// The panel shows what was added.
+    func openTransferList(_ name: String) {
+        prepared?.openList(named: name)
+        bottomPanel.tab = .transfers
+    }
+
+    /// If the file cannot be written, the panel says so.
+    public func saveTransferList(as name: String, replacing: Bool) throws(PreparedTransfersModel.ListRefusal) {
+        guard let prepared else { return }
+        try prepared.saveList(as: name, replacing: replacing)
+        Task {
+            await prepared.saved()
+            if prepared.problem == .notSaved { bottomPanel.tab = .transfers }
+        }
+    }
+
+    func stateForLists(_ command: Command) -> CommandState {
+        guard let prepared else { return .disabled(.notAvailableYet) }
+        let reason: CommandState.DisabledReason? =
+            switch command {
+            case .saveTransferList: prepared.refusalToSave
+            case .openTransferList: prepared.isStarting ? .nothingPrepared : nil
+            default:
+                if !prepared.canKeepLists {
+                    .listsAreNotRead
+                } else if prepared.savedLists.isEmpty {
+                    .noTransferLists
+                } else {
+                    nil
+                }
+            }
+        return CommandState(disabledReason: reason)
+    }
+}
+
+public enum TransferListSheet: Identifiable, Sendable {
+    case save, manage
+
+    public var id: Self { self }
 }

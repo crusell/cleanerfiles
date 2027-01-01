@@ -708,6 +708,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect" } }
       }
     },
+    "command.server.manageTransferLists" : {
+      "comment" : "Item of Server › Transfer Lists: opens the sheet with the saved lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Manage Lists…" } }
+      }
+    },
     "command.server.openTerminalHere" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
@@ -741,6 +748,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Sync Presets" } }
+      }
+    },
+    "command.server.saveTransferList" : {
+      "comment" : "Item of Server › Transfer Lists: saves the prepared copies under a name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save as List…" } }
       }
     },
     "command.server.startPreparedTransfers" : {
@@ -2008,6 +2022,167 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Space" } }
+      }
+    },
+    "lists.cancel" : {
+      "comment" : "Button of the sheets for saved transfer lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "lists.delete" : {
+      "comment" : "Button: deletes the selected saved transfer list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "lists.delete.text" : {
+      "comment" : "Question before a saved transfer list is deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The files in the list are not touched. You can’t undo this." } }
+      }
+    },
+    "lists.delete.title %@" : {
+      "comment" : "Question before a saved transfer list is deleted. The argument is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete the list “%@”?" } }
+      }
+    },
+    "lists.done" : {
+      "comment" : "Button that closes the sheet with the saved transfer lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }
+      }
+    },
+    "lists.manage.title" : {
+      "comment" : "Title of the sheet with the saved transfer lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer Lists" } }
+      }
+    },
+    "lists.menu" : {
+      "comment" : "Menu in the Prepared section: save as a list, open a saved list, manage the lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Lists" } }
+      }
+    },
+    "lists.name" : {
+      "comment" : "Label of the field for the name of a saved transfer list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "lists.reason.move" : {
+      "comment" : "Why Save as List is disabled: the prepared items include a move",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A list holds copies only. Change the moves to copies first." } }
+      }
+    },
+    "lists.reason.none" : {
+      "comment" : "Why Manage Lists is disabled",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "There are no saved lists." } }
+      }
+    },
+    "lists.reason.notRead" : {
+      "comment" : "Why Save as List is disabled: the file with the lists could not be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved lists can’t be read, so a new one would be lost." } }
+      }
+    },
+    "lists.reason.nothing" : {
+      "comment" : "Why the prepared items cannot be saved as a list, or a list cannot be opened",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing is prepared, or the transfers are being started." } }
+      }
+    },
+    "lists.reason.taken" : {
+      "comment" : "Why a saved transfer list cannot get this name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another list has this name." } }
+      }
+    },
+    "lists.rename" : {
+      "comment" : "Button: gives the selected saved transfer list the name in the field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename" } }
+      }
+    },
+    "lists.replace.confirm" : {
+      "comment" : "Button: replaces the saved transfer list that has the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "lists.replace.text" : {
+      "comment" : "Question before a saved transfer list is replaced",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A list with this name exists. Its items are replaced by what is prepared now." } }
+      }
+    },
+    "lists.replace.title %@" : {
+      "comment" : "Question before a saved transfer list is replaced. The argument is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace the list “%@”?" } }
+      }
+    },
+    "lists.save.confirm" : {
+      "comment" : "Button: saves the prepared copies as a list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save" } }
+      }
+    },
+    "lists.save.title" : {
+      "comment" : "Title of the sheet that saves the prepared copies as a list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save as List" } }
+      }
+    },
+    "lists.save.text %lld" : {
+      "comment" : "Sheet that saves the prepared copies as a list. The argument is how many items it gets",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "The list keeps where %lld item is and goes to, not the file itself." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "The list keeps where %lld items are and go to, not the files themselves." } }
+            }
+          }
+        }
+      }
+    },
+    "lists.summary %lld %@" : {
+      "comment" : "A saved transfer list: how many items it has, and what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item · %@" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items · %@" } }
+            }
+          }
+        }
       }
     },
     "menu.app" : {
