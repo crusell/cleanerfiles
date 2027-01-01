@@ -51,7 +51,7 @@ struct PreservedAttributes: Sendable {
     func adding(to options: WriteOptions) -> WriteOptions {
         var options = options
         if capabilities.setModifiedOnWrite { options.modified = modified }
-        options.permissions = permissions.map { $0 | needed }
+        if let permissions { options.permissions = permissions | needed }
         return options
     }
 

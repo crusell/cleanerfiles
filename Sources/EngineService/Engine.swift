@@ -22,18 +22,21 @@ final class Engine: Sendable {
     private final class Greeting: Sendable {
         let hello = Mutex<Hello?>(nil)
         let knownHosts = Mutex<KnownHostsStore?>(nil)
+        let cache = Mutex<FileCache?>(nil)
     }
 
     let backends: BackendRegistry
     let pools: ConnectionPools
     let jobs: JobHost
     private let greeting = Greeting()
+    private let clock: EngineClock
 
     /// `runtimeDirectory` is the one of `RuntimeDirectory`. Without it no backend can start `ssh`.
     init(
         backends: BackendRegistry = BackendRegistry(), clock: EngineClock = .system, runtimeDirectory: String? = nil
     ) {
         self.backends = backends
+        self.clock = clock
         pools = ConnectionPools(
             clock: clock, localFileSystem: { try backends.fileSystem(.local) },
             makeLink: { [greeting] spec, certificatePin in
@@ -61,6 +64,10 @@ final class Engine: Sendable {
     /// sessions, because it makes all edits of the file (security.md section 6.3).
     var knownHosts: KnownHostsStore? { greeting.knownHosts.withLock { $0 } }
 
+    /// In the cache folder of `hello`. nil before the first `hello`. One for all sessions, because it knows who is at work
+    /// on a file.
+    var cache: FileCache? { greeting.cache.withLock { $0 } }
+
     func makeSession(transport: any EngineTransport) -> EngineSession {
         EngineSession(engine: self, transport: transport)
     }
@@ -69,6 +76,12 @@ final class Engine: Sendable {
         greeting.hello.withLock { $0 = hello }
         let path = "\(hello.supportDirectory)/known_hosts"
         greeting.knownHosts.withLock { if $0?.path != path { $0 = KnownHostsStore(path: path) } }
+        greeting.cache.withLock { cache in
+            guard cache?.directory != hello.cacheDirectory else { return }
+            let new = FileCache(directory: hello.cacheDirectory, clock: clock)
+            cache = new
+            Task { await new.cleanUp() }
+        }
     }
 
     func store(_ settings: EngineSettings) {
@@ -82,6 +95,24 @@ final class Engine: Sendable {
     func fileSystem(_ id: FileSystemID) async throws -> any FileSystem {
         if case .connection(let connection) = id, !backends.has(id) { return try await pools.fileSystem(connection) }
         return try backends.fileSystem(id)
+    }
+
+    /// Runs as the job `id`, unless the cache has the file as it is on the server now.
+    func fetchToCache(_ location: Location, for purpose: CachePurpose, as id: JobID) async throws -> CachedFile {
+        guard let cache, let hello else { throw VFSError.unsupported(operation: "fetchToCache") }
+        let spec = JobSpec(
+            operation: .fetchToCache(source: location, purpose: purpose), conflictPolicy: .overwrite,
+            origin: purpose == .edit ? .remoteEdit : .preview, showInQueue: purpose != .preview)
+        do {
+            return try await cache.fetch(location, for: purpose, cap: hello.settings.cacheSizeLimit) {
+                try await self.fileSystem(location.fileSystem).stat(location.path, followSymlinks: true)
+            } download: { [jobs] item in
+                try await jobs.download(item, spec, as: id)
+            }
+        } catch let error as CacheUnavailable {
+            jobs.report(.cacheUnavailable(error.error))
+            throw error.error
+        }
     }
 
     /// The host aliases of the user's `ssh` configuration (protocols.md section 3.4). `@concurrent`, because it reads

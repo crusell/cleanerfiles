@@ -51,6 +51,8 @@ final class SFTPPoolHarness: Sendable {
     /// In the order of the servers.
     private let connections: [Connection]
     let local: any FileSystem
+    /// Of the links to the servers.
+    let context: BackendContext
     /// Two empty folders on this Mac.
     let source: VFSPath
     let back: VFSPath
@@ -90,6 +92,7 @@ final class SFTPPoolHarness: Sendable {
             let registry = BackendRegistry()
             local = try registry.fileSystem(.local)
             let context = BackendContext(ssh: SSHPoolHarness.settings(root, knownHosts: "known_hosts"))
+            self.context = context
             broker = PromptBroker(transport: app)
             pools = ConnectionPools(
                 localFileSystem: { wrapping(try registry.fileSystem(.local)) },

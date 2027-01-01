@@ -103,8 +103,13 @@ final class EngineSession: Sendable {
         case .resolveConflict(let resolution):
             perform(id, reply) { try await $0.resolveConflict(resolution) }
         case .syncCompare: unsupported("syncCompare")
-        case .fetchToCache: unsupported("fetchToCache")
-        case .removeFromCache: unsupported("removeFromCache")
+        case .fetchToCache(let location, let purpose):
+            run(id, reply) { .cachedFile(try await engine.fetchToCache(location, for: purpose, as: id)) }
+        case .removeFromCache(let location):
+            run(id, reply) {
+                try await engine.cache?.remove(location)
+                return .done
+            }
         case .openTerminalInfo: unsupported("openTerminalInfo")
         case .measureTree(let location):
             run(id, reply) { [transport] in

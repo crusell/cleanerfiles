@@ -46,6 +46,8 @@ final class JobHost: Sendable {
         /// The removals that have not been answered. All are of one queue: the next one opens only when the tasks that
         /// they wait for have ended.
         var removals: [UUID: Answer] = [:]
+        /// The downloads to the cache that run now. Each is told once when its job no longer goes on by itself.
+        var downloads: [JobID: AsyncStream<Never>.Continuation] = [:]
 
         var activeFileSystems: Set<FileSystemID> {
             guard let hosted, !hosted.isOver else { return [] }
@@ -123,11 +125,18 @@ final class JobHost: Sendable {
                     case .queueProblem(.journalUnavailable(let error)):
                         self?.noteFailure(of: id)
                         self?.endRemovals(with: error)
-                    case .jobStateChanged(let change): self?.noteState(change.state, of: change.jobID)
+                        self?.endDownloads()
+                    case .jobStateChanged(let change):
+                        self?.noteState(change.state, of: change.jobID)
+                        // Nobody is asked about a file of the cache.
+                        if !change.state.isActive || change.counters.pendingDecisions > 0 {
+                            self?.state.withLock { $0.downloads[change.jobID] }?.finish()
+                        }
                     default: break
                     }
                     self?.send(event)
                 })
+            await endFetches(in: queue)
             await noteActiveJobs(of: queue, id)
             return queue
         } catch {
@@ -140,6 +149,9 @@ final class JobHost: Sendable {
     private func send(_ event: EngineEvent) {
         for transport in state.withLock({ Array($0.transports.values) }) { transport.send(.event(event)) }
     }
+
+    /// To every app, in no order with the events of the queue.
+    func report(_ problem: QueueProblem) { send(.queueProblem(problem)) }
 
     private func noteFailure(of id: Int) {
         let timer = changeState { state in
@@ -301,6 +313,52 @@ final class JobHost: Sendable {
         }
     }
 
+    // MARK: The cache
+
+    /// Downloads a file to the cache as the job `id`. When this returns or throws, nothing of it can write any more. A
+    /// job that is not shown in the queue leaves it then.
+    func download(_ item: PlannedItem, _ spec: JobSpec, as id: JobID) async throws {
+        let (ends, end) = AsyncStream.makeStream(of: Never.self)
+        state.withLock { $0.downloads[id] = end }
+        defer { state.withLock { $0.downloads[id] = nil } }
+        let result: Result<Void, any Error>
+        do {
+            _ = try await enqueue { .jobID(try await $0.submit(spec, id: id, items: [item])) }()
+            for await _ in ends {}
+            try Task.checkCancellation()
+            guard case .jobItems(let page) = try await read({ .jobItems(try await $0.items(of: id, page: 0)) }),
+                let item = page.items.first
+            else { throw Self.unknownJob }
+            result = item.state == .done ? .success(()) : .failure(item.lastError ?? Self.notOpen)
+        } catch {
+            result = .failure(error)
+        }
+        // Not in this task, which can be cancelled.
+        await Task {
+            _ = try? await enqueue { queue in
+                try await queue.cancel(id)
+                return .done
+            }()
+            if !spec.showInQueue { _ = try? await enqueueRemoval(of: [id])() }
+        }.value
+        try result.get()
+    }
+
+    /// The fetches of an earlier process: nobody waits for their files any more.
+    private func endFetches(in queue: TransferQueue) async {
+        let fetches = ((try? await queue.jobs()) ?? []).filter {
+            if case .fetchToCache = $0.spec.operation { true } else { false }
+        }
+        for job in fetches where !job.state.isTerminal { try? await queue.cancel(job.id) }
+        let hidden = fetches.filter { !$0.spec.showInQueue }.map(\.id)
+        if !hidden.isEmpty { try? await queue.removeJobsAfterCleanUp(hidden) }
+    }
+
+    /// The queue is over. No event comes of their jobs any more.
+    private func endDownloads() {
+        for end in state.withLock({ Array($0.downloads.values) }) { end.finish() }
+    }
+
     /// The queue is over. What a removal still waits for may never end.
     private func endRemovals(with error: VFSError) {
         let removals = state.withLock { state in
@@ -390,6 +448,7 @@ final class JobHost: Sendable {
                 log.warning("The transfer queue did not end in order. The next opening recovers it.")
             }
             endRemovals(with: Self.notOpen)
+            endDownloads()
         }
         state.hosted?.ending = ending
         return ending

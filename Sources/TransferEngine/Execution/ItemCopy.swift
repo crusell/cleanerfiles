@@ -409,7 +409,7 @@ private struct Attempt {
             if details.conflict != before { try await work.save(details) }
         }
 
-        let entry = try await source.stat(from, followSymlinks: false)
+        let entry = try await source.stat(from, followSymlinks: work.isForCache)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
         let check = ConflictCheck(
@@ -714,7 +714,8 @@ private struct Attempt {
         let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
         let options = attributes.adding(
             to: WriteOptions(
-                mode: mode, expectedSize: entry.size, isDownload: work.isDownload,
+                mode: mode, expectedSize: entry.size, permissions: work.isForCache ? 0o600 : nil,
+                isDownload: work.isDownload,
                 uploadID: offset == nil ? nil : details.uploadID))
         let destination = self.destination
         if offset != nil {
@@ -829,7 +830,7 @@ private struct Attempt {
     /// Before the end of a copy that went on from partial data. Except for a wrong size, an error leaves that data to the
     /// next run, which sees what has changed.
     private func checkResumed(_ count: UInt64, mayReplace: Bool) async throws {
-        let entry = try await source.stat(from, followSymlinks: false)
+        let entry = try await source.stat(from, followSymlinks: work.isForCache)
         guard entry.kind == .file, let snapshot = details.sourceSnapshot, snapshot.isSameVersion(as: Snapshot(entry))
         else { throw VFSError.sourceChanged }
         guard count == snapshot.size else { throw VFSError.copyHasWrongSize }
