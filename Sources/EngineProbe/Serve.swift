@@ -74,8 +74,9 @@
                 await (try proxy(location.fileSystem).openRead(location.path, offset: 0)).close()
                 return .done
             case .openWrite(let location):
-                await (try proxy(location.fileSystem).openWrite(location.path, options: WriteOptions(mode: .create)))
-                    .abort()
+                // With a size, which legacy SCP needs.
+                let options = WriteOptions(mode: .create, expectedSize: 0)
+                await (try proxy(location.fileSystem).openWrite(location.path, options: options)).abort()
                 return .done
             case .cancel(let id):
                 running.withLock { $0[id] }?.cancel()

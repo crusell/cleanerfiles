@@ -17,14 +17,13 @@ final class SSHLink: BackendLink {
     }
 
     /// With the peer check of this build.
-    convenience init(spec: ConnectionSpec, settings: SSHTransportSettings, openSession: @escaping OpenSession) {
+    @Sendable static func transport(_ spec: ConnectionSpec, _ settings: SSHTransportSettings) -> SSHProcessTransport {
         #if CFM_ADHOC_PEERS
             // An ad hoc signature has no team that `cfm-askpass` could be checked against (security.md section 13.1).
-            let transport = SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+            SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
         #else
-            let transport = SSHProcessTransport(settings: settings, connection: spec.id)
+            SSHProcessTransport(settings: settings, connection: spec.id)
         #endif
-        self.init(spec: spec, transport: transport, openSession: openSession)
     }
 
     func connect(prompts: ConnectionPrompts) async throws {

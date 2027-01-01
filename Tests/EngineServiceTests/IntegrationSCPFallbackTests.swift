@@ -1,0 +1,128 @@
+import EngineProtocol
+import Foundation
+import SSHTransport
+import TestSupport
+import Testing
+import VFS
+
+@testable import EngineService
+
+/// An SFTP connection to a server without SFTP becomes one of legacy SCP, detected as protocols.md section 4.2 step 1
+/// says. With the factory of the engine, on the test's own settings. Serialised, because Dropbear takes only a few
+/// connections at a time that have not logged in.
+@Suite(.tags(.ssh), .serialized, .timeLimit(.minutes(2)))
+struct Integration_SCP_Fallback {
+    @Test(.requires(.sshNoSFTP)) func sshdNoSFTP() async throws { try await fallsBack(on: .sshNoSFTP) }
+
+    @Test(.requires(.sshDropbear)) func dropbear() async throws { try await fallsBack(on: .sshDropbear) }
+
+    /// The first connection logs in twice (gap 15); the engine remembers the server, and the next logs in once.
+    private func fallsBack(on server: TestServer) async throws {
+        try await withSSHPool(harness(on: server)) { test in
+            try await test.connect().value
+            #expect(try await isLimited(test))
+            #expect(test.passwordQuestions == 2)
+            #expect(try await listsTheHome(test))
+
+            await test.disconnect()
+            try await test.connect().value
+            #expect(try await isLimited(test))
+            #expect(test.passwordQuestions == 3)
+        }
+    }
+
+    @Test(.requires(.sshNoSFTP)) func withoutTheSwitchTheConnectionIsUnsupported() async throws {
+        let test = try harness(on: .sshNoSFTP) { $0.fallBackToSCP = false }
+        try await withSSHPool(test) { test in
+            await #expect(throws: VFSError.unsupported(operation: "sftp subsystem")) { try await test.connect().value }
+        }
+    }
+
+    /// Turning the switch off after a fallback fails although the engine remembers the server; another change to the
+    /// login forgets it, so that the connection is tried with SFTP again.
+    @Test(.requires(.sshNoSFTP)) func aChangeOfTheSettingsForgetsTheFallback() async throws {
+        try await withSSHPool(harness(on: .sshNoSFTP)) { test in
+            try await test.connect().value
+            #expect(test.passwordQuestions == 2)
+            await test.disconnect()
+
+            var off = test.spec
+            off.options = .sftp(sftp(off) { $0.fallBackToSCP = false })
+            await #expect(throws: VFSError.unsupported(operation: "sftp subsystem")) {
+                try await test.connect(off).value
+            }
+            await test.disconnect()
+
+            var changed = test.spec
+            changed.options = .sftp(sftp(changed) { $0.fsyncAfterUpload = true })
+            let before = test.passwordQuestions
+            try await test.connect(changed).value
+            #expect(try await isLimited(test))
+            #expect(test.passwordQuestions - before == 2)
+        }
+    }
+
+    @Test(.requires(.sshMain)) func aServerWithSFTPStaysSFTP() async throws {
+        try await withSSHPool(harness(on: .sshMain)) { test in
+            try await test.connect().value
+            #expect(try await !isLimited(test))
+            #expect(test.passwordQuestions == 1)
+        }
+    }
+
+    @Test(.requires(.sshNoSFTP)) func aConnectionOfTypeSCPLogsInOnce() async throws {
+        let test = try harness(on: .sshNoSFTP) { _ in
+        } adjust: { spec in
+            guard let ssh = spec.options.ssh else { return }
+            spec.protocol = .scp
+            spec.options = .scp(ssh)
+        }
+        try await withSSHPool(test) { test in
+            try await test.connect().value
+            #expect(try await isLimited(test))
+            #expect(test.passwordQuestions == 1)
+            #expect(try await listsTheHome(test))
+        }
+    }
+
+    // MARK: Helpers
+
+    private func harness(
+        on server: TestServer, options change: @escaping @Sendable (inout SFTPOptions) -> Void = { _ in },
+        adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
+    ) throws -> SSHPoolHarness {
+        let parts = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
+        let links = SFTPLinks { spec, settings in
+            SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+        }
+        var options = SSHPoolHarness.Options()
+        options.makeLink = { spec, context in
+            spec.protocol == .scp ? try links.makeLegacyLink(spec, context) : try links.makeLink(spec, context)
+        }
+        options.adjustSpec = { spec in
+            spec.options = .sftp(sftp(spec, change))
+            adjust(&spec)
+        }
+        return try SSHPoolHarness(
+            host: String(parts[0]), port: try #require(UInt16(parts[1])), user: try #require(TestEndpoints.user),
+            password: try #require(TestEndpoints.password), options: options)
+    }
+
+    private func isLimited(_ test: SSHPoolHarness) async throws -> Bool {
+        try await test.pools.fileSystem(test.spec.id).capabilities(at: .root).limited
+    }
+
+    private func listsTheHome(_ test: SSHPoolHarness) async throws -> Bool {
+        let files = try await test.pools.fileSystem(test.spec.id)
+        var names: [String] = []
+        for try await batch in files.list(try DiskFileSystem.path("/home/test")) { names += batch.map(\.name.display) }
+        return names.contains("seed")
+    }
+}
+
+/// The SFTP options of `spec`, changed.
+private func sftp(_ spec: ConnectionSpec, _ change: (inout SFTPOptions) -> Void) -> SFTPOptions {
+    var options = if case .sftp(let options) = spec.options { options } else { SFTPOptions() }
+    change(&options)
+    return options
+}

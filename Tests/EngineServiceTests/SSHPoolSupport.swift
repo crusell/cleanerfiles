@@ -37,6 +37,9 @@ final class SSHPoolHarness: Sendable {
         var delayFactor = 1.0
         /// nil for a channel to `cat`, whose file system is in memory.
         var openSession: SSHLink.OpenSession?
+        /// In place of the `SSHLink` of the test, for a factory of the engine with the test's settings.
+        var makeLink: (@Sendable (ConnectionSpec, BackendContext) throws -> any BackendLink)?
+        var adjustSpec: @Sendable (inout ConnectionSpec) -> Void = { _ in }
     }
 
     /// The app double trusts every host key and answers every question for a credential with `password`.
@@ -52,6 +55,7 @@ final class SSHPoolHarness: Sendable {
         var options = SFTPOptions()
         options.ssh.authentication = .password
         spec.options = .sftp(options)
+        testOptions.adjustSpec(&spec)
         self.spec = spec
 
         let settings = Self.settings(root, knownHosts: "known_hosts")
@@ -61,7 +65,10 @@ final class SSHPoolHarness: Sendable {
         broker = PromptBroker(transport: app)
         pools = ConnectionPools(
             delayFactor: { testOptions.delayFactor }, localFileSystem: { InMemoryFileSystem() },
-            makeLink: { spec, _ in
+            makeLink: { spec, pin in
+                if let makeLink = testOptions.makeLink {
+                    return try makeLink(spec, BackendContext(certificatePin: pin, ssh: settings))
+                }
                 let transport = SSHProcessTransport(
                     settings: settings, connection: spec.id, peerCheck: .none,
                     loginTimeLimit: testOptions.loginTimeLimit, keepAliveInterval: testOptions.keepAliveInterval)
@@ -140,6 +147,12 @@ final class SSHPoolHarness: Sendable {
     /// In a task, with the command given before this returns.
     func connect() -> Task<Void, any Error> {
         let work = pools.connect(spec, certificatePin: nil, prompts: broker)
+        return Task { try await work() }
+    }
+
+    /// With another spec of the same connection, as after an edit.
+    func connect(_ changed: ConnectionSpec) -> Task<Void, any Error> {
+        let work = pools.connect(changed, certificatePin: nil, prompts: broker)
         return Task { try await work() }
     }
 
