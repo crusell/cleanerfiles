@@ -24,4 +24,33 @@ extension WindowModel {
         guard let prepared else { return .disabled(.notAvailableYet) }
         return prepared.entries.isEmpty || prepared.isStarting ? .disabled(.nothingPrepared) : .enabled
     }
+
+    /// The panel shows what was added.
+    func openTransferList(_ name: String) {
+        prepared?.openList(named: name)
+        bottomPanel.tab = .transfers
+    }
+
+    func stateForLists(_ command: Command) -> CommandState {
+        guard let prepared else { return .disabled(.notAvailableYet) }
+        let reason: CommandState.DisabledReason? =
+            switch command {
+            case .saveTransferList:
+                switch prepared.refusalToSave {
+                case .moveIsPrepared: .moveIsPrepared
+                case .listsAreNotRead: .listsAreNotRead
+                case .nothingPrepared, .nameIsEmpty, .nameIsTaken: .nothingPrepared
+                case nil: nil
+                }
+            case .openTransferList: prepared.isStarting ? .nothingPrepared : nil
+            default: prepared.savedLists.isEmpty ? .noTransferLists : nil
+            }
+        return CommandState(disabledReason: reason)
+    }
+}
+
+public enum TransferListSheet: Identifiable, Sendable {
+    case save, manage
+
+    public var id: Self { self }
 }

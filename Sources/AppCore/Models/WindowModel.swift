@@ -81,6 +81,8 @@ public final class WindowModel {
     public internal(set) var prepared: PreparedTransfersModel?
     /// The Prepared section of the transfer panel.
     public var preparedListHasFocus = false
+    /// Shown over the window.
+    public var transferListSheet: TransferListSheet?
     public let fileCommands: FileCommandsModel
     public let undo: UndoModel
 

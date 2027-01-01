@@ -76,7 +76,8 @@ struct MenuItems: View {
                 switch item {
                 case .command(let command): button(command)
                 case .submenu(let id, let commands):
-                    submenu(id, commands.isEmpty ? window?.commands(inSubmenu: id) ?? [] : commands)
+                    let own = window?.commands(inSubmenu: id) ?? []
+                    submenu(id, own.isEmpty ? commands : own)
                 }
             }
         }
@@ -112,7 +113,8 @@ struct MenuItems: View {
 
     /// Tells folders of the same name apart.
     private func help(for command: Command) -> String {
-        if case .go(let location) = command { location.path.typed } else { "" }
+        if case .go(let location) = command { return location.path.typed }
+        return state(of: command).disabledReason.flatMap(TransferListTexts.reason) ?? ""
     }
 
     private func state(of command: Command) -> CommandState {
@@ -125,9 +127,10 @@ struct MenuItems: View {
 }
 
 extension Command {
-    /// A folder to go to is named by itself.
+    /// A folder to go to and a saved list are named by themselves.
     var title: String {
         if case .go(let location) = self { return location.path.name }
+        if case .openTransferList(let name) = self { return VisibleName.isolated(name) }
         return Self.title(for: id)
     }
 

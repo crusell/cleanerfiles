@@ -60,6 +60,18 @@ import VFS
     try await body(journey)
 }
 
+@MainActor private func window(_ journey: Journey) async throws -> WindowModel {
+    let model = WindowModel(
+        first: PaneModel(tab: TabModel(location: try location("left"))),
+        second: PaneModel(tab: TabModel(location: try location("right"))), transfers: journey.transfers)
+    model.prepared = journey.prepared
+    let tab = model.panes.first.currentTab
+    let changes = tab.listing.changes
+    tab.listing.list(tab.location.path, on: journey.files)
+    try await shownNames(changes) { $0.state == .loaded }
+    return model
+}
+
 private func entry(
     _ operation: PreparedTransfer.Operation, _ file: String, to folder: String, in fileSystem: FileSystemID = .local
 ) throws -> PreparedTransfer {
@@ -523,18 +535,6 @@ struct Unit_App_PreparedTransfers {
 
     // MARK: - Commands
 
-    private func window(_ journey: Journey) async throws -> WindowModel {
-        let model = WindowModel(
-            first: PaneModel(tab: TabModel(location: try location("left"))),
-            second: PaneModel(tab: TabModel(location: try location("right"))), transfers: journey.transfers)
-        model.prepared = journey.prepared
-        let tab = model.panes.first.currentTab
-        let changes = tab.listing.changes
-        tab.listing.list(tab.location.path, on: journey.files)
-        try await shownNames(changes) { $0.state == .loaded }
-        return model
-    }
-
     @Test func theCommandsPrepareWhatIsSelectedAndShowThePanel() async throws {
         try await withJourney { journey in
             let window = try await window(journey)
@@ -607,5 +607,172 @@ struct Unit_App_PreparedTransfers {
         let none = MainWindows(arguments: [], services: testServices(files)) { _ in }.window(UUID())
         #expect(none.model.prepared == nil)
         #expect(none.model.state(of: .startPreparedTransfers) == .disabled(.notAvailableYet))
+    }
+}
+
+/// What is saved under a name to be sent again.
+@MainActor
+@Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
+struct Unit_App_TransferLists {
+    /// Copies of these files of /left to /right, saved as a list that replaces.
+    private func save(_ files: String..., as name: String, _ prepared: PreparedTransfersModel) throws {
+        prepared.add(.copy, try files.map { try location("left", $0) }, to: try location("right"))
+        prepared.policy = .overwrite
+        try prepared.saveList(as: name)
+    }
+
+    @Test func aListIsThereAfterARestartAndAddsItsEntriesOnce() async throws {
+        try await withJourney { journey in
+            try save("a", "b", as: " Site ", journey.prepared)
+            journey.prepared.remove(Set(journey.prepared.entries))
+            await journey.prepared.saved()
+            try await journey.restart()
+
+            let prepared = journey.prepared
+            let entries = [try entry(.copy, "a", to: "right"), try entry(.copy, "b", to: "right")]
+            let list = SavedTransferList(
+                name: "Site", transfers: PreparedTransfers(entries: entries, policy: .overwrite))
+            #expect(prepared.savedLists == [list] && prepared.entries.isEmpty && prepared.policy == .ask)
+
+            let other = try entry(.move, "c", to: "third")
+            prepared.add(.move, [other.source], to: other.destination)
+            for _ in 1...2 {
+                prepared.openList(named: "Site")
+                #expect(prepared.entries == [other] + entries && prepared.policy == .overwrite)
+            }
+            prepared.remove([other])
+            try await journey.go(nil)
+            #expect(journey.specs.map(\.conflictPolicy) == [.overwrite])
+            #expect(prepared.entries.isEmpty && prepared.savedLists == [list])
+            // And again.
+            prepared.openList(named: "Site")
+            #expect(prepared.entries == entries && prepared.policy == .overwrite)
+        }
+    }
+
+    @Test func aMoveIsNotSaved() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            #expect(prepared.refusalToSave == .nothingPrepared)
+            prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            prepared.add(.move, [try location("left", "b")], to: try location("right"))
+            #expect(throws: PreparedTransfersModel.ListRefusal.moveIsPrepared) { try prepared.saveList(as: "x") }
+            prepared.setOperation(.copy, of: prepared.groups[1].id)
+            #expect(throws: PreparedTransfersModel.ListRefusal.nameIsEmpty) { try prepared.saveList(as: " ") }
+            try prepared.saveList(as: "x")
+            #expect(prepared.savedLists.count == 1)
+        }
+    }
+
+    @Test func aNameThatExistsIsAskedAbout() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            try save("a", as: "Site", prepared)
+            let first = prepared.savedLists
+            prepared.add(.copy, [try location("left", "b")], to: try location("right"))
+            #expect(throws: PreparedTransfersModel.ListRefusal.nameIsTaken) { try prepared.saveList(as: "site") }
+            #expect(prepared.savedLists == first)
+            try prepared.saveList(as: "site", replacing: true)
+            #expect(prepared.savedLists.map(\.name) == ["site"])
+            #expect(prepared.savedLists[0].transfers.entries.count == 2)
+        }
+    }
+
+    @Test func listsAreRenamedAndDeleted() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            try save("a", as: "Two 10", prepared)
+            try prepared.saveList(as: "Two 9")
+            #expect(prepared.savedLists.map(\.name) == ["Two 9", "Two 10"])
+            #expect(throws: PreparedTransfersModel.ListRefusal.nameIsTaken) {
+                try prepared.renameList(named: "Two 9", to: "two 10 ")
+            }
+            #expect(throws: PreparedTransfersModel.ListRefusal.nameIsEmpty) {
+                try prepared.renameList(named: "Two 9", to: " ")
+            }
+            try prepared.renameList(named: "Two 9", to: "TWO 9")
+            try prepared.renameList(named: "Two 10", to: "One")
+            #expect(prepared.savedLists.map(\.name) == ["One", "TWO 9"])
+            await prepared.saved()
+            try await journey.restart()
+            #expect(journey.prepared.savedLists.map(\.name) == ["One", "TWO 9"])
+            journey.prepared.deleteList(named: "One")
+            await journey.prepared.saved()
+            try await journey.restart()
+            #expect(journey.prepared.savedLists.map(\.name) == ["TWO 9"])
+        }
+    }
+
+    /// It would be gone at the next launch.
+    @Test func nothingIsSavedAsAListWhenTheFileIsNotRead() async throws {
+        try await withJourney { journey in
+            try FileManager.default.createDirectory(at: journey.folder, withIntermediateDirectories: true)
+            try Data(#"{"schemaVersion":9,"content":{}}"#.utf8).write(
+                to: journey.folder.appending(path: "transfer-lists.json"))
+            try await journey.restart()
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            #expect(throws: PreparedTransfersModel.ListRefusal.listsAreNotRead) {
+                try journey.prepared.saveList(as: "x")
+            }
+        }
+    }
+
+    /// Go would take away an entry that the list adds while the same one is on its way.
+    @Test func noListIsOpenedDuringGo() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            try save("a", as: "Site", prepared)
+            let window = try await window(journey)
+            prepared.isOneVolume = { _, _ in
+                await MainActor.run {
+                    prepared.openList(named: "Site")
+                    #expect(window.state(of: .openTransferList("Site")) == .disabled(.nothingPrepared))
+                    #expect(window.state(of: .saveTransferList) == .disabled(.nothingPrepared))
+                }
+                return true
+            }
+            prepared.remove(Set(prepared.entries))
+            prepared.add(.move, [try location("left", "b")], to: try location("right"))
+            try await journey.go(nil)
+            #expect(prepared.entries.isEmpty)
+        }
+    }
+
+    @Test func theCommandsOpenTheSheetsAndTheLists() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            #expect(window.commands(inSubmenu: "server.transferLists") == [.saveTransferList, .manageTransferLists])
+            #expect(window.state(of: .saveTransferList) == .disabled(.nothingPrepared))
+            #expect(window.state(of: .manageTransferLists) == .disabled(.noTransferLists))
+
+            try save("a", as: "Site", journey.prepared)
+            #expect(
+                window.commands(inSubmenu: "server.transferLists")
+                    == [.saveTransferList, .openTransferList("Site"), .manageTransferLists])
+            journey.prepared.add(.move, [try location("left", "b")], to: try location("right"))
+            #expect(window.state(of: .saveTransferList) == .disabled(.moveIsPrepared))
+
+            journey.prepared.remove(Set(journey.prepared.entries))
+            window.perform(.openTransferList("Site"))
+            #expect(journey.prepared.entries.count == 1 && window.bottomPanel.tab == .transfers)
+            window.perform(.saveTransferList)
+            #expect(window.transferListSheet == .save)
+            window.transferListSheet = nil
+            window.perform(.manageTransferLists)
+            #expect(window.transferListSheet == .manage)
+        }
+    }
+
+    /// The file view behind the sheet still counts as focused, so ⌘⌫ in the field for the name would trash files.
+    @Test func noMenuItemTakesAKeyFromASheet() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            window.panes.first.currentTab.selection = Selection(names: [name("a")])
+            window.keyFocus = .fileView
+            window.transferListSheet = .save
+            #expect(window.menuState(of: .trashOrDelete) == .disabled(.keyIsInUse))
+            window.transferListSheet = nil
+            #expect(window.menuState(of: .trashOrDelete) == .enabled)
+        }
     }
 }

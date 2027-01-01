@@ -51,8 +51,13 @@ struct BottomPanelView: View {
             Divider()
             TransfersBanners(model: model)
             if let prepared = model.window.model.prepared {
-                PreparedSection(prepared: prepared, start: model.window.model.startPrepared) {
-                    model.window.model.preparedListHasFocus = $0
+                let window = model.window.model
+                PreparedSection(
+                    prepared: prepared, start: window.startPrepared,
+                    lists: window.commands(inSubmenu: "server.transferLists"), listState: window.state,
+                    perform: window.perform
+                ) {
+                    window.preparedListHasFocus = $0
                 }
             }
             TransfersContent(model: model)

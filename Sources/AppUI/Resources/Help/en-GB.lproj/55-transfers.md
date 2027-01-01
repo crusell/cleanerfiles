@@ -29,6 +29,18 @@ Some items have to wait for another one. If you copy an item and also move it, t
 
 For now this works between folders on this Mac, and a move only within one volume. You can undo a move that Go has started, one folder at a time.
 
+## Save a list to send the same files again
+
+If you often copy the same files to the same folders, save them as a list.
+
+1. Prepare the copies and choose what happens **If a file exists**, for example Replace.
+2. Choose **Server › Transfer Lists › Save as List…** and type a name. If a list has that name already, CleanerFiles asks before it replaces it.
+3. Later, choose the name in the same menu. Its items are added to "Prepared", with the same choice for files that exist. Press **Go** when you have looked at them.
+
+The list keeps where the files are, not the files themselves, so Go copies them as they are then. A list holds copies only. Opening it does not change it.
+
+To rename or delete a list, choose **Server › Transfer Lists › Manage Lists…**. Deleting a list does not touch the files. The button **Lists** in the transfer panel has the same menu.
+
 ## Watch the transfers
 
 - Choose **View › Show Transfers** or press ⇧⌘J to show the transfer panel below the panes. The same again hides it and gives the focus back to the pane.

@@ -15,6 +15,10 @@ public struct CommandState: Equatable, Sendable {
         case nothingToUndo
         /// Or Go is under way.
         case nothingPrepared
+        /// A list holds copies only.
+        case moveIsPrepared
+        case listsAreNotRead
+        case noTransferLists
         /// The last undo or redo has not ended.
         case undoIsUnderWay
         case cannotUndo(UndoObstacle)
