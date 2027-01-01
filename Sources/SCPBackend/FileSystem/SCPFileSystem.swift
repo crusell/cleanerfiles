@@ -101,7 +101,13 @@ package final class SCPFileSystem: FileSystem {
         }
         let listing = try ShellCommand.list(directory, as: variant)
         let ending = try await runner.stream(listing, path: directory) { add(try parser.parse($0)) }
-        try runner.check(ending, path: directory, name: "ls")
+        // `ls` also ends with 1 after a good listing that lacks an entry which vanished or cannot be read. A folder that
+        // it could not read at all has no line that parses, not even its own (protocols.md section 5.5).
+        if ending.status == 1, ending.hasEnded, parser.parsedLines > 0 {
+            log.warning("A listing may be incomplete: ls ended with status 1")
+        } else {
+            try runner.check(ending, path: directory, name: "ls")
+        }
         let (entries, recovery) = try parser.finish()
         add(entries)
         var unsafeNames = parser.unsafeNames
@@ -134,7 +140,23 @@ package final class SCPFileSystem: FileSystem {
         if followSymlinks, line.kind == .symlink { throw VFSError.notFound(path) }
         // `ls -d` shows the path as it was given.
         line.name = Array(path.components.last?.raw ?? Data("/".utf8))
+        // BusyBox prints `?` for a byte outside printable ASCII. A wrong target would be copied, and a move would take
+        // it for the right one; with none the engine says that the target is unknown.
+        if probe.listing == .busybox, line.kind == .symlink, line.target.contains(UInt8(ascii: "?")) {
+            line.target = await target(of: path)
+        }
         return line.entry()
+    }
+
+    /// Empty if `readlink` fails.
+    private func target(of link: VFSPath) async -> [UInt8] {
+        guard let output = try? await runner.run(ShellCommand.readLink(link), path: link, name: "readlink"),
+            output.last == UInt8(ascii: "\n")
+        else {
+            log.warning("The target of a link could not be read")
+            return []
+        }
+        return Array(output.dropLast())
     }
 
     // MARK: - Files
@@ -167,13 +189,35 @@ package final class SCPFileSystem: FileSystem {
         _ = try await runner.run(ShellCommand.remove(path), path: path, name: "rm")
     }
 
+    /// Whether what an aborted upload left is gone. The engine calls `abort()` in the task that it has cancelled, so the
+    /// removal runs in a task of its own, and a connection that no longer answers holds it for at most `limit`.
+    func removeLeftover(_ path: VFSPath, within limit: Duration = .seconds(10)) async -> Bool {
+        await Task.detached {
+            await withTaskGroup(of: Bool?.self) { group in
+                group.addTask { (try? await self.remove(path)) != nil }
+                group.addTask {
+                    try? await Task.sleep(for: limit)
+                    return nil
+                }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first ?? false
+            }
+        }.value
+    }
+
     package func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         // GNU `mv` refuses to move a file onto itself; there is nothing to do but to see that it exists.
         if from == to {
             _ = try await stat(from, followSymlinks: false)
             return
         }
-        _ = try await runner.run(ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv")
+        do {
+            _ = try await runner.run(ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv")
+        } catch VFSError.alreadyExists {
+            // As SFTP and FTP say it: the target is in the way.
+            throw VFSError.alreadyExists(to)
+        }
     }
 
     package func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
@@ -190,13 +234,21 @@ package final class SCPFileSystem: FileSystem {
         }
     }
 
-    /// `df -Pk`: the fourth column of the second line, in KiB.
+    /// `df -Pk`, in KiB: the number before the first capacity (`40%`) that three numbers precede. A device name with a
+    /// space (`//nas/My Files`) shifts the columns.
     package func freeSpace(at path: VFSPath) async throws -> UInt64 {
         guard probe.hasFreeSpace else { throw VFSError.unsupported(operation: "freeSpace") }
         let output = try await runner.run(ShellCommand.freeSpace(at: path), path: path, name: "df")
         let lines = output.split(separator: UInt8(ascii: "\n"))
-        let fields = lines.dropFirst().first?.split(separator: UInt8(ascii: " ")) ?? []
-        guard fields.count >= 4, let blocks = UInt64(String(decoding: fields[3], as: UTF8.self)),
+        let fields = (lines.dropFirst().first?.split(separator: UInt8(ascii: " ")) ?? []).map {
+            String(decoding: $0, as: UTF8.self)
+        }
+        let capacity = fields.indices.dropFirst(3).first { index in
+            let field = fields[index]
+            return field.count > 1 && field.hasSuffix("%") && UInt64(field.dropLast()) != nil
+                && fields[(index - 3)..<index].allSatisfy { UInt64($0) != nil }
+        }
+        guard let capacity, let blocks = UInt64(fields[capacity - 1]),
             case (let bytes, false) = blocks.multipliedReportingOverflow(by: 1_024)
         else {
             throw VFSError.protocolViolation(detail: "unknown output of df")
@@ -234,6 +286,6 @@ private final class SCPFileSink: ByteSink {
     /// What is left after a lost connection stays.
     func abort() async {
         await upload.abort()
-        try? await fileSystem.remove(path)
+        _ = await fileSystem.removeLeftover(path)
     }
 }

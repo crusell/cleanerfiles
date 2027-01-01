@@ -140,6 +140,11 @@ extension ShellCommand {
         try ShellCommand("df -Pk -- \(ShellOperand(path))")
     }
 
+    /// The target of a link as bytes, with a newline after it.
+    package static func readLink(_ path: VFSPath) throws -> ShellCommand {
+        try ShellCommand("readlink -- \(ShellOperand(path))")
+    }
+
     package static func createSymlink(at path: VFSPath, target: String) throws -> ShellCommand {
         let path = try ShellOperand(path)
         return try ShellCommand("\(unlessExists(path))ln -s -- \(ShellOperand(linkTarget: target)) \(path)")

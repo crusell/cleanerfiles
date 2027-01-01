@@ -44,40 +44,50 @@ struct CommandRunner: Sendable {
 
     /// Gives `consume` the output between the markers in pieces, and returns how the command ended. When `consume`
     /// throws, the channel is closed and the error of standard error is thrown in its place if it has one: a folder
-    /// that cannot be read gives lines that a parser refuses.
+    /// that cannot be read gives lines that a parser refuses. Any other error is thrown as it is, because standard
+    /// error may then hold only what start-up files printed.
     func stream(
         _ command: ShellCommand, path: VFSPath, consume: (Data) throws -> Void
     ) async throws -> Ending {
         guard let endMarker = command.endMarker else { throw SCPFailure.misuse("A command without an end marker") }
         let channel = try await provider.openExec(Array(command.bytes))
         var marked = MarkedOutput(start: command.startMarker, end: endMarker)
+        var status: Int32?
         do {
             while let bytes = try await channel.read(upTo: 64 << 10) {
                 let body = try marked.append(bytes)
-                if !body.isEmpty { try consume(body) }
+                if !body.isEmpty {
+                    do { try consume(body) } catch { throw Refused(error: error) }
+                }
             }
         } catch {
-            let status = await channel.close()
+            status = await channel.close()
             if error is CancellationError || error as? VFSError == .cancelled || Task.isCancelled {
                 throw VFSError.cancelled
             }
-            // A remote command that ends with 255 and writes to standard error makes `read` throw this.
-            guard case .other("ssh", 255, _)? = error as? VFSError else {
+            if let refused = error as? Refused {
                 let text = SCPFailure.text(ofStandardError: await channel.readError(), after: command.startMarker)
-                if let known = SCPFailure.known(text, status: nil, path: path, command: "") { throw known }
-                throw error
+                throw SCPFailure.known(text, status: nil, path: path, command: "") ?? refused.error
             }
-            let text = SCPFailure.text(ofStandardError: await channel.readError(), after: command.startMarker)
-            return Ending(status: status, errorText: text, hasStarted: marked.hasStarted, hasEnded: false)
+            // A remote command that ends with 255 and writes to standard error makes `read` throw this.
+            guard case .other("ssh", 255, _)? = error as? VFSError else { throw error }
         }
-        let status = await channel.close()
+        // Set only when `read` threw: then the output is not whole.
+        let hasEnded = status == nil && marked.hasEnded
+        let ending = if let status { status } else { await channel.close() }
         let text = SCPFailure.text(ofStandardError: await channel.readError(), after: command.startMarker)
-        return Ending(status: status, errorText: text, hasStarted: marked.hasStarted, hasEnded: marked.hasEnded)
+        return Ending(status: ending, errorText: text, hasStarted: marked.hasStarted, hasEnded: hasEnded)
+    }
+
+    /// What `consume` threw.
+    private struct Refused: Error {
+        let error: any Error
     }
 }
 
-/// Cuts the output of a command out of what the channel gives: after the line of the start marker, before that of the
-/// end marker. What start-up files of the shell print before the first is dropped, and so is anything after the second.
+/// Cuts the output of a command out of what the channel gives: after the start marker and its newline, before the line
+/// of the end marker. What start-up files of the shell print before the first is dropped, also text without a newline
+/// at its end (`printf 'Welcome '`, `tput clear`), and so is anything after the second.
 struct MarkedOutput {
     /// Far more than start-up files print (protocols.md section 5.4).
     static let noiseLimit = SCPRecordReader.maximumNoise
@@ -101,7 +111,7 @@ struct MarkedOutput {
         if hasEnded { return Data() }
         buffer += bytes
         if !hasStarted {
-            guard let found = lineStart(of: start) else {
+            guard let found = buffer.range(of: start) else {
                 guard buffer.count <= Self.noiseLimit else {
                     throw VFSError.protocolViolation(detail: "too much text before the output")
                 }

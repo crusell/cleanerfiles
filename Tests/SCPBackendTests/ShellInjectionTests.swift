@@ -66,6 +66,25 @@ struct Integration_SCP_Operations {
 
     @Test(.requires(.sshDropbear)) func dropbear() async throws { try await renameOntoALinkToAFolder(.sshDropbear) }
 
+    /// BusyBox `ls` prints `?` for the bytes of `é`; a real `?` must stay one. GNU `ls` quotes both.
+    @Test(.requires(.sshNoSFTP)) func sshdNoSFTPLinkTargets() async throws { try await linkTargets(.sshNoSFTP) }
+
+    @Test(.requires(.sshDropbear)) func dropbearLinkTargets() async throws { try await linkTargets(.sshDropbear) }
+
+    private func linkTargets(_ server: TestServer) async throws {
+        try await withSCPFileSystem(on: server) { files in
+            let folder = try files.home.appending("scratch").appending("targets-\(UUID().uuidString)")
+            try await files.createDirectory(folder)
+            for (index, target) in ["caf\u{E9}", "a?b", "\u{E9}?\u{E9} x"].enumerated() {
+                let link = try folder.appending("link\(index)")
+                try await files.createSymlink(at: link, target: target)
+                #expect(try await files.stat(link, followSymlinks: false).symlinkTarget == target)
+                try await files.remove(link)
+            }
+            try await files.remove(folder)
+        }
+    }
+
     /// A time alone sends no `-p`, so the sink keeps the mode of the file that it writes over.
     @Test(.requires(.sshNoSFTP)) func sshdNoSFTPKeepsTheMode() async throws { try await keepsTheMode(.sshNoSFTP) }
 
@@ -98,7 +117,7 @@ struct Integration_SCP_Operations {
             try await files.createDirectory(directory)
             try await files.createSymlink(at: link, target: "directory")
 
-            await #expect(throws: VFSError.alreadyExists(file)) {
+            await #expect(throws: VFSError.alreadyExists(link)) {
                 try await files.rename(file, to: link, overwrite: true)
             }
             #expect(try await files.readAll(file) == Data("content".utf8))

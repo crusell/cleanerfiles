@@ -19,6 +19,10 @@ final class ScriptedProvider: SSHChannelProvider {
         /// Whether the script ran at all: a login shell that is not `sh` prints no marker.
         var ranScript = true
         var hasEndMarker = true
+        /// What `read` throws after the output, in place of its end.
+        var readError: VFSError?
+        /// The channel never ends.
+        var hangs = false
 
         init(
             _ output: String = "", error: String = "", status: Int32 = 0, noise: String = "", ranScript: Bool = true,
@@ -55,7 +59,8 @@ final class ScriptedProvider: SSHChannelProvider {
         var options = SCPChannelDouble.Options()
         options.status = reply.status
         options.standardError = reply.noise + start + reply.error
-        return SCPChannelDouble([.send(reply.noise + start + reply.output + end), .end()], options: options)
+        let output = SCPChannelDouble.Step.send(reply.noise + start + reply.output + end)
+        return SCPChannelDouble(reply.hangs ? [output] : [output, .end(reply.readError)], options: options)
     }
 
     /// The random markers, in the order in which the script prints them.
@@ -128,6 +133,15 @@ struct Unit_SCP_FileSystem {
         #expect(provider.commands.count == 1 && provider.commands[0].hasPrefix("sh -c '"))
     }
 
+    /// `printf 'Welcome '` or `tput clear` in a start-up file: the marker then does not begin a line.
+    @Test func textWithoutANewlineBeforeTheMarkerIsDropped() async throws {
+        var reply = probeReply()
+        reply.noise = Data("Welcome \u{1B}[H\u{1B}[2J".utf8)
+        let provider = ScriptedProvider([reply])
+        let scp = try await SCPFileSystem.open(id: .local, on: provider)
+        #expect(scp.probe.home.components.map(\.display) == ["home", "u"])
+    }
+
     @Test func aLoginShellThatDidNotRunTheScriptIsNoPOSIXShell() async throws {
         for status: Int32 in [0, 1, 127] {
             let provider = ScriptedProvider([.init("Unknown command\n", status: status, ranScript: false)])
@@ -198,6 +212,39 @@ struct Unit_SCP_FileSystem {
         }
     }
 
+    /// `ls` ends with 1 also after a good listing that lacks an entry which vanished in between (protocols.md
+    /// section 5.5).
+    @Test func aListingThatEndsWithOneKeepsWhatItListed() async throws {
+        let folder = "drwxr-xr-x 2 1000 1000 4096 1700000000 \".\"\n"
+        let file = "-rw-r--r-- 1 1000 1000 5 1700000000 \"a\"\n"
+        let error = "ls: cannot access '/d/x': No such file or directory\n"
+        let (scp, _) = try await fileSystem([
+            .init("total 4\n" + folder + file, error: error, status: 1),
+            .init("total 4\n" + folder, error: error, status: 1),
+        ])
+        var names: [String] = []
+        for try await batch in scp.list(try path("/d")) { names += batch.map(\.name.display) }
+        #expect(names == ["a"])
+        // Only the folder itself is left: an empty folder, not a missing one.
+        for try await batch in scp.list(try path("/d")) { #expect(batch.isEmpty) }
+    }
+
+    @Test func aListingThatEndsWithOneWithoutItsEndFails() async throws {
+        let file = "-rw-r--r-- 1 1000 1000 5 1700000000 \"a\"\n"
+        let error = "ls: cannot access '/d/x': No such file or directory\n"
+        let (scp, _) = try await fileSystem([.init(file, error: error, status: 1, hasEndMarker: false)])
+        await #expect(throws: VFSError.notFound(try path("/d"))) { for try await _ in scp.list(try path("/d")) {} }
+    }
+
+    /// A drop is no verdict on the path, whatever start-up files printed on standard error.
+    @Test(arguments: [VFSError.connectionLost, .serverBusy(retryAfter: nil)])
+    func anErrorOfTheChannelIsNotReplacedByStandardError(_ failure: VFSError) async throws {
+        var reply = ScriptedProvider.Reply("total 0\n", error: "No such file or directory\n")
+        reply.readError = failure
+        let (scp, _) = try await fileSystem([reply])
+        await #expect(throws: failure) { for try await _ in scp.list(try path("/d")) {} }
+    }
+
     @Test func aMissingFolderIsNotFound() async throws {
         let error = "ls: cannot access '/x/': No such file or directory\n"
         let (scp, _) = try await fileSystem([.init(error: error, status: 2)])
@@ -230,7 +277,54 @@ struct Unit_SCP_FileSystem {
         #expect(provider.commands[1].contains(" -d -L -- "))
     }
 
+    /// BusyBox prints `?` for a byte outside printable ASCII, so the target comes from `readlink`.
+    @Test func aBusyBoxLinkWithAQuestionMarkReadsItsTarget() async throws {
+        let line = "lrwxrwxrwx    1 1000     1000             3 2023-11-14 22:13:20 +0000 /d/a -> ??b\n"
+        let (scp, provider) = try await fileSystem([.init(line), .init("\u{E9}b\n")], listing: .busybox)
+        let entry = try await scp.stat(try path("/d/a"), followSymlinks: false)
+        #expect(entry.symlinkTarget == "\u{E9}b")
+        #expect(provider.commands.count == 3 && provider.commands.last?.contains("readlink -- ") == true)
+    }
+
+    /// The engine then says that the target is unknown, instead of making a link to a wrong one.
+    @Test func aBusyBoxLinkWhoseTargetCannotBeReadHasNoTarget() async throws {
+        let line = "lrwxrwxrwx    1 1000     1000             3 2023-11-14 22:13:20 +0000 /d/a -> ??b\n"
+        let (scp, _) = try await fileSystem(
+            [.init(line), .init(error: "readlink: /d/a: Permission denied\n", status: 1)], listing: .busybox)
+        let entry = try await scp.stat(try path("/d/a"), followSymlinks: false)
+        #expect(entry.kind == .symlink && entry.symlinkTarget == nil)
+    }
+
+    @Test func aBusyBoxLinkWithoutAQuestionMarkNeedsNoSecondCommand() async throws {
+        let line = "lrwxrwxrwx    1 1000     1000             3 2023-11-14 22:13:20 +0000 /d/a -> a b\n"
+        let (scp, provider) = try await fileSystem([.init(line)], listing: .busybox)
+        #expect(try await scp.stat(try path("/d/a"), followSymlinks: false).symlinkTarget == "a b")
+        #expect(provider.isDone)
+    }
+
     // MARK: Files
+
+    /// The engine cancels the task of a transfer and then calls `abort()` in it.
+    @Test func whatAnAbortedUploadLeftIsRemovedAlsoInACancelledTask() async throws {
+        let (scp, provider) = try await fileSystem([.init()])
+        let file = try path("/f")
+        let removed = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await scp.removeLeftover(file)
+        }.value
+        #expect(removed)
+        #expect(provider.isDone)
+    }
+
+    @Test func aRemovalThatHangsDoesNotHoldTheAbort() async throws {
+        var reply = ScriptedProvider.Reply()
+        reply.hangs = true
+        let (scp, _) = try await fileSystem([reply])
+        let clock = ContinuousClock()
+        let start = clock.now
+        #expect(await !scp.removeLeftover(try path("/f"), within: .milliseconds(200)))
+        #expect(clock.now - start < .seconds(5))
+    }
 
     @Test func resumeIsUnsupported() async throws {
         let (scp, provider) = try await fileSystem([])
@@ -274,7 +368,8 @@ struct Unit_SCP_FileSystem {
         ])
         await #expect(throws: VFSError.alreadyExists(try path("/a"))) { try await scp.createDirectory(try path("/a")) }
         await #expect(throws: VFSError.directoryNotEmpty(try path("/d"))) { try await scp.remove(try path("/d")) }
-        await #expect(throws: VFSError.alreadyExists(try path("/a"))) {
+        // As SFTP and FTP say it: the target exists.
+        await #expect(throws: VFSError.alreadyExists(try path("/l"))) {
             try await scp.rename(try path("/a"), to: try path("/l"), overwrite: true)
         }
         await #expect(throws: VFSError.unsupported(operation: "mv")) {
@@ -304,6 +399,14 @@ struct Unit_SCP_FileSystem {
         let (without, provider) = try await fileSystem([], hasFreeSpace: false)
         await #expect(throws: VFSError.unsupported(operation: "freeSpace")) { try await without.freeSpace(at: .root) }
         #expect(provider.commands.count == 1)
+    }
+
+    /// A device name with a space shifts the columns; the field before the capacity stays the available space.
+    @Test func freeSpaceIsFoundAlsoAfterADeviceNameWithSpaces() async throws {
+        let output =
+            "Filesystem 1024-blocks Used Available Capacity Mounted on\n//nas/My Files 100 40 60 40% /mnt/My 5 Files\n"
+        let (scp, _) = try await fileSystem([.init(output)])
+        #expect(try await scp.freeSpace(at: .root) == 60 * 1_024)
     }
 
     @Test(arguments: ["a\nb", "a\u{7F}", "a/b", "", ".", ".."])

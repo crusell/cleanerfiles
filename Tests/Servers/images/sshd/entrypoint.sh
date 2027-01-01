@@ -53,8 +53,10 @@ if [ "$conf" = nosftp ]; then
     add_shell_user fish /usr/bin/fish 1002
     add_shell_user tcsh /bin/tcsh 1003
     add_shell_user noisy /bin/bash 1004
-    # bash reads .bashrc when the server runs a command, so this prints before every script, on both streams.
-    printf '%s\n' 'echo "Welcome from .bashrc"' 'echo "A warning from .bashrc" >&2' >"/home/$user-noisy/.bashrc"
+    # bash reads .bashrc when the server runs a command, so this prints before every script, on both streams, and ends
+    # with text without a newline, as `printf 'Welcome '` or `tput clear` leave it.
+    printf '%s\n' 'echo "Welcome from .bashrc"' 'echo "A warning from .bashrc" >&2' \
+    'printf "No newline from .bashrc "' 'printf "No newline on stderr " >&2' >"/home/$user-noisy/.bashrc"
     chown "$user-noisy:$user-noisy" "/home/$user-noisy/.bashrc"
 fi
 
