@@ -15,6 +15,10 @@ From the keyboard, choose **Go › Focus Next Region** until the sidebar has the
 1. Open the folder in the active pane.
 2. Control-click an item in the sidebar and choose to add the folder to the favourites.
 
+You can also drag a folder between the favourites to add it. It goes to the end of the list.
+
+Drop items on a favourite to move or copy them into its folder, with the same modifier keys as in a pane. Hold them over it, and the active pane shows the folder until the drag ends. See the topic Copy, move, rename and delete.
+
 Control-click a favourite to move it up or down or to remove it. This never changes the folder itself. A favourite is still found after its folder has been renamed or moved on the same volume. When it cannot be found, the sidebar says so and lets you remove it.
 
 ## Volumes

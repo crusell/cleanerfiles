@@ -134,20 +134,24 @@ final class TestPane {
         (0..<table.numberOfRows).map { cell(field, $0)?.content?.text }
     }
 
+    /// nil also without such a row: AppKit would end the whole test run.
     func cell(_ field: ColumnSpec.Field, _ row: Int) -> ListCellView? {
-        table.view(atColumn: table.column(withIdentifier: field.identifier), row: row, makeIfNecessary: true)
+        guard row < table.numberOfRows else { return nil }
+        return table.view(atColumn: table.column(withIdentifier: field.identifier), row: row, makeIfNecessary: true)
             as? ListCellView
     }
 
     // MARK: Listing
 
-    /// Moves the clock too, so that every pending batch is applied.
+    /// Moves the clock too, so that every pending batch is applied. On a busy Mac the time can pass in a few turns.
     func wait(
         until condition: @MainActor () -> Bool, at location: SourceLocation = #_sourceLocation
     ) async {
         let deadline = ContinuousClock.now + .seconds(20)
+        var turns = 0
         while !condition() {
-            guard ContinuousClock.now < deadline else {
+            turns += 1
+            guard turns < 50 || ContinuousClock.now < deadline else {
                 Issue.record("The condition was not met in time", sourceLocation: location)
                 return
             }

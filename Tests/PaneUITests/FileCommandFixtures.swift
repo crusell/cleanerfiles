@@ -1,4 +1,3 @@
-import AppCore
 import AppKit
 import Credentials
 import EngineClient
@@ -10,6 +9,7 @@ import TestSupport
 import Testing
 import VFS
 
+@testable import AppCore
 @testable import PaneUI
 
 /// An engine that takes every job, which then runs until the test ends it. It changes no file.
@@ -19,6 +19,7 @@ final class CommandEngine: Sendable {
         var jobs: [JobID: Job] = [:]
         var items: [JobID: [JobItem]] = [:]
         var revision: UInt64 = 0
+        var submitError: VFSError?
     }
 
     private let state = Mutex(State())
@@ -29,6 +30,11 @@ final class CommandEngine: Sendable {
     /// The jobs that run, in the same order.
     var jobIDs: [JobID] { state.withLock { state in state.jobs.values.filter { !$0.state.isTerminal }.map(\.id) } }
 
+    /// From now on every submit throws this. The job is recorded all the same, as the engine can have taken it.
+    func failSubmits(with error: VFSError) {
+        state.withLock { $0.submitError = error }
+    }
+
     func answer(_ job: JobID, with items: [JobItem]) {
         state.withLock { $0.items[job] = items }
     }
@@ -36,7 +42,7 @@ final class CommandEngine: Sendable {
     var engine: JobEngine {
         JobEngine(
             send: { [self] request in
-                state.withLock { state in
+                try state.withLock { state in
                     switch request {
                     case .listJobs:
                         return .jobs(Array(state.jobs.values))
@@ -44,6 +50,7 @@ final class CommandEngine: Sendable {
                         return .jobItems(JobItemPage(items: page == 0 ? state.items[job] ?? [] : [], hasMore: false))
                     case .submit(let spec):
                         state.specs.append(spec)
+                        if let error = state.submitError { throw error }
                         let id = JobID()
                         state.jobs[id] = Self.job(id, spec, .running, revision: 0)
                         return .jobID(id)
@@ -106,10 +113,14 @@ final class FileCommandApp {
         return pane.fileViewController as! FileViewController
     }
 
-    /// `names` are in /left, those that end with a slash are folders. /right has "other".
+    /// `names` are in /left, those that end with a slash are folders. /right has "other". `springClock` times
+    /// spring-loading, and `isOneVolume` is what a comparison of the volumes of a drop or a move finds. Two apps that
+    /// share a pasteboard model are to each other as two windows of one app.
     init(
         _ names: [String] = ["a", "b", "folder/"], mode: ViewMode = .list, parentRow: Bool = false,
-        search: [String] = []
+        search: [String] = [], chrome: any PaneChromeProvider = NoChrome(), pasteboard: (any FilePasteboard)? = nil,
+        staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(), isOneVolume: Bool? = nil,
+        sharing shared: PasteboardModel? = nil
     ) async throws {
         files = InMemoryFileSystem(id: .local)
         for folder in ["left", "right"] { try await files.createDirectory(path(folder)) }
@@ -137,14 +148,21 @@ final class FileCommandApp {
         }
         let windows = MainWindows(
             arguments: ["CleanerFiles", "-leftFolder", "/left", "-rightFolder", "/right"], services: services,
-            transfers: appEngine.transfers, prompts: appEngine.prompts, conflicts: appEngine.conflicts
+            transfers: appEngine.transfers, prompts: appEngine.prompts, conflicts: appEngine.conflicts,
+            pasteboard: shared ?? PasteboardModel(pasteboard), staging: staging, springClock: springClock
         ) { _ in }
         holder.windows = windows
         main = windows.window(UUID())
+        if let isOneVolume { main.model.fileCommands.isOneVolume = { _, _ in isOneVolume } }
         main.model.settings.showsParentFolderRow = parentRow
         main.model.panes.first.currentTab.viewMode = mode
-        content = ContentSplitViewController(window: main, chrome: NoChrome())
+        content = ContentSplitViewController(window: main, chrome: chrome)
         window = OffscreenWindow(showing: content, size: NSSize(width: 1_200, height: 500))
+        for pane in content.paneArea.panes {
+            // Nobody holds a key down, and the button is down for as long as the test does not say that it is not.
+            pane.drops.modifierFlags = { [] }
+            pane.drops.endWatch.pressedMouseButtons = { 1 }
+        }
         appEngine.start()
         try await wait {
             shownNames(pane).count == names.count && left.capabilities != nil
@@ -163,8 +181,13 @@ final class FileCommandApp {
         at location: SourceLocation = #_sourceLocation, until condition: @MainActor () -> Bool
     ) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
+        // A turn on the main thread can take over a second when all tests run, so the condition also gets this many.
+        var turns = 0
         while !condition() {
-            try #require(ContinuousClock.now < deadline, "The condition was not met in time", sourceLocation: location)
+            turns += 1
+            try #require(
+                turns < 50 || ContinuousClock.now < deadline, "The condition was not met in time",
+                sourceLocation: location)
             try await Task.sleep(for: .milliseconds(1))
             window.update()
         }

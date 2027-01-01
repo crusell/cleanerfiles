@@ -41,6 +41,12 @@ package final class FileViewActions {
     var onShowMenu: (() -> Bool)?
     var onCommand: ((Command) -> Void)?
     var isCommandEnabled: ((Command) -> Bool)?
+    /// A drag has left the view.
+    var onDragExited: (() -> Void)?
+    /// A drag that was over the view is over, by drop or cancel.
+    var onDragEnded: (() -> Void)?
+    /// Set by tests, which must not begin a real drag.
+    var beginDrag: (([NSDraggingItem], any NSDraggingSource) -> NSDraggingSession)?
     var undoOffer: ((UndoDirection) -> UndoOffer?)?
 
     private static let commands: [Selector: Command] = [
