@@ -192,6 +192,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
         let environment = try settings.environment(askpassSocket: "/dev/null", askpassToken: "")
         let channel: SSHMasterChannel = spec.protocol == .scp ? .cat : .sftp
         var hosts: SSHResolution?
+        var agentFailure: VFSError?
         while true {
             let failure: VFSError
             do throws(VFSError) {
@@ -208,6 +209,15 @@ public actor SSHProcessTransport: SSHChannelProvider {
                         channel: channel, environment: environment, homeDirectory: settings.homeDirectory)
                     hosts = resolved
                     await hostKeys.setHops(resolved)
+                    // With a key or a password, the agent is not what the user relies on.
+                    if options.authentication == .agent,
+                        let agent = SSHAgentSocket.path(
+                            identityAgent: resolved.target.identityAgent, authSocket: settings.authSocket)
+                    {
+                        agentFailure = await SSHAgentSocket.failure(at: agent)
+                    }
+                    // The connection names this agent. Another one may be a leftover, and `ssh` can do without it.
+                    if let agentFailure, !options.agentSocketPath.isEmpty { throw agentFailure }
                 }
                 let connection = try await startMaster(
                     invocation, hosts: resolved, paths: paths, channel: channel, environment: environment,
@@ -215,7 +225,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
                 await hostKeys.finishLogin()
                 return connection
             } catch {
-                failure = error
+                if case .authenticationFailed = error { failure = agentFailure ?? error } else { failure = error }
             }
             await hostKeys.settle()
             paths.removeFiles()

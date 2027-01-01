@@ -355,6 +355,7 @@ import VFS
         ForkAfterAuthentication no
         LogLevel INFO
         ConnectTimeout 20
+        NumberOfPasswordPrompts 3
         ServerAliveInterval 30
         ServerAliveCountMax 3
         UserKnownHostsFile "\(knownHosts)" /Users/anna/.ssh/known_hosts
@@ -472,6 +473,7 @@ import VFS
                 ("ForkAfterAuthentication", "yes", "yes", "no"),
                 ("LogLevel", "QUIET", "QUIET", "INFO"),
                 ("ConnectTimeout", "99", "99", "20"),
+                ("NumberOfPasswordPrompts", "1", "1", "3"),
                 ("ServerAliveInterval", "98", "98", "30"),
                 ("ServerAliveCountMax", "97", "97", "3"),
                 (
