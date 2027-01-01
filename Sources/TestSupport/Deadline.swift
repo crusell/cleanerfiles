@@ -30,10 +30,10 @@ public func withDeadline<T: Sendable>(
     throw CancellationError()  // the caller itself was cancelled
 }
 
-/// Asks again and again until the condition holds.
-public func waitUntil(_ condition: @escaping @Sendable () async -> Bool) async throws {
+/// Asks again and again until the condition holds or throws.
+public func waitUntil(_ condition: @escaping @Sendable () async throws -> Bool) async throws {
     try await withDeadline(.seconds(30)) {
-        while !(await condition()) {
+        while try await !condition() {
             try await Task.sleep(for: .milliseconds(10))
         }
     }

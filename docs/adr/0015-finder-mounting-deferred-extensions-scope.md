@@ -79,3 +79,5 @@ Checked 2026-12-27. Further detail in [../research/platform.md](../research/plat
 - Finder Sync loading failures on macOS 26.1 to 26.3 (search snippets; status on macOS 27 **unverified**): https://developer.apple.com/forums/thread/806607 , https://developer.apple.com/forums/thread/819937
 - Extensions must be sandboxed in a non-sandboxed host; do not sign with `--deep` (search snippets; **unverified**): https://developer.apple.com/forums/thread/798886 , https://developer.apple.com/forums/thread/776568 , https://developer.apple.com/forums/thread/738407
 - Reaching the app from a sandboxed extension through a Mach service named with the group identifier: **unverified** in the research notes and not relied on here.
+
+**Addition, 2027-01-01:** the Services entry "Open in CleanerFiles", named above only as the fallback for Finder Sync, is built first in any case (`M2-T29`): the product owner asked for the command in the context menu of Finder, and it does not have to wait for spike S7 or a provisioning profile. Whether both stay is decided when the extension ships.
