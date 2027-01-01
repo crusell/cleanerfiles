@@ -13,7 +13,7 @@
 Right-click a folder in Finder and choose **Open in CleanerFiles**. It can be in the **Services** or **Quick Actions** submenu. The folder opens in the active pane, and CleanerFiles starts if it is not running.
 
 - For a file, CleanerFiles shows the folder that the file is in.
-- If the command is missing, open CleanerFiles once. You can switch it on and off in System Settings, in the list of services under the keyboard shortcuts.
+- If the command is missing, open CleanerFiles once. You can turn it on or off in System Settings, in the list of services under the keyboard shortcuts.
 
 ## Show the enclosing folder as a row
 
