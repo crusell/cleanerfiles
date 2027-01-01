@@ -103,12 +103,10 @@ struct Unit_App_OpenFromFinder {
         "An app that is being launched shows the folder in the window that it opens by itself",
         arguments: [true, false])
     func launch(opensWindow: Bool) async throws {
-        let opening = Task { await windows.open(urls(["/other"])) }
-        if opensWindow {
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(openWindow().folders.first.tab.location == (try location("other")))
-        }
-        await opening.value
+        var window: MainWindow?
+        windows.waitForLaunchWindow = { if opensWindow { window = openWindow() } }
+        await windows.open(urls(["/other"]))
+        #expect(window?.folders.first.tab.location == (opensWindow ? try location("other") : nil))
         #expect(newWindows.values.count == (opensWindow ? 0 : 1))
     }
 

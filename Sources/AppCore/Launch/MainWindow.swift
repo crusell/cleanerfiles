@@ -160,6 +160,9 @@ public final class MainWindows {
     /// Opens another window, or the first one if that is not there yet.
     public var onNewWindow: (() -> Void)?
     private var hasOpenedWindow = false
+    /// An app that has just been launched opens a window by itself. Whether SwiftUI does so for a service too is not
+    /// documented.
+    var waitForLaunchWindow: () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
     private var newWindow = WindowID()
     /// The folder that the next window which opens goes to.
     private var folderForNextWindow: Location?
@@ -232,9 +235,7 @@ public final class MainWindows {
         let location = Location(fileSystem: .local, path: path)
         if let id = prompts?.openWindows.first, let window = windows[id]?.window { return window.show(location) }
         folderForNextWindow = location
-        // An app that has just been launched opens a window by itself. Whether SwiftUI does so for a service too is not
-        // documented.
-        if !hasOpenedWindow { try? await Task.sleep(for: .seconds(1)) }
+        if !hasOpenedWindow { await waitForLaunchWindow() }
         if folderForNextWindow != nil { onNewWindow?() }
     }
 
