@@ -55,7 +55,7 @@ extension FileViewController {
     }
 
     /// Shows a new selection at once and not only when the observation tells of it.
-    private func perform(_ command: Command) {
+    func perform(_ command: Command) {
         window.perform(command)
         // To look up 100,000 names takes a third of the time of Select All.
         let isEveryRow =
@@ -100,6 +100,20 @@ extension FileViewController {
     /// The table reports no change for a click on the only selected row, but that clears the focus row too.
     /// Returns whether the click was on the parent row, which AppKit must not select.
     private func willClick(with event: NSEvent) -> Bool {
+        // A click elsewhere commits the open name first. A refused name must not be lost to another column.
+        if let text = view.window?.firstResponder as? NSText, (text.delegate as? NSView)?.superview is RenameEditorView
+        {
+            view.window?.makeFirstResponder(nil)
+        }
+        if !folder.isActive, let edit = window.fileCommands.rename, edit.tab == ObjectIdentifier(tab),
+            edit.problem != nil
+        {
+            return true
+        }
+        // On the reason below the field.
+        if let editor = renameEditor?.view, editor.frame.contains(content.convert(event.locationInWindow, from: nil)) {
+            return true
+        }
         onUse?()
         typeSelect = TypeSelect()
         if dataSource.hasParentRow {

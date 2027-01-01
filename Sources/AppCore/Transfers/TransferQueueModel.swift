@@ -419,6 +419,9 @@ import VFS
         await listing?.value
     }
 
+    /// The same without a request of its own.
+    func listed() async { await listing?.value }
+
     private func ask(_ cause: Cause) {
         if cause == .event, isListBlocked { return }
         if listing == nil {
@@ -571,6 +574,26 @@ import VFS
         await requestItems(of: job, page: loaded.pages, for: .other)
     }
 
+    /// All items of the job, whether its row is open or not. The pages that the panel shows are not touched.
+    func allItems(of job: JobID) async throws -> [JobItem] {
+        var items: [JobItem] = []
+        var (page, hasMore) = (0, true)
+        while hasMore {
+            let new = try await itemPage(page, of: job)
+            items += new.items
+            hasMore = new.hasMore
+            page += 1
+        }
+        return items
+    }
+
+    private func itemPage(_ page: Int, of job: JobID) async throws -> JobItemPage {
+        guard case .jobItems(let items) = try await engine.send(.jobItems(job, page: page)) else {
+            throw Self.wrongReply
+        }
+        return items
+    }
+
     /// The row was collapsed.
     public func forgetItems(of job: JobID) {
         itemRequests[job] = nil
@@ -590,9 +613,7 @@ import VFS
         let request = lastItemRequest
         itemRequests[job] = request
         do {
-            guard case .jobItems(let new) = try await engine.send(.jobItems(job, page: page)) else {
-                throw Self.wrongReply
-            }
+            let new = try await itemPage(page, of: job)
             guard itemRequests[job] == request else { return }
             itemRequests[job] = nil
             let before = page == 0 ? [] : items[job]?.items ?? []
@@ -727,7 +748,7 @@ import VFS
 
     private static let wrongReply = VFSError.protocolViolation(detail: "A reply of the wrong type")
 
-    private static func vfsError(_ error: any Error) -> VFSError {
+    static func vfsError(_ error: any Error) -> VFSError {
         if let error = error as? VFSError { return error }
         if error is CancellationError { return .cancelled }
         return .other(domain: "AppCore", code: 0, message: "The request failed with an unexpected error.")

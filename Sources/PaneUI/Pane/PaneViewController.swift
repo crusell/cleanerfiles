@@ -30,7 +30,7 @@ public final class PaneViewController: NSViewController {
     let filterBar = FilterBarView()
     let statusBar = StatusBarView()
     /// Holds the file view, and the state view over it.
-    let container = NSView()
+    let container: NSView = ContainerView()
     private let stack: NSStackView
 
     /// The only one, and it serves the current tab.
@@ -106,6 +106,9 @@ public final class PaneViewController: NSViewController {
             part.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
+        // A state view lies over the file view, and passes a right click on to this one.
+        (container as? ContainerView)?.onMenu = { [weak self] in self?.fileViewController?.emptySpaceMenu() }
+
         pane.setAccessibilityElement(true)
         pane.setAccessibilityRole(.group)
         switch folder.side {
@@ -180,6 +183,7 @@ public final class PaneViewController: NSViewController {
         guard fileViewController?.tab !== tab || shownViewMode != tab.shownViewMode else { return }
         shownViewMode = tab.shownViewMode
         let hadFocus = isFocused(container)
+        fileViewController?.endRename()
         // The old view goes with its scroll view. No scroll view gets another document view (ui.md section 1.3).
         remove(fileViewController)
         let fileView: any FileView =
@@ -188,6 +192,9 @@ public final class PaneViewController: NSViewController {
             case .list: ListViewController(tab: tab, window: folder.window)
             case .icons: IconViewController(tab: tab, window: folder.window)
             }
+        fileView.contextMenuHost = ContextMenuHost(
+            activate: { [weak self] in self?.activate() },
+            title: { [chrome] in chrome.contextMenuTitle(for: $0, hasTrash: $1) })
         fileViewController = fileView
         addChild(fileView)
         // Under a state view, which can be there already.
@@ -210,7 +217,7 @@ public final class PaneViewController: NSViewController {
         let isSameFolder = asked?.tab == now.tab && asked?.location == now.location
         asked = now
         waitingForLoadingView?.cancel()
-        showBanner(chrome.banner(for: summary.state, in: folder))
+        showBanner(chrome.banner(for: summary.state, in: folder, current: bannerViewController))
 
         switch summary.state {
         // Each column shows its own state, and the others stay usable.
@@ -290,6 +297,7 @@ public final class PaneViewController: NSViewController {
     }
 
     private func showBanner(_ banner: NSViewController?) {
+        guard banner !== bannerViewController else { return }
         remove(bannerViewController)
         bannerViewController = banner
         // Between the path bar, with its bars, and the file view.
@@ -356,6 +364,11 @@ public final class PaneViewController: NSViewController {
         }
     }
 
+    /// ⌃↩.
+    func openContextMenu() {
+        _ = fileViewController?.openContextMenu()
+    }
+
     func focusFileView() {
         view.window?.makeFirstResponder(fileViewController?.content)
     }
@@ -370,6 +383,21 @@ public final class PaneViewController: NSViewController {
         if let window = view.window, notification.object as? NSWindow === window {
             folder.windowBecameKey()
         }
+    }
+}
+
+/// Holds the file view and the state view over it.
+private final class ContainerView: NSView {
+    var onMenu: (() -> NSMenu?)?
+
+    /// A right click that no view in it has taken. On a scroller or the preview of a file it is not one on empty space.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        var view = superview.flatMap { hitTest($0.convert(event.locationInWindow, from: nil)) }
+        while let part = view, part !== self {
+            if part is NSScroller || part is PreviewColumnView { return nil }
+            view = part.superview
+        }
+        return onMenu?()
     }
 }
 

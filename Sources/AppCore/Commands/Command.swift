@@ -9,7 +9,8 @@ public enum Command: Hashable, Sendable {
 
     case newWindow, newTab, newFolder, newFile, open, editInExternalEditor, quickLook, copyToOtherPane
     case moveToOtherPane, prepareCopyToOtherPane, prepareMoveToOtherPane, rename, batchRename, duplicate
-    case extractHere, extractToOtherPane, openWith, share, getInfo, trashOrDelete, closeTab, closeWindow
+    case extractHere, extractToOtherPane, openWith, share, getInfo, trashOrDelete, deleteImmediately, closeTab,
+        closeWindow
 
     case undo, redo, cut, copy, paste, moveItemHere, copyPath, copyURL, selectAll, selectByPattern, invertSelection
     case deselectAll, moveFocusRowUp, moveFocusRowDown, toggleFocusRow, find, filterInPane
@@ -64,6 +65,7 @@ public enum Command: Hashable, Sendable {
         case .share: "file.share"
         case .getInfo: "file.getInfo"
         case .trashOrDelete: "file.trashOrDelete"
+        case .deleteImmediately: "file.deleteImmediately"
         case .closeTab: "file.closeTab"
         case .closeWindow: "file.closeWindow"
         case .undo: "edit.undo"

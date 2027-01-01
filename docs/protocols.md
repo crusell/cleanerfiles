@@ -166,7 +166,7 @@ public protocol SSHChannel: Sendable {      // stdin, stdout and stderr of one c
 
 - **Runtime directory**: the mode 0700 directory with a random name inside the per-user temporary directory, defined in [security.md](security.md) section 5.6. It holds one ControlPath socket per connection and one askpass socket per connection attempt. File names in it are at most 16 characters. A Unix socket path is limited to 104 bytes on macOS, and `ssh` appends a temporary suffix while creating the control socket, so the engine refuses to start SSH connections if a ControlPath would exceed 86 bytes (spike S1: 86 works, 87 fails). Before the engine removes a stale runtime directory from an earlier run, it asks every control socket in it to exit (`ssh -F /dev/null -S <path> -O exit -- x`). This is needed although the master normally ends with the engine: it lives on while another channel is open (see "Lifetime of the master" below).
 - **Generated configuration file**: `ssh` is always started with `-F <file>`, a mode 0600 file that the engine writes to the runtime directory for each connection. Options on the command line do not reach the `ssh` that `ProxyJump` starts, but the `-F` file does (spike S1). The first value of an option wins, so the file holds, in this order:
-  1. the forced options: `ControlMaster no`, `ControlPath none`, `ControlPersist no`, `BatchMode no`, `ClearAllForwardings yes`, `PermitLocalCommand no`, `ForkAfterAuthentication no`, `LogLevel INFO`, `ConnectTimeout 20`, `ServerAliveInterval 30`, `ServerAliveCountMax 3`, `UserKnownHostsFile <app-owned file> ~/.ssh/known_hosts`, `StrictHostKeyChecking ask`, `FingerprintHash sha256`, `UpdateHostKeys no`, `HashKnownHosts no`, `ForwardAgent no`, `ForwardX11 no`, `GlobalKnownHostsFile /etc/ssh/ssh_known_hosts`, `KnownHostsCommand none`, `VerifyHostKeyDNS no`, `NoHostAuthenticationForLocalhost no`, `CheckHostIP no` and, on macOS only, `NoHostAuthenticationForProxyCommand no`. The scratch file of Connect Once, if there is one, comes first in `UserKnownHostsFile`;
+  1. the forced options: `ControlMaster no`, `ControlPath none`, `ControlPersist no`, `BatchMode no`, `ClearAllForwardings yes`, `PermitLocalCommand no`, `ForkAfterAuthentication no`, `LogLevel INFO`, `ConnectTimeout 20`, `NumberOfPasswordPrompts 3`, `ServerAliveInterval 30`, `ServerAliveCountMax 3`, `UserKnownHostsFile <app-owned file> ~/.ssh/known_hosts`, `StrictHostKeyChecking ask`, `FingerprintHash sha256`, `UpdateHostKeys no`, `HashKnownHosts no`, `ForwardAgent no`, `ForwardX11 no`, `GlobalKnownHostsFile /etc/ssh/ssh_known_hosts`, `KnownHostsCommand none`, `VerifyHostKeyDNS no`, `NoHostAuthenticationForLocalhost no`, `CheckHostIP no` and, on macOS only, `NoHostAuthenticationForProxyCommand no`. The scratch file of Connect Once, if there is one, comes first in `UserKnownHostsFile`;
   2. `Include` of `~/.ssh/config`, unless "Use ~/.ssh/config for this host" is off;
   3. `Include` of `/etc/ssh/ssh_config`, because `-F` makes `ssh` skip it.
 
@@ -248,7 +248,7 @@ Askpass mechanics:
 | Anything else (keyboard-interactive, one-time codes, the PIN of a security key) | `needCredential(oneTimeCode)` with the server's text as prompt | the user's answer |
 
 - A changed host key produces no prompt: with `StrictHostKeyChecking=ask`, `ssh` prints a warning and exits with 255 (spike S1). The engine recognises this on standard error (section 3.6), extracts the offered fingerprint, sends `confirmHostKey(fingerprint, changed)` and fails with `hostKeyRejected` unless the user replaces the key; after a replacement it starts a new attempt within the same `connect`. What the user may then choose, and how an accepted key is recorded, is specified in [security.md](security.md) section 6.
-- `ssh` asks for a password up to three times in one attempt (its default). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5). When the user refuses a password, `ssh` also asks again, so the engine remembers the refusal and stops `ssh`.
+- `ssh` asks up to three times in one attempt for a password, for the passphrase of a key and in a keyboard-interactive login, one-time codes included (`NumberOfPasswordPrompts`, which a user's config cannot change). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5). When the user refuses a password, `ssh` also asks again, so the engine remembers the refusal and stops `ssh`.
 - After a wrong fingerprint `ssh` asks `Please type 'yes', 'no' or the fingerprint: `; the engine always answers `no`.
 - Prompts name the resolved host (or its `HostKeyAlias`), never the alias or the port. The engine gets the expected user, host and key paths from `ssh -G` with the arguments of the master (`SSHInvocation.resolve(_:)`; a `Match` in the user's config can depend on them), and runs it again for every jump host that the output names (`resolve(jumpHost:)`), until none is new ([security.md](security.md) section 5.7). A jump host that cannot be resolved is left out, so no stored password is used. Each `ssh -G` may take 20 s.
 
@@ -260,7 +260,7 @@ Askpass mechanics:
 | SSH Key | `-o IdentityFile=<path> -o IdentitiesOnly=yes -o PubkeyAuthentication=yes -o PreferredAuthentications=publickey,keyboard-interactive,password` (the last two override a user's config that turns keys off). An `IdentityFile` in the user's config is offered as well, because the option adds to the list (spike S1). |
 | Password, Ask Each Time | `-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes` (the last two override a user's config that turns them off; confirmed with `ssh -G` in `Unit_SSH_Arguments`) |
 
-- **Agent socket**: `ssh` uses `IdentityAgent` from `~/.ssh/config` if present, otherwise `SSH_AUTH_SOCK`. The per-connection "Agent socket" option adds `-o IdentityAgent=<path>`, which overrides both. The 1Password agent listens at `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`; Secretive listens inside `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent` (exact socket file name **unverified**). Both paths are inside another team's container. The engine could connect to the 1Password socket and list its keys (spike S2); signing with it, and Secretive as a whole, are **unverified**. `ssh` reports an unreachable agent only as `Permission denied`, so the engine tries `connect()` on the agent socket before it starts `ssh` and reports "agent unreachable" itself.
+- **Agent socket**: `ssh` uses `IdentityAgent` from `~/.ssh/config` if present, otherwise `SSH_AUTH_SOCK`. The per-connection "Agent socket" option adds `-o IdentityAgent=<path>`, which overrides both. The 1Password agent listens at `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`; Secretive listens inside `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent` (exact socket file name **unverified**). Both paths are inside another team's container. The engine could connect to the 1Password socket and list its keys (spike S2); signing with it, and Secretive as a whole, are **unverified**. `ssh` reports an unreachable agent only as `Permission denied`, so with the choice Agent the engine tries `connect()` on the socket that `ssh` will use, by the output of `ssh -G`, before it starts `ssh` (`SSHAgentSocket`). An agent that the connection names itself and that does not answer ends the attempt at once with `other(domain: "ssh-agent", code: <errno>, …)`. Any other agent can be a leftover that `ssh` does without, so the login goes on; if it ends with `authenticationFailed`, the reason begins with "The SSH agent cannot be reached", and the error stays one that stops reconnection. The check ends with the time limit of the login and when the attempt is cancelled. The agent of a jump host is not checked.
 - **`~/.ssh/config`** is honoured because `ssh` reads it: `Host` aliases, `Include`, `Match`, `ProxyJump`, `ProxyCommand`, `IdentityFile`, `CertificateFile`, FIDO keys and certificates all work without code of ours. Whether FIDO keys work on Apple's build without an extra provider library is **unverified** (research/ssh.md section 7).
 - **`listSSHConfigHosts`** (architecture section 5) is answered by the `ssh_config` discovery in `SSHTransport`. It reads `~/.ssh/config` and the files it names with `Include` (relative paths are taken from `~/.ssh`, globs are expanded, quotes and backslashes are read as `ssh` reads them, nesting is followed to a depth of 16), and returns the `Host` patterns that contain no `*`, `?` or `!`, each once, in file order, with nothing else: no host names, users, ports or key paths. The connection editor needs only the alias, because `ssh` itself resolves everything else when the alias is used as `host`. A missing or unreadable file gives an empty list. `Match` blocks are skipped, and so is an `Include` inside one. `%` tokens and `${VAR}` in an `Include` path are not expanded, although `ssh` expands them, so aliases in such files are not listed; typing the alias still works. The discovery executes nothing (`Match exec` is never run).
 - **PuTTY PPK keys** are not supported; OpenSSH does not read them.
@@ -275,7 +275,7 @@ The ControlMaster and mux clients exit with status 255 on a transport failure; o
 
 | Standard error contains | `VFSError` |
 |---|---|
-| on the master: `Permission denied (` (S1), `Too many authentication failures` | `authenticationFailed(reason:)` |
+| on the master: `Permission denied (` (S1), `Too many authentication failures` (SFTPGo writes `too`) | `authenticationFailed(reason:)` |
 | on the master: `Host key verification failed`, `REMOTE HOST IDENTIFICATION HAS CHANGED`, `REVOKED HOST KEY DETECTED` (S1) | `hostKeyRejected` |
 | on the master: `Connection timed out`, `Operation timed out` (S1), `Connection timed out during banner exchange` (S1) | `timedOut` |
 | `Connection reset`, `Connection closed by`, `Broken pipe`, `Timeout, server … not responding` (S1), `closed by remote host` (S1) | `connectionLost` |
@@ -285,6 +285,7 @@ The ControlMaster and mux clients exit with status 255 on a transport failure; o
 | on the master: `Connection refused` (S1) | `connectionRefused` |
 | on the master: `Network is unreachable`, `No route to host` | `other(domain: "network", code: ENETUNREACH or EHOSTUNREACH, …)` |
 | `Session open refused by peer` (S1) | `serverBusy`, and rule 6 of section 2.3 |
+| nothing; the engine could not connect to the agent that the connection names (section 3.4) | `other(domain: "ssh-agent", code: <errno>, …)` |
 | askpass refused by the user | `cancelled`; for a host key `hostKeyRejected` |
 | anything else | `other(domain: "ssh", code: 255, message: last line)` |
 
@@ -749,8 +750,9 @@ Capabilities: section 10. `maxConcurrentOperations` is 4 per session. The shared
 | `404`, `NoSuchKey`, `NoSuchBucket` | `notFound` |
 | `403`, `AccessDenied` | `permissionDenied` |
 | `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `ExpiredToken`, `InvalidToken` | `authenticationFailed(reason: <code>)` |
-| `429`, `503`, `SlowDown`, `ServiceUnavailable`, `500`, `InternalError`, `502` and `504` (from a proxy) | `serverBusy` |
+| `429`, `503`, `SlowDown`, `ServiceUnavailable`, `500`, `InternalError`, `502` and `504` (from a proxy) | `serverBusy`, with the time of `Retry-After` if there is one (below) |
 | `408`, `RequestTimeout` | `timedOut` |
+| `507` | `insufficientSpace` |
 | `InvalidBucketName`, `KeyTooLongError` | `nameInvalid` |
 | `405`, `501`, `NotImplemented` | `unsupported(operation:)` |
 | `NoSuchUpload` for a part or the end of an upload | `unsupported(operation: "resume")` if it continues an earlier one, so that the engine starts over; otherwise `serverBusy`, so that it is tried again |
@@ -758,6 +760,8 @@ Capabilities: section 10. `maxConcurrentOperations` is 4 per session. The shared
 | response body that is not the expected XML | `protocolViolation` |
 | `URLError`: timed out / connection lost, not connected / cannot find host / cannot connect to host / certificate errors / cancelled | `timedOut` / `connectionLost` / `hostNotFound` / `connectionRefused` / `certificateRejected` / `cancelled` |
 | anything else | `other(domain: "s3", code: <HTTP status>, message: <code>)` |
+
+`Retry-After` (RFC 9110 section 10.2.3) is a number of seconds or an HTTP date. A date counts from the `Date` header of the same response, because the clock of the Mac can differ; without that header it is ignored. So are a date that has passed and any other text, a sign or a fraction included. What the engine does with the time: [transfers.md](transfers.md) section 8.
 
 A failed HeadObject has no body and therefore no code: a `403` is always `permissionDenied`, even when the key is wrong. Garage answers `AccessDenied` for a wrong secret and for an unknown key id. The message for `permissionDenied` while connecting to S3 therefore names the access key and secret key as a possible cause.
 
@@ -841,7 +845,7 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 | `405`, `501` otherwise | `unsupported(operation: <method>)` |
 | `409` | `notFound`, on `MOVE` and `COPY` with the target (a parent collection is missing; nginx and Apache can answer `500` instead, and rclone, hacdias and SFTPGo `403` on `MOVE`, which keep their own mapping) |
 | `412` | `alreadyExists`, on `MOVE` and `COPY` with the target |
-| `429`, `502`, `503`, `504` | `serverBusy` |
+| `429`, `502`, `503`, `504` | `serverBusy`, with the time of `Retry-After` as in section 7.5 |
 | `507` | `quotaExceeded` on the Nextcloud and ownCloud profiles, `insufficientSpace` otherwise |
 | `207` on `DELETE`, `MOVE`, `COPY` | the mapping of the first failing status directly in a `response`; none is a success. The same in the `response` of the requested file on `PROPFIND` |
 | malformed or truncated multistatus XML | `protocolViolation` |
@@ -1020,7 +1024,7 @@ Approved by the product owner on 2026-12-28.
 These choices were not settled by the approved decisions. Each takes the simplest option.
 
 1. **ControlPath**: in the runtime directory of security.md section 5.6, file names of at most 16 characters; SSH connections are refused if the path would exceed 86 bytes. **Quick-connect URL schemes** map to protocols as in section 2.2 (`ftps://` is explicit unless the port is 990).
-2. **Forced `ssh` options** beyond those security.md requires: `ControlMaster`, `ControlPath`, `BatchMode=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `ConnectTimeout`, `ServerAliveInterval`, `ServerAliveCountMax`, `LogLevel=INFO`, `ForkAfterAuthentication=no`, `RemoteCommand=none` on the master and on channels, and `ProxyCommand=/usr/bin/false` on channels always override `~/.ssh/config`. They travel in a generated `-F` file so that they reach a jump host's `ssh` (section 3.2). The number of password prompts stays at the `ssh` default.
+2. **Forced `ssh` options** beyond those security.md requires: `ControlMaster`, `ControlPath`, `BatchMode=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `ConnectTimeout`, `NumberOfPasswordPrompts=3`, `ServerAliveInterval`, `ServerAliveCountMax`, `LogLevel=INFO`, `ForkAfterAuthentication=no`, `RemoteCommand=none` on the master and on channels, and `ProxyCommand=/usr/bin/false` on channels always override `~/.ssh/config`. They travel in a generated `-F` file so that they reach a jump host's `ssh` (section 3.2).
 3. **User-typed names**: the backend encodes them (normalisation form C, backend encoding) in `makeName`. Resolved: see architecture.md section 4.3.
 4. **Connection-phase failures**: host not found and connection refused map to `hostNotFound` and `connectionRefused`. Resolved: see architecture.md section 4.5. Network unreachable and no route to host still map to `other(domain: "network", …)`.
 5. **Failed resume** is always `unsupported(operation: "resume")`, and a resume offset must equal the remote size exactly (SFTP, FTP) or the sum of complete parts (S3).

@@ -71,6 +71,21 @@ struct Unit_App_MenuBar {
         #expect(window.menuState(of: command) == (isEnabled ? .enabled : .disabled(.keyIsInUse)))
     }
 
+    @Test("The chords with ⌫ delete text in a text field and items elsewhere")
+    func deleteKeys() throws {
+        let window = WindowModel(
+            first: PaneModel(tab: TabModel(location: try location("a"))),
+            second: PaneModel(tab: TabModel(location: try location("b"))),
+            transfers: TransferQueueModel(engine: JobEngineDouble().engine))
+        window.pane(.first).currentTab.selection.select(name("x"))
+        for command in [Command.trashOrDelete, .deleteImmediately] {
+            window.keyFocus = .text
+            #expect(window.menuState(of: command) == .disabled(.keyIsInUse))
+            window.keyFocus = .fileView
+            #expect(window.menuState(of: command) == .enabled)
+        }
+    }
+
     @Test("The reason of a disabled command stays")
     func reason() throws {
         let window = try window()

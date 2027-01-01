@@ -317,7 +317,7 @@ struct Unit_Transfer_Attributes {
     }
 
     /// Only a lost connection or a stop ends the run: then the folder is finished again.
-    @Test(arguments: [VFSError.timedOut, .serverBusy, .connectionLost])
+    @Test(arguments: [VFSError.timedOut, .serverBusy(), .connectionLost])
     func aFolderDoesNotFailForItsDate(_ error: VFSError) async throws {
         var (performing, _, recorded) = try await startedFolder()
         recorded.before = { if $0.operation == .setAttributes { throw error } }

@@ -77,6 +77,10 @@ final class PaneAreaViewController: NSSplitViewController {
         activePane.focusFilter()
     }
 
+    func openContextMenu() {
+        activePane.openContextMenu()
+    }
+
     // MARK: - Following the window
 
     private func observe() {

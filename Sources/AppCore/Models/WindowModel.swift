@@ -67,6 +67,8 @@ public final class WindowModel {
     @ObservationIgnored public var onFilterInPane: (() -> Void)?
     /// Shows or hides the preview of what is selected in the active pane.
     @ObservationIgnored public var onQuickLook: (() -> Void)?
+    /// Opens the context menu of the selection in the active pane, or of the folder when nothing is selected.
+    @ObservationIgnored public var onOpenContextMenu: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
     @ObservationIgnored var onOpen: (() -> Void)?
 
@@ -75,6 +77,7 @@ public final class WindowModel {
     public let settings: SettingsModel
     /// The queue of the app. nil without an engine.
     public let transfers: TransferQueueModel?
+    public let fileCommands: FileCommandsModel
 
     public init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
@@ -87,6 +90,8 @@ public final class WindowModel {
         self.recentFolders = recentFolders
         self.settings = settings
         self.transfers = transfers
+        fileCommands = FileCommandsModel(transfers: transfers)
+        fileCommands.window = self
     }
 
     public func pane(_ side: PaneSide) -> PaneModel {

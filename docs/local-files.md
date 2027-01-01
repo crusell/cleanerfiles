@@ -146,9 +146,9 @@ A local-to-local file copy is a clone, or a byte copy with `fcopyfile(3)`, from 
 
 What a local copy preserves: content, modification date, creation date, permissions, owner and group where the user may set them, BSD flags, extended attributes (which include Finder tags, the quarantine attribute and resource forks) and ACLs. On a byte copy the quarantine attribute stays, but the system writes a new time and no program name into it. exFAT keeps no ACL and no mode.
 
-Directories are created by the engine item by item; a directory's own metadata is copied after its children are written. Its date, mode and lock are set by the transfer engine at the end. Its extended attributes (with Finder tags), ACL and creation date need a new `FileSystem` operation (architecture section 4.3); until then a move across volumes loses them.
+Directories are created by the engine item by item; a directory's own metadata is copied after its children are written. Its date, mode and lock are set by the transfer engine at the end. Its extended attributes (with Finder tags), ACL and creation date need a new `FileSystem` operation (architecture section 4.3); until then a move across volumes would lose them, so Move to Other Pane compares the device numbers of the items and the destination first and submits nothing when they differ.
 
-Duplicate (in the same folder) is a copy whose new name is `name copy.ext`, then `name copy 2.ext`.
+Duplicate (in the same folder) is a copy with the policy keep both, so the new name is `name 2.ext`, then `name 3.ext` ([transfers.md](transfers.md) section 9.1).
 
 ### 5.3 Clone usage
 
@@ -182,7 +182,7 @@ A rename is a move within one directory and follows 5.4. A rename that changes o
 
 ### 5.7 Permanent delete
 
-Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirmation, naming the count. The engine walks the tree and removes files and symbolic links with `unlink` and directories with `rmdir` after their contents. A symbolic link is removed; its target is not. Locked items fail as in 5.6. Nothing is overwritten before deletion; there is no secure erase.
+Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirmation, naming the items (up to five, and how many more); the default button does not delete. The engine walks the tree and removes files and symbolic links with `unlink` and directories with `rmdir` after their contents. A symbolic link is removed; its target is not. Locked items fail as in 5.6. Nothing is overwritten before deletion; there is no secure erase.
 
 ### 5.8 Edge cases
 

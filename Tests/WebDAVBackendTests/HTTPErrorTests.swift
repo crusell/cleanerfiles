@@ -10,10 +10,9 @@ import VFS
 struct Transcript_HTTP_Errors {
     private static let f = path("f")
 
-    /// The engine tries again after its own wait: `VFSError` cannot carry that of the server.
     @Test func aBusyServerIsRetryable() async throws {
         try await play(fixture: "webdav-busy") { files async throws in
-            let error = await #expect(throws: VFSError.serverBusy) { _ = try await stat(files) }
+            let error = await #expect(throws: VFSError.serverBusy(retryAfter: 2)) { _ = try await stat(files) }
             #expect(error?.isRetryable == true)
             #expect(try await stat(files).size == 5)
         }

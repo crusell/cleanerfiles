@@ -20,7 +20,7 @@ import VFS
         }
     }
 
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
+    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
 
     func bottomPanel(in window: MainWindow) -> NSViewController? {

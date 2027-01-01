@@ -42,6 +42,7 @@ public struct KeyBindingTable: Equatable, Sendable {
         .duplicate: [KeyChord(.command, "d")],
         .getInfo: [KeyChord(.command, "i")],
         .trashOrDelete: [KeyChord(.command, .delete), KeyChord([], .function(8))],
+        .deleteImmediately: [KeyChord([.option, .command], .delete)],
         .closeTab: [KeyChord(.command, "w")],
         .closeWindow: [KeyChord([.shift, .command], "w")],
 

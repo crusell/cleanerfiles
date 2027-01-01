@@ -190,11 +190,23 @@ struct Transcript_WebDAV_Connect {
             Exchange("PUT /dav/f", [Self.login], status(201)),
         ]) { port in
             let files = try await connect(port, prompts)
-            await #expect(throws: VFSError.serverBusy) { try await files.writeFile(path("f"), Data()) }
+            await #expect(throws: VFSError.serverBusy()) { try await files.writeFile(path("f"), Data()) }
             try await files.writeFile(path("f"), Data())
             files.disconnect()
         }
         #expect(prompts.requests.values.count == 1)
+        // The server is busy when it gets the password.
+        try await withServer([
+            Exchange(Self.options, status(200, "DAV: 1")), Self.root, free, refused,
+            Exchange("MKCOL /dav/", ["no Authorization"], status(401, Self.offer)),
+            Exchange("MKCOL /dav/", [Self.login], status(503, "Retry-After: 120")),
+        ]) { port in
+            let files = try await connect(port, Prompts())
+            await #expect(throws: VFSError.serverBusy(retryAfter: 120)) {
+                try await files.writeFile(path("f"), Data())
+            }
+            files.disconnect()
+        }
         // The password is wrong.
         try await withServer([
             Exchange(Self.options, status(200, "DAV: 1")), Self.root, free, refused,

@@ -70,7 +70,12 @@ struct Unit_App_TransferViews {
         let problem = TransfersToolbarContent(
             totals: TransferTotals(), failed: 0, needsDecision: false, hasProblem: true)
         #expect(problem.progress == nil && problem.showsDot)
-        let all = [idle, active, failed, decision, problem]
+
+        let connection = TransfersToolbarContent(
+            totals: TransferTotals(), failed: 0, needsDecision: false, hasProblem: false,
+            connectionNeedsAttention: true)
+        #expect(connection.progress == nil && connection.showsDot)
+        let all = [idle, active, failed, decision, problem, connection]
         #expect(Set(all.map(\.value)).count == all.count)
         for content in all { expectText(content.value) }
     }

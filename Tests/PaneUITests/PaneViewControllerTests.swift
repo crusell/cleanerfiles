@@ -29,7 +29,7 @@ private func files(_ count: Int) -> [Entry] {
     private(set) var banner: NSViewController?
     private let asked = AsyncStream.makeStream(of: PaneState.self)
 
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
+    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? {
         banner = bannerView?()
         return banner
     }

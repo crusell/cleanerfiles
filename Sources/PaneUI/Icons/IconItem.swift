@@ -46,6 +46,8 @@ final class IconItemView: NSView {
         var isDimmed: Bool
         /// What VoiceOver reads instead of the name.
         var spokenText: String?
+        /// The item is being renamed: a spinner at the corner of the icon.
+        var isBusy = false
     }
 
     private(set) var content: Content?
@@ -53,6 +55,9 @@ final class IconItemView: NSView {
     var isSelected = false { didSet { redraw(isSelected != oldValue) } }
     var isEmphasized = false { didSet { redraw(isSelected && isEmphasized != oldValue) } }
     var isFocusRow = false { didSet { redraw(isFocusRow != oldValue) } }
+    /// Made for a busy item only.
+    private var accessory: NSView?
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     override var isFlipped: Bool { true }
 
@@ -63,7 +68,28 @@ final class IconItemView: NSView {
         self.metrics = metrics
         toolTip = content.name
         setAccessibilityIdentifier("pane.icons.item." + content.name)
+        BusyAccessory.update(&accessory, isBusy: content.isBusy, reducesMotion: reducesMotion(), in: self)
+        placeAccessory()
         needsDisplay = true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        placeAccessory()
+    }
+
+    private func plate(_ metrics: IconMetrics) -> NSRect {
+        NSRect(
+            x: ((bounds.width - metrics.plateSize) / 2).rounded(), y: IconMetrics.padding, width: metrics.plateSize,
+            height: metrics.plateSize)
+    }
+
+    private func placeAccessory() {
+        guard let accessory, let metrics else { return }
+        let plate = plate(metrics)
+        accessory.frame = NSRect(
+            x: plate.maxX - BusyAccessory.size, y: plate.maxY - BusyAccessory.size, width: BusyAccessory.size,
+            height: BusyAccessory.size)
     }
 
     private func redraw(_ isNeeded: Bool) {
@@ -72,9 +98,7 @@ final class IconItemView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let content, let metrics, let context = NSGraphicsContext.current?.cgContext else { return }
-        let plate = NSRect(
-            x: ((bounds.width - metrics.plateSize) / 2).rounded(), y: IconMetrics.padding, width: metrics.plateSize,
-            height: metrics.plateSize)
+        let plate = plate(metrics)
         if isSelected {
             NSColor.quaternaryLabelColor.setFill()
             NSBezierPath(roundedRect: plate, xRadius: 8, yRadius: 8).fill()
@@ -158,6 +182,10 @@ final class IconItemView: NSView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .image }
-    override func accessibilityLabel() -> String? { content?.spokenText ?? content?.name }
+    override func accessibilityLabel() -> String? {
+        guard let content else { return nil }
+        let name = content.spokenText ?? content.name
+        return content.isBusy ? BusyAccessory.spoken(name) : name
+    }
     override func isAccessibilitySelected() -> Bool { isSelected }
 }

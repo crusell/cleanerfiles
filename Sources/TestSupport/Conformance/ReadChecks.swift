@@ -273,7 +273,7 @@ extension Conformance {
     /// `ConformanceContext.expect` refuses `.other` in every check. This one adds the table of `isRetryable` and the
     /// errors that can be provoked without writing.
     @Sendable private static func c38(_ context: ConformanceContext) async throws {
-        let retryable: [VFSError] = [.connectionLost, .timedOut, .serverBusy]
+        let retryable: [VFSError] = [.connectionLost, .timedOut, .serverBusy()]
         let final: [VFSError] = [
             .notFound(.root), .alreadyExists(.root), .permissionDenied(.root), .notADirectory(.root),
             .isADirectory(.root), .directoryNotEmpty(.root), .insufficientSpace, .quotaExceeded, .nameInvalid(""),

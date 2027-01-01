@@ -80,7 +80,7 @@ final class WebDAVClient: Sendable {
         guard isSuccess(response.status) else {
             // To its end if it is short, so that the connection can be used again.
             _ = try? await contents(of: response, upTo: 64 << 10)
-            throw WebDAVRefusal(status: response.status)
+            throw WebDAVRefusal(status: response.status, retryAfter: response.retryAfter)
         }
         return response
     }

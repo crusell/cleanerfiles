@@ -11,6 +11,14 @@ package protocol FileView: NSViewController {
     var tab: TabModel { get }
     /// Shows the tab's folder, and has the focus when the file view has it.
     var content: any FileContentView { get }
+    /// Set by the pane.
+    var contextMenuHost: ContextMenuHost? { get set }
+    /// For ⌃↩.
+    func openContextMenu() -> Bool
+    /// For a click on empty space.
+    func emptySpaceMenu() -> NSMenu?
+    /// To be called before the view goes: an open rename ends and nothing is submitted.
+    func endRename()
 }
 
 /// What the list and the icons have in common: they show the rows of one folder, the selection, the scroll position and
@@ -59,6 +67,13 @@ public class FileViewController: NSViewController, FileView {
     /// The selection of the model that the view has last been given or has itself made.
     var shownSelection = Selection()
     var typeSelect = TypeSelect()
+    /// The open editor of a row of this view, with the edit that it is for.
+    var renameEditor: (id: RenameEdit.ID, view: RenameEditorView)?
+    package var contextMenuHost: ContextMenuHost?
+    /// Replaced by tests, which must not open a menu.
+    var popUpMenu: @MainActor (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
+        menu.popUp(positioning: nil, at: point, in: view)
+    }
     /// The row to scroll to as soon as it has arrived.
     private var pendingAnchor: FileName?
     /// While a column before that of the tab's folder is read for the first time: the folder that leads to the next column
@@ -99,13 +114,22 @@ public class FileViewController: NSViewController, FileView {
             self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification,
             object: scrollView.contentView)
         connectKeyboard()
+        connectContextMenu()
         observeSelection()
         observeActivePane()
         if folder === tab { observeParentRow() }
         takeBaseline()
+        observeRename()
+        observeBusyNames()
     }
 
     // MARK: - What the views do differently
+
+    /// Where the name of the row is drawn, in the content view.
+    func nameRect(ofRow row: Int) -> NSRect { content.frame(ofRow: row) }
+
+    var nameFont: NSFont { .systemFont(ofSize: NSFont.systemFontSize) }
+    var nameAlignment: NSTextAlignment { .natural }
 
     /// The size at which icons are drawn.
     var iconSize: CGFloat { 0 }
@@ -292,6 +316,7 @@ public class FileViewController: NSViewController, FileView {
         if isComplete { keepsSelectionInView = false }
         recordScrollAnchor()
         loadIcons()
+        placeRenameEditor()
         onRowsChange?()
     }
 

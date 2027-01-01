@@ -556,7 +556,7 @@ struct Unit_FTP_Mapping {
     /// Only a `550` can mean that it is a folder.
     @Test func anotherRefusalOfDELE() async throws {
         try await play(old, "C: DELE /d/a b\nS: 450 Busy") { files in
-            await expect(.serverBusy) { try await files.remove(file) }
+            await expect(.serverBusy()) { try await files.remove(file) }
         }
     }
 
@@ -836,7 +836,7 @@ struct Unit_FTP_Mapping {
     // MARK: - Errors
 
     @Test(arguments: [
-        (425, VFSError.connectionLost), (426, .connectionLost), (450, .serverBusy), (452, .insufficientSpace),
+        (425, VFSError.connectionLost), (426, .connectionLost), (450, .serverBusy()), (452, .insufficientSpace),
         (500, .unsupported(operation: "RETR")), (501, .unsupported(operation: "RETR")),
         (502, .unsupported(operation: "RETR")), (504, .unsupported(operation: "RETR")),
         (503, .protocolViolation(detail: "the FTP server refused the order of the commands")),

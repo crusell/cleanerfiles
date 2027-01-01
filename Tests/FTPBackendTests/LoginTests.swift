@@ -96,9 +96,9 @@ struct Transcript_FTP_Login {
     // MARK: - Refusals
 
     @Test(arguments: [
-        ("S: 421 Too many users", VFSError.serverBusy),
-        ("S: 220 Ready\nC: USER demo\nS: 421 Too many users", .serverBusy),
-        ("S: 220 Ready\nC: USER demo\nS: 331 Password\nC: PASS secret\nS: 421 Too many users", .serverBusy),
+        ("S: 421 Too many users", VFSError.serverBusy()),
+        ("S: 220 Ready\nC: USER demo\nS: 421 Too many users", .serverBusy()),
+        ("S: 220 Ready\nC: USER demo\nS: 331 Password\nC: PASS secret\nS: 421 Too many users", .serverBusy()),
         ("S: 220 Ready\nC: USER demo\nS: 332 Account", .authenticationFailed(reason: "account required")),
         (
             "S: 220 Ready\nC: USER demo\nS: 331 Password\nC: PASS secret\nS: 332 Account",
@@ -118,7 +118,7 @@ struct Transcript_FTP_Login {
             .other(domain: "ftp", code: 599, message: "login refused")
         ),
         ("S: 220 Ready\nC: USER demo\nS: 331 Password\nC: PASS secret\nS: close", .connectionLost),
-        ("S: 450 Try later", .serverBusy),
+        ("S: 450 Try later", .serverBusy()),
         ("S: 530 Not from your address", .authenticationFailed(reason: "Not from your address")),
         ("S: 554 Go away\nS: close", .other(domain: "ftp", code: 554, message: "Go away")),
         ("S: 554 Go away", .other(domain: "ftp", code: 554, message: "Go away")),

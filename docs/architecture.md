@@ -424,7 +424,8 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
     case insufficientSpace, quotaExceeded, nameInvalid(String), readOnly
     case unsupported(operation: String)
     case authenticationFailed(reason: String), hostKeyRejected, certificateRejected(reason: String)
-    case connectionLost, timedOut, serverBusy            // retryable
+    case connectionLost, timedOut                        // retryable, as the next
+    case serverBusy(retryAfter: Int? = nil)              // the seconds that the server stated, transfers.md section 8
     case hostNotFound(String), connectionRefused         // connect-time failures; retried only by the pool's reconnect back-off
     case cancelled
     case protocolViolation(detail: String)               // server sent something we cannot parse
@@ -472,7 +473,7 @@ Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-mo
 - `EngineClient.updates` reports events and changes of `EngineStatus` in one order: `idle`, `starting`, `waiting` (no answer to `hello` for 1 s), `running`, `interrupted` and `stopped` (three crashes within 60 s: every request fails with `connectionLost` until `allowRelaunch()`, which is Try Again).
 - **One owner type in each process** creates sessions and cancels each one before releasing it. Releasing an active `XPCSession` without `cancel` ends the process with a trap.
 - XPC ends a session only when its outstanding replies have arrived. `EngineClient.close()` therefore sends `cancelRequest` for every running request before it cancels the session; the requests fail with `cancelled`. A listing keeps its session, so the last stream can release the session inside the session's own handler, which is safe (`XPC_Engine_Lifetime`).
-- A `hello` that is not answered within 15 s ends its session, and the requests that waited for it fail with `timedOut`. The next request makes a new session. A client that the app has closed fails every later request with `connectionLost`. `EngineClient.renewSession()` ends the session but not the client: running requests fail with `cancelled`, the status becomes `idle`, no crash is counted, and the next request makes a new session, whose `hello` opens a halted queue again.
+- A `hello` that is not answered within 15 s ends its session, and the requests that waited for it fail with `timedOut`. The next request makes a new session. A client that the app has closed fails every later request with `connectionLost`. `EngineClient.renewSession()` ends the session but not the client: running requests fail with `cancelled`, the status becomes `idle`, no crash is counted, and the next request makes a new session, whose `hello` opens a halted queue again. When the new session runs, `PromptCoordinator` sends `connect` again for each connection that is not disconnected, with a background origin.
 - The engine exits 2 s after its last session has gone, or later if transfers still run or the journal still waits for the disk (section 2, rule 5). A session that opens before the queue has begun to end finds it untouched; one that opens later stops the exit, and its `hello` opens the queue again. An engine that cannot create its runtime directory or its listener logs the error and exits with status 1, without a crash report.
 - launchd holds the relaunch of a service that ended less than 10 s after it started, until those 10 s have passed. The request waits; it does not fail. So the recovery limit depends on the age of the engine that ended:
 

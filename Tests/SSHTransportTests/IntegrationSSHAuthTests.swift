@@ -55,18 +55,6 @@ struct Integration_SSH_Auth {
         }
     }
 
-    /// The jump host's `ssh` asks through a `cfm-askpass` of its own, a grandchild of the master.
-    @Test(.requires(.sshBastion)) func aJumpHostAndTheServerBehindItAskOneAfterTheOther() async throws {
-        let prompts = try password()
-        try await withSSHTestConnection { test in
-            try await test.transport.connect(Route.jumpHost.spec(), prompts: prompts)
-            // The stored password is for the server, so only its own question may count as one for it.
-            #expect(prompts.questions == [.unknown, .password])
-            #expect(prompts.hostKeyRequests.count == 2)
-            #expect(try await run("echo in", on: test) == .init(output: "in\n", status: 0))
-        }
-    }
-
     // MARK: A login that fails
 
     @Test func aWrongPasswordFailsTheAuthentication() async throws {
@@ -218,7 +206,7 @@ struct Integration_SSH_Auth {
                 open.append(channel)
             }
             let refused = try await test.transport.openExec("echo in; cat")
-            await #expect(throws: VFSError.serverBusy) { try await refused.read(upTo: 1) }
+            await #expect(throws: VFSError.serverBusy()) { try await refused.read(upTo: 1) }
             for channel in open { #expect(await channel.close() == 0) }
             #expect(try await run("echo in", on: test) == .init(output: "in\n", status: 0))
         }

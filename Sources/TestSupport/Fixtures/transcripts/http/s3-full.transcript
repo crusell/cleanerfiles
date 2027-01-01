@@ -1,0 +1,11 @@
+# http/s3-full.transcript: a store without room for an object (RFC 4918, section 11.5).
+# Source: written by hand from the RFC. Not from a running server.
+
+C: PUT /b/f HTTP/1.1
+C: Authorization: *
+C: Content-Length: 5
+C:
+C: hello
+S: HTTP/1.1 507 Insufficient Storage
+S: Content-Length: 0
+S:

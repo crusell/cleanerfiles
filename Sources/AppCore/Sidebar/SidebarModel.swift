@@ -161,6 +161,14 @@ public final class SidebarModel {
         }
     }
 
+    // MARK: - Connections
+
+    /// Throws when the library could not be read.
+    func savedConnections() async throws -> Set<ConnectionID> {
+        guard let library = await library.value else { throw CocoaError(.fileReadUnknown) }
+        return Set(await library.contents.connections.map(\.id))
+    }
+
     // MARK: - Opening
 
     /// Where the item leads now. Stores the new place of a favourite that was renamed or moved. nil when there is no such

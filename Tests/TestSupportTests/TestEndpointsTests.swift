@@ -49,7 +49,7 @@ struct Unit_VFS_TestEndpoints {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let script = try String(contentsOf: root.appending(path: "scripts/test-servers"), encoding: .utf8)
         let servers: [TestServer] = [
-            .sshMain, .sshBastion, .sshSwap, .sshNoSFTP, .sshDropbear, .ftpMain,
+            .sshMain, .sshBastion, .sshBastionNoForward, .sshTOTP, .sshSwap, .sshNoSFTP, .sshDropbear, .ftpMain,
             .s3Main, .s3Second, .davApache, .davApacheDigest, .davApacheTLS, .davNginx, .davHacdias, .davSFTPGo,
             .davNextcloud, .tlsSelfSigned, .tlsWrongHost, .tlsExpired, .tls12Only, .tls13Only,
         ]
