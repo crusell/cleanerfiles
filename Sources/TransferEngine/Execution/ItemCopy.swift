@@ -459,7 +459,13 @@ private struct Attempt {
             }
             let destination = self.destination
             try await create(isTemporary, check) {
-                try await destination.createSymlink(at: target, target: text)
+                do {
+                    try await destination.createSymlink(at: target, target: text)
+                } catch VFSError.unsupported(operation: "createSymlink") {
+                    // Only the request shows it: SFTP has links, but SFTPGo makes none. Another operation in the error
+                    // means that nothing can be made there, which is a failure.
+                    throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped)
+                }
             }
             if removesSource {
                 try await verifyLink(target, isTemporary, text)

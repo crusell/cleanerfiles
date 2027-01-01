@@ -407,6 +407,7 @@ extension Unit_SFTP_FileIO {
         await expect(.connectionLost) { try await sink.finish() }
         try await sink.abortInTime()
         #expect(!setup.gaps.contains(target))
+        #expect(await !sink.leavesGap)
 
         let next = try await Setup(server: setup.server, gaps: setup.gaps)
         setup.server.override = nil
@@ -441,6 +442,7 @@ extension Unit_SFTP_FileIO {
         try await sink.abortInTime()
         try await sink.abortInTime()
         #expect(setup.content == pattern(10))
+        #expect(await !sink.leavesGap)
         await expect(.unsupported(operation: "write")) { try await sink.write(pattern(1)) }
         await expect(.unsupported(operation: "finish")) { try await sink.finish() }
         try await setup.expectClosed()
@@ -468,6 +470,7 @@ extension Unit_SFTP_FileIO {
         setup.channel.send(.status(id: id, code: .failure, text: nil))
         try await withDeadline(.seconds(30)) { await aborting.value }
         #expect(setup.gaps.contains(target))
+        #expect(await sink.leavesGap)
         #expect(setup.closes == 1)
         #expect(setup.kinds.last == "CLOSE")
     }
@@ -479,6 +482,7 @@ extension Unit_SFTP_FileIO {
         let setup = try await Setup()
         let sink = try await setup.abortedTooEarly()
         #expect(setup.gaps.contains(target))
+        #expect(await sink.leavesGap, "Its ending still waits for replies")
         let sent = setup.requests.count
         await expect(.unsupported(operation: "resume")) {
             try await setup.open(WriteOptions(mode: .resume(at: 4)))

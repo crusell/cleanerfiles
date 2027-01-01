@@ -198,6 +198,9 @@ actor SFTPFileSink: ByteSink {
         if await !upload.session.pipeline.endsInTime(ending) { upload.giveUp() }
     }
 
+    /// Also while the ending still waits for replies: the engine may quit before they come, and the record with it.
+    var leavesGap: Bool { upload.isRecorded }
+
     /// Waits for the reply to the oldest piece, so the first refusal found is the one with the lowest offset.
     private func acknowledge(_ piece: SFTPUpload.Piece, in phase: SFTPUpload.Phase) async throws {
         let reply = try await piece.reply.value()
@@ -389,6 +392,9 @@ private final class SFTPUpload: Sendable {
         // An ending that was faster than the cancellation has left no failure.
         return state.withLock { $0.failure } ?? (Task.isCancelled ? .cancelled : .unsupported(operation: operation))
     }
+
+    /// What the next `.resume(at:)` would find in SFTPGapRecord.
+    var isRecorded: Bool { gaps.contains(path) }
 
     // MARK: The ending
 

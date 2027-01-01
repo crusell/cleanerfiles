@@ -1094,6 +1094,18 @@ struct Unit_SFTP_Mapping {
         #expect(setup.wire.count == 1)
     }
 
+    /// The transfer engine skips a link for this error and no other.
+    @Test func aServerThatMakesNoLinksSaysSo() async throws {
+        let setup = try await MappingSetup(extensions: all)
+        setup.server.override = { request in
+            guard wire(request).hasPrefix("SYMLINK"), let id = request.id else { return nil }
+            return .reply(.status(id: id, code: .unsupported, text: nil))
+        }
+        await expect(.unsupported(operation: "createSymlink")) {
+            try await setup.fileSystem.createSymlink(at: target, target: "a")
+        }
+    }
+
     /// DATA answers nothing but READ.
     @Test(arguments: Operation.allCases)
     func aReplyOfTheWrongTypeEndsTheSession(_ operation: Operation) async throws {

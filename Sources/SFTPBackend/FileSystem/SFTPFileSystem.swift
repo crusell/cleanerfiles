@@ -254,8 +254,13 @@ package final class SFTPFileSystem: FileSystem {
         try refuseSplitNames(path)
         guard try await existing(path) == nil else { throw VFSError.alreadyExists(path) }
         let (link, extensions) = (path.sftpBytes, session.extensions)
-        try await pipeline.change(path, "SYMLINK") {
-            extensions.symlinkRequest(id: $0, target: Array(target.utf8), link: link)
+        do {
+            try await pipeline.change(path, "SYMLINK") {
+                extensions.symlinkRequest(id: $0, target: Array(target.utf8), link: link)
+            }
+        } catch VFSError.unsupported {
+            // The transfer engine looks for this name: it then skips the link.
+            throw VFSError.unsupported(operation: "createSymlink")
         }
     }
 

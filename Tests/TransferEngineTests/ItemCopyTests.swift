@@ -538,6 +538,27 @@ struct Unit_Transfer_DataPathCopy {
         #expect(recorded.calls.map(\.operation) == [.capabilities])
     }
 
+    /// SFTPGo: the protocol has links, and only the request shows that the server makes none (protocols.md section 4.6).
+    @Test(arguments: [false, true], [false, true])
+    func aLinkIsSkippedWhereTheServerRefusesToMakeOne(replaces: Bool, removesSource: Bool) async throws {
+        let source = try await fromAndTo(partSize: chunk)
+        try await source.createSymlink(at: path("from/file"), target: "elsewhere")
+        let destination = try await fromAndTo(far, partSize: chunk)
+        if replaces { try await destination.writeFile(path("to/file"), Data("old".utf8)) }
+        var recorded = RecordingFileSystem(destination)
+        recorded.unsupported = [.createSymlink]
+        var setup = try setup(source, recorded)
+        setup.kind = .symlink
+        setup.policy = .overwrite
+        setup.removesSource = removesSource
+        #expect(try await raised { try await setup.run() } == .skip(warning: "symlinkSkipped"))
+        #expect(recorded.calls(.createSymlink).count == 1)
+        #expect(setup.item.tempName == nil)
+        #expect(try await source.names(in: "from") == ["file"])
+        #expect(try await destination.names(in: "to") == (replaces ? ["file"] : []))
+        if replaces { #expect(try await destination.readAll(path("to/file")) == Data("old".utf8)) }
+    }
+
     @Test(arguments: [(64 << 20, true), (64 << 20 - 1, false)] as [(UInt64, Bool)])
     func aLargeFileNeedsSpaceBeforeItIsWritten(size: UInt64, isChecked: Bool) async throws {
         let source = SyntheticFileSystem(files: [FileName(raw: Data("big".utf8)): size], seed: 1)
