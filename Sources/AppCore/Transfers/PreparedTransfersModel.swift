@@ -385,7 +385,7 @@ import VFS
         }
     }
 
-    /// Returns when the file has been read and everything is in it. For tests.
+    /// Returns when the file has been read and everything is in it, or that has failed.
     func saved() async {
         await loading?.value
         await saving?.value

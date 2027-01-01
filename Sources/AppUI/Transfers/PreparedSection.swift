@@ -11,10 +11,8 @@ struct PreparedSection: View {
 
     @Bindable var prepared: PreparedTransfersModel
     let start: () -> Void
-    /// The items of the Lists menu.
-    var lists: [Command] = []
-    var listState: (Command) -> CommandState = { _ in .enabled }
-    var perform: (Command) -> Void = { _ in }
+    /// The one that it is in, for the Lists menu.
+    var window: WindowModel?
     var onFocusChange: (Bool) -> Void = { _ in }
 
     @FocusState private var listHasFocus
@@ -71,16 +69,7 @@ struct PreparedSection: View {
             }
             .fixedSize()
             .disabled(prepared.isStarting)
-            Menu(TransferListTexts.menu) {
-                ForEach(lists, id: \.self) { command in
-                    if command == .manageTransferLists { Divider() }
-                    let state = listState(command)
-                    Button(command.title) { perform(command) }.disabled(!state.isEnabled)
-                        .help(state.disabledReason.flatMap(TransferListTexts.reason) ?? "")
-                    if command == .saveTransferList { Divider() }
-                }
-            }
-            .fixedSize()
+            if let window { TransferListsMenu(window: window) }
             // Return belongs to the panes and to the table below, so it is not the key of this button.
             Button(Self.go, action: start).buttonStyle(.borderedProminent).disabled(prepared.isStarting)
         }

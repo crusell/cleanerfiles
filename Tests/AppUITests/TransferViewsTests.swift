@@ -184,7 +184,7 @@ struct Unit_App_TransferViews {
     func transferLists() async throws {
         let panel = await Panel()
         let prepared = try #require(panel.window.model.prepared)
-        #expect(rendered(SaveListView(prepared: prepared, close: {})).height > 0)
+        #expect(rendered(SaveListView(prepared: prepared, save: { _, _ in }, close: {})).height > 0)
         #expect(rendered(ManageListsView(prepared: prepared, close: {})).height > 0)
 
         let reasons: [CommandState.DisabledReason] = [
@@ -200,6 +200,7 @@ struct Unit_App_TransferViews {
         #expect(Set(texts).count == texts.count)
         for text in texts { expectText(text) }
         #expect(texts[8].contains("Site") && texts[9].contains("Site"))
+        #expect(rendered(TransferListsMenu(window: panel.window.model)).height > 0)
         #expect(Command.openTransferList("Site").title.contains("Site"))
     }
 

@@ -656,7 +656,9 @@ struct Unit_App_TransferLists {
             #expect(prepared.refusalToSave == .nothingPrepared)
             prepared.add(.copy, [try location("left", "a")], to: try location("right"))
             prepared.add(.move, [try location("left", "b")], to: try location("right"))
-            #expect(throws: PreparedTransfersModel.ListRefusal.moveIsPrepared) { try prepared.saveList(as: "x") }
+            #expect(throws: PreparedTransfersModel.ListRefusal.cannotSave(.moveIsPrepared)) {
+                try prepared.saveList(as: "x")
+            }
             prepared.setOperation(.copy, of: prepared.groups[1].id)
             #expect(throws: PreparedTransfersModel.ListRefusal.nameIsEmpty) { try prepared.saveList(as: " ") }
             try prepared.saveList(as: "x")
@@ -703,6 +705,26 @@ struct Unit_App_TransferLists {
         }
     }
 
+    @Test func aListThatCannotBeWrittenShowsThePanel() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            try window.saveTransferList(as: "Site", replacing: false)
+            await journey.prepared.saved()
+            await mainActorTurns()
+            #expect(window.bottomPanel.tab == nil)
+
+            // A file where the folder should be.
+            journey.remove()
+            try Data().write(to: journey.folder)
+            try window.saveTransferList(as: "Site", replacing: true)
+            try window.saveTransferList(as: "Other", replacing: false)
+            await journey.prepared.saved()
+            await mainActorTurns()
+            #expect(window.bottomPanel.tab == .transfers && journey.prepared.problem == .notSaved)
+        }
+    }
+
     /// It would be gone at the next launch.
     @Test func nothingIsSavedAsAListWhenTheFileIsNotRead() async throws {
         try await withJourney { journey in
@@ -711,9 +733,10 @@ struct Unit_App_TransferLists {
                 to: journey.folder.appending(path: "transfer-lists.json"))
             try await journey.restart()
             journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
-            #expect(throws: PreparedTransfersModel.ListRefusal.listsAreNotRead) {
+            #expect(throws: PreparedTransfersModel.ListRefusal.cannotSave(.listsAreNotRead)) {
                 try journey.prepared.saveList(as: "x")
             }
+            #expect(try await window(journey).state(of: .manageTransferLists) == .disabled(.listsAreNotRead))
         }
     }
 
@@ -741,13 +764,16 @@ struct Unit_App_TransferLists {
     @Test func theCommandsOpenTheSheetsAndTheLists() async throws {
         try await withJourney { journey in
             let window = try await window(journey)
-            #expect(window.commands(inSubmenu: "server.transferLists") == [.saveTransferList, .manageTransferLists])
+            #expect(
+                window.commands(inSubmenu: "server.transferLists", or: MenuBar.transferLists) == [
+                    .saveTransferList, .manageTransferLists,
+                ])
             #expect(window.state(of: .saveTransferList) == .disabled(.nothingPrepared))
             #expect(window.state(of: .manageTransferLists) == .disabled(.noTransferLists))
 
             try save("a", as: "Site", journey.prepared)
             #expect(
-                window.commands(inSubmenu: "server.transferLists")
+                window.commands(inSubmenu: "server.transferLists", or: MenuBar.transferLists)
                     == [.saveTransferList, .openTransferList("Site"), .manageTransferLists])
             journey.prepared.add(.move, [try location("left", "b")], to: try location("right"))
             #expect(window.state(of: .saveTransferList) == .disabled(.moveIsPrepared))
@@ -769,9 +795,11 @@ struct Unit_App_TransferLists {
             let window = try await window(journey)
             window.panes.first.currentTab.selection = Selection(names: [name("a")])
             window.keyFocus = .fileView
-            window.transferListSheet = .save
+            window.transferListSheetIsShown = true
             #expect(window.menuState(of: .trashOrDelete) == .disabled(.keyIsInUse))
-            window.transferListSheet = nil
+            let list = window.menuState(of: .setViewMode(.list))
+            #expect(list.isChecked && !list.isEnabled)
+            window.transferListSheetIsShown = false
             #expect(window.menuState(of: .trashOrDelete) == .enabled)
         }
     }

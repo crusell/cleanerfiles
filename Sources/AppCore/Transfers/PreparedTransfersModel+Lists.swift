@@ -4,21 +4,17 @@ import Foundation
 /// The lists that the user has saved (transfers.md section 5.1).
 extension PreparedTransfersModel {
     public enum ListRefusal: Error, Equatable, Sendable {
-        /// Or Go is under way.
-        case nothingPrepared
-        /// The source of a move would be gone the next time.
-        case moveIsPrepared
-        /// The file could not be read, or not yet, and so the list would not be kept.
-        case listsAreNotRead
+        case cannotSave(CommandState.DisabledReason)
         case nameIsEmpty
         /// Another list has it.
         case nameIsTaken
     }
 
     /// Why what is prepared cannot be saved as a list now.
-    public var refusalToSave: ListRefusal? {
+    public var refusalToSave: CommandState.DisabledReason? {
         if entries.isEmpty || isStarting { return .nothingPrepared }
-        if entries.contains(where: { $0.operation == .move }) { return .moveIsPrepared }
+        // The source of a move would be gone the next time.
+        if groups.contains(where: { $0.id.operation == .move }) { return .moveIsPrepared }
         return canKeepLists ? nil : .listsAreNotRead
     }
 
@@ -30,7 +26,7 @@ extension PreparedTransfersModel {
 
     /// `replacing`: the user has agreed to replace the list that has the name.
     public func saveList(as name: String, replacing: Bool = false) throws(ListRefusal) {
-        if let refusalToSave { throw refusalToSave }
+        if let refusalToSave { throw .cannotSave(refusalToSave) }
         let name = Self.trimmed(name)
         if name.isEmpty { throw .nameIsEmpty }
         if !replacing, savedList(named: name) != nil { throw .nameIsTaken }

@@ -7,8 +7,7 @@ public enum MenuBar {
 
     public enum Item: Hashable, Sendable {
         case command(Command)
-        /// The identifier stands for the title. If the window has commands for it (`commands(inSubmenu:)`), those are shown
-        /// instead.
+        /// The identifier stands for the title. `WindowModel.commands(inSubmenu:or:)` has what is shown.
         case submenu(String, [Command])
     }
 
@@ -59,13 +58,16 @@ public enum MenuBar {
                 commands(.disconnect, .reconnect, .openTerminalHere),
                 commands(.synchroniseFolders) + [.submenu("server.runSyncPreset", [])],
                 commands(.startPreparedTransfers)
-                    + [.submenu("server.transferLists", [.saveTransferList, .manageTransferLists])]
+                    + [.submenu("server.transferLists", transferLists)]
                     + commands(.pauseAllTransfers, .resumeAllTransfers, .clearCompletedTransfers),
             ]
         case .window: [commands(.showPreviousTab, .showNextTab, .moveTabToOtherPane, .moveTabToNewWindow)]
         case .help: [commands(.help, .keyboardShortcuts)]
         }
     }
+
+    /// The saved lists come between them.
+    public static let transferLists = [Command.saveTransferList, .manageTransferLists]
 
     private static let sortBy = Item.submenu(
         "view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))
@@ -108,14 +110,14 @@ extension WindowModel {
     /// Where the keys of the window go.
     public enum KeyFocus: Sendable { case fileView, text, elsewhere }
 
-    /// The items of a submenu that change with the app. Empty also when the task that builds it is still to come.
-    public func commands(inSubmenu id: String) -> [Command] {
+    /// The items of a submenu: the fixed ones, and those that change with the app. Empty also when the task that builds it
+    /// is still to come.
+    public func commands(inSubmenu id: String, or fixed: [Command] = []) -> [Command] {
         switch id {
         case "go.location": recentFolders.locations.map(Command.go)
         case "server.transferLists":
-            [.saveTransferList] + (prepared?.savedLists ?? []).map { .openTransferList($0.name) }
-                + [.manageTransferLists]
-        default: []
+            fixed.prefix(1) + (prepared?.savedLists ?? []).map { .openTransferList($0.name) } + fixed.dropFirst()
+        default: fixed
         }
     }
 
@@ -124,7 +126,10 @@ extension WindowModel {
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
         // The sheet has the keyboard, and the file view behind it still counts as focused.
-        if state.isEnabled, transferListSheet != nil { return .disabled(.keyIsInUse) }
+        if state.isEnabled, transferListSheetIsShown {
+            state.disabledReason = .keyIsInUse
+            return state
+        }
         guard state.isEnabled, let chord = KeyBindingTable.cleaner.chords(for: command).first else { return state }
         let isTaken =
             switch chord.key {

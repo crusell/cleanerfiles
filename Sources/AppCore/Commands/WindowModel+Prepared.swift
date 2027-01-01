@@ -31,19 +31,30 @@ extension WindowModel {
         bottomPanel.tab = .transfers
     }
 
+    /// If the file cannot be written, the panel says so.
+    public func saveTransferList(as name: String, replacing: Bool) throws(PreparedTransfersModel.ListRefusal) {
+        guard let prepared else { return }
+        try prepared.saveList(as: name, replacing: replacing)
+        Task {
+            await prepared.saved()
+            if prepared.problem == .notSaved { bottomPanel.tab = .transfers }
+        }
+    }
+
     func stateForLists(_ command: Command) -> CommandState {
         guard let prepared else { return .disabled(.notAvailableYet) }
         let reason: CommandState.DisabledReason? =
             switch command {
-            case .saveTransferList:
-                switch prepared.refusalToSave {
-                case .moveIsPrepared: .moveIsPrepared
-                case .listsAreNotRead: .listsAreNotRead
-                case .nothingPrepared, .nameIsEmpty, .nameIsTaken: .nothingPrepared
-                case nil: nil
-                }
+            case .saveTransferList: prepared.refusalToSave
             case .openTransferList: prepared.isStarting ? .nothingPrepared : nil
-            default: prepared.savedLists.isEmpty ? .noTransferLists : nil
+            default:
+                if !prepared.canKeepLists {
+                    .listsAreNotRead
+                } else if prepared.savedLists.isEmpty {
+                    .noTransferLists
+                } else {
+                    nil
+                }
             }
         return CommandState(disabledReason: reason)
     }

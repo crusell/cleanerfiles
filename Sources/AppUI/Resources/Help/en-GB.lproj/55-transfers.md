@@ -35,11 +35,11 @@ If you often copy the same files to the same folders, save them as a list.
 
 1. Prepare the copies and choose what happens **If a file exists**, for example Replace.
 2. Choose **Server › Transfer Lists › Save as List…** and type a name. If a list has that name already, CleanerFiles asks before it replaces it.
-3. Later, choose the name in the same menu. Its items are added to "Prepared", with the same choice for files that exist. Press **Go** when you have looked at them.
+3. Later, choose the name in the same menu. Its items are added to "Prepared", and the choice for files that exist is that of the list, also for what you had prepared before. Press **Go** when you have looked at them.
 
 The list keeps where the files are, not the files themselves, so Go copies them as they are then. A list holds copies only. Opening it does not change it.
 
-To rename or delete a list, choose **Server › Transfer Lists › Manage Lists…**. Deleting a list does not touch the files. The button **Lists** in the transfer panel has the same menu.
+To rename or delete a list, choose **Server › Transfer Lists › Manage Lists…**. Deleting a list does not touch the files. While something is prepared, the button **Lists** in the transfer panel has the same menu.
 
 ## Watch the transfers
 

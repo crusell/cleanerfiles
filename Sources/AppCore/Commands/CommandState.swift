@@ -17,6 +17,7 @@ public struct CommandState: Equatable, Sendable {
         case nothingPrepared
         /// A list holds copies only.
         case moveIsPrepared
+        /// The file could not be read, or not yet, and so a new list would not be kept.
         case listsAreNotRead
         case noTransferLists
         /// The last undo or redo has not ended.
