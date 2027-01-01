@@ -301,7 +301,7 @@ private struct Transfer {
             let error = vfsError(error)
             abandon(error)
             var reply: Reply?
-            if error != .cancelled, error != .timedOut, !error.isCertificateRejection {
+            if error != .cancelled, error != .timedOut, await data.certificateError() == nil {
                 // The server can say why it closed the data connection.
                 reply = try? await finalReply()
             }

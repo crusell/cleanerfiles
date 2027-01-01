@@ -112,9 +112,10 @@ import VFS
     @discardableResult
     func run(
         _ operation: JobSpec.Operation, _ items: [JobItem], _ state: JobState = .completed,
-        from window: WindowID? = nil
+        _ policy: ConflictPolicy = .ask, from window: WindowID? = nil
     ) async throws -> JobID {
-        let id = try await transfers.submit(JobSpec(operation: operation), from: window ?? self.window.id)
+        let spec = JobSpec(operation: operation, conflictPolicy: policy)
+        let id = try await transfers.submit(spec, from: window ?? self.window.id)
         await transfers.listed()
         end(id, items, state)
         try await settle()
@@ -164,6 +165,17 @@ private func back(_ sources: [SourceRef], to folder: String) throws -> JobSpec {
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_Undo {
     // MARK: - Reverse jobs
+
+    /// A prepared move can replace without a question. What it would replace now need not be the same item.
+    @Test func redoAsksAboutWhatIsThere() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [try item(.moveByRename, ["a", "x"], ["b", "x"])], .completed, .overwrite)
+        let undone = try await bench.press(.undo)
+        bench.end(undone, [try item(.moveByRename, ["b", "x"], ["a", "x"])])
+        try await bench.settle()
+        _ = try await bench.press(.redo)
+        #expect(bench.specs.map(\.conflictPolicy) == [.overwrite, .ask, .ask])
+    }
 
     @Test func aMoveGoesBackAndIsDoneAgain() async throws {
         let bench = try Bench()

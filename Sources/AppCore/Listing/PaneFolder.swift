@@ -93,7 +93,9 @@ public final class PaneFolder {
         let sleep: @Sendable (Duration) async throws -> Void = { try await clock.sleep(for: $0) }
         self.now = now
         self.sleep = sleep
-        columnListings = ColumnListings(services: services, now: now, sleep: sleep)
+        columnListings = ColumnListings(services: services, now: now, sleep: sleep) { [weak window] in
+            window?.folderSizes?.drop(around: $0)
+        }
 
         follow(since: .zero)
         followColumns()
@@ -396,6 +398,11 @@ public final class PaneFolder {
         if let visit, isCurrent(visit) {
             visit.tab.listingChanged()
             window.fileCommands.listingChanged(in: visit.tab)
+            // The second is a listing from the start, as after a reconnect.
+            if update.isRefreshing || visit.isRecorded && update.state == .loading {
+                window.folderSizes?.drop(around: visit.location)
+            }
+            window.inspector?.listingChanged(in: visit.tab)
         }
         var summary = summary
         summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)

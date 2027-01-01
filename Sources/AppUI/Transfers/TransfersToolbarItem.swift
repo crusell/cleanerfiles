@@ -56,7 +56,8 @@ struct TransfersToolbarItem: View {
     func content(of transfers: TransferQueueModel) -> TransfersToolbarContent {
         TransfersToolbarContent(
             totals: transfers.coarseTotals, failed: transfers.count(.failed),
-            needsDecision: transfers.needsDecision, hasProblem: !transfers.problems.isEmpty,
+            needsDecision: transfers.needsDecision,
+            hasProblem: !transfers.problems.isEmpty || window.prepared?.problem != nil,
             connectionNeedsAttention: coordinator?.needsAttention ?? false)
     }
 
@@ -75,7 +76,7 @@ struct TransfersToolbarItem: View {
         .accessibilityLabel(Command.showTransfers.title)
         .accessibilityValue(content.value)
         .popover(isPresented: $showsSummary, arrowEdge: .bottom) {
-            TransfersPopover(transfers: transfers) {
+            TransfersPopover(transfers: transfers, prepared: window.prepared, start: window.startPrepared) {
                 showsSummary = false
                 window.bottomPanel.tab = .transfers
                 window.bottomPanelHasFocus = true
@@ -117,6 +118,8 @@ struct TransfersPopover: View {
     }
 
     let transfers: TransferQueueModel
+    var prepared: PreparedTransfersModel?
+    var start: () -> Void = {}
     let showAll: () -> Void
 
     static func rows(of transfers: TransferQueueModel) -> [Row] {
@@ -126,7 +129,10 @@ struct TransfersPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let rows = Self.rows(of: transfers)
-            let problems = transfers.problems.map { TransfersBanner($0).title }
+            let problems =
+                (prepared?.problem.map { [TransfersBanner($0).title] } ?? [])
+                + transfers.problems.map { TransfersBanner($0).title }
+            if let prepared { PreparedSummary(prepared: prepared, start: start) }
             // The panel says more and has the buttons.
             ForEach(problems, id: \.self) { title in
                 Label {

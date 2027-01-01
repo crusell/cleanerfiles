@@ -62,6 +62,11 @@ public struct LibraryContents: Equatable, Sendable {
     }
 
     /// Sorted by `sortIndex`, ties by array position.
+    public var sortedGroups: [ConnectionGroup] {
+        groups.positions(by: \.sortIndex) { _ in true }.map { groups[$0] }
+    }
+
+    /// Sorted by `sortIndex`, ties by array position.
     public var sortedFavourites: [FavouriteFolder] {
         favourites.positions(by: \.sortIndex) { _ in true }.map { favourites[$0] }
     }

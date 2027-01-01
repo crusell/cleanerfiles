@@ -178,6 +178,11 @@ public final class TabModel {
         return rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
     }
 
+    /// What a command acts on.
+    var selectedLocations: [Location] {
+        selectedEntries.compactMap(path(of:)).map { Location(fileSystem: location.fileSystem, path: $0) }
+    }
+
     // MARK: - Parent row
 
     /// Empties the selection and moves the keyboard to the parent row.

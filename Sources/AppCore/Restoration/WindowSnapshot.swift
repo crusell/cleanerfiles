@@ -38,6 +38,8 @@ struct WindowSnapshot: Codable, Equatable {
     var showsTabBar: Bool
     var showsHiddenFiles: Bool
     var sidebarVisible: Bool
+    /// nil in a snapshot of a version that had no inspector.
+    var inspectorVisible: Bool?
     /// nil in a snapshot of a version that had no bottom panel.
     var bottomPanel: BottomPanelState?
     var first: Pane
@@ -62,6 +64,7 @@ struct WindowSnapshot: Codable, Equatable {
         showsTabBar = window.showsTabBar
         showsHiddenFiles = window.showsHiddenFiles
         sidebarVisible = window.sidebarVisible
+        inspectorVisible = window.inspectorVisible
         bottomPanel = window.bottomPanel
         first = Pane(window.panes.first)
         second = Pane(window.panes.second)
@@ -119,6 +122,7 @@ extension WindowModel {
         showsTabBar = snapshot.showsTabBar
         showsHiddenFiles = snapshot.showsHiddenFiles
         sidebarVisible = snapshot.sidebarVisible
+        if let isVisible = snapshot.inspectorVisible { inspectorVisible = isVisible }
         if let panel = snapshot.bottomPanel { bottomPanel = panel }
     }
 }

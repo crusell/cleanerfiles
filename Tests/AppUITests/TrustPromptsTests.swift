@@ -79,6 +79,66 @@ private func content(_ request: HostKeyRequest) -> HostKeySheetContent {
     HostKeySheetContent(request, locale: britain, timeZone: .gmt)
 }
 
+/// A certificate sheet with its guard on a clock of the test.
+@MainActor private final class CertificateFixture {
+    let clock = ManualClock()
+    let inputGuard: InputGuard
+    private(set) var decisions: [CertificateDecision] = []
+    private(set) var panel: NSPanel!
+
+    init(_ request: CertificateRequest, confirming: Bool = false) {
+        inputGuard = InputGuard(clock: clock)
+        panel = .neverShown(
+            CertificateSheet(
+                request: request, inputGuard: inputGuard, confirming: confirming,
+                answer: { [unowned self] in decisions.append($0) }))
+    }
+
+    var elements: [AccessibleElement] { panel.elements }
+
+    func pressOtherKeys() {
+        for (characters, keyCode): (String, UInt16) in [(" ", 49), ("r", 15), ("c", 8), ("y", 16), ("\u{7f}", 51)] {
+            panel.press(characters, keyCode: keyCode)
+            panel.press(characters, keyCode: keyCode, modifiers: .command)
+        }
+        panel.press("\r", keyCode: 36, modifiers: .command)
+    }
+
+    func open() async throws {
+        inputGuard.start()
+        try await pass()
+    }
+
+    func pass() async throws {
+        await clock.waitForSleeper()
+        clock.advance(by: InputGuard.delay)
+        try await wait("The guard opens") { inputGuard.isOpen }
+        try await settle()
+    }
+
+    func settle() async throws {
+        try await Task.sleep(for: .milliseconds(100))
+    }
+}
+
+private let problems: [CertificateProblem] = [.untrustedIssuer, .hostNameMismatch, .notValidNow, .pinChanged]
+
+private func summary(_ subject: String = "web01.example.com", issuer: String = "Example CA") -> CertificateSummary {
+    CertificateSummary(
+        subject: subject, issuer: issuer, notBefore: Date(timeIntervalSince1970: 1_767_225_600),
+        notAfter: Date(timeIntervalSince1970: 1_798_761_600), sha256: Data((0..<32).map { $0 &* 9 }))
+}
+
+private func certificate(
+    _ problem: CertificateProblem, host: String = "web01.example.com", chain: [CertificateSummary] = [summary()]
+) -> CertificateRequest {
+    CertificateRequest(connection: ConnectionID(), host: host, port: 990, chain: chain, problem: problem)
+}
+
+private func content(_ request: CertificateRequest) -> CertificateSheetContent {
+    CertificateSheetContent(request, locale: britain, timeZone: .gmt)
+}
+
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(2)))
 struct Unit_App_TrustPrompts {
@@ -324,5 +384,183 @@ struct Unit_App_TrustPrompts {
         #expect(!inputGuard.isOpen)
         clock.advance(by: .milliseconds(250))
         try await wait("Open") { inputGuard.isOpen }
+    }
+
+    // MARK: - Certificates
+
+    private static let fingerprint =
+        "00 09 12 1B 24 2D 36 3F 48 51 5A 63 6C 75 7E 87 90 99 A2 AB B4 BD C6 CF D8 E1 EA F3 FC 05 0E 17"
+
+    @Test("A certificate sheet shows host, port, fingerprint, name, issuer and dates", arguments: problems)
+    func certificateContent(problem: CertificateProblem) {
+        let content = content(certificate(problem))
+        #expect(content.title.contains("\u{2068}web01.example.com\u{2069}"))
+        #expect(
+            content.leaf.map(\.value).prefix(4) == [
+                "\u{2068}web01.example.com\u{2069}, port 990", Self.fingerprint,
+                "“\u{2068}web01.example.com\u{2069}”", "“\u{2068}Example CA\u{2069}”",
+            ])
+        #expect(content.leaf.count == 6)
+        #expect(content.leaf[4].value.contains("2026") && content.leaf[5].value.contains("2027"))
+        #expect((content.confirmation != nil) == (problem == .pinChanged))
+        #expect((content.note?.contains("this connection only") == true) == (problem != .pinChanged))
+    }
+
+    @Test("Each problem has its own reason")
+    func certificateReasons() {
+        let bodies = problems.map { content(certificate($0)).body }
+        #expect(Set(bodies).count == 4)
+        #expect(bodies[0].contains("issued") && bodies[1].contains("another name"))
+        #expect(bodies[2].contains("expired") && bodies[3].contains("intercepting"))
+        #expect(content(certificate(.pinChanged)).title.contains("Has Changed"))
+    }
+
+    @Test("Names from a certificate are quoted, harmless and cut")
+    func certificateEscaping() {
+        let hostile = "a\r\n\u{07}\u{202E}\u{2028}\u{2069}b" + String(repeating: "x", count: 10_000)
+        let content = content(
+            certificate(.untrustedIssuer, host: hostile, chain: [summary(hostile, issuer: hostile)]))
+        let values = content.leaf.map(\.value) + content.chain.flatMap { $0.rows.map(\.value) }
+        for text in values + [content.title] {
+            #expect(
+                !text.unicodeScalars.contains {
+                    CharacterSet.newlines.union(.controlCharacters).contains($0) && $0 != "\u{2068}"
+                        && $0 != "\u{2069}"
+                })
+            #expect(text.unicodeScalars.count { $0 == "\u{2069}" } <= 1)
+            #expect(text.utf8.count < 600)
+        }
+        #expect(content.leaf[2].value.hasPrefix("“\u{2068}a\\u{0D}\\u{0A}\\u{07}\\u{202E}"))
+        #expect(content.leaf[2].value.hasSuffix("\u{2069}”"))
+    }
+
+    @Test("Return and Esc cancel a certificate sheet", arguments: problems, [true, false])
+    func certificateDefault(problem: CertificateProblem, isReturn: Bool) async throws {
+        let fixture = CertificateFixture(certificate(problem))
+        try await fixture.open()
+        if isReturn { fixture.panel.pressReturn() } else { fixture.panel.pressEscape() }
+        try await wait("An answer") { !fixture.decisions.isEmpty }
+        fixture.panel.pressReturn()
+        fixture.panel.pressEscape()
+        try fixture.elements.press(button: "Cancel")
+        try await fixture.settle()
+        #expect(fixture.decisions == [.cancel])
+        #expect(!fixture.panel.isVisible && !fixture.panel.isKeyWindow)
+    }
+
+    @Test("Continue has no key equivalent, in either step", arguments: problems, [false, true])
+    func certificateNoContinueKey(problem: CertificateProblem, confirming: Bool) async throws {
+        let fixture = CertificateFixture(certificate(problem), confirming: confirming)
+        try await fixture.open()
+        fixture.pressOtherKeys()
+        try await fixture.settle()
+        #expect(fixture.decisions.isEmpty)
+        #expect(!fixture.elements.hasButton("Replace and Connect"))
+    }
+
+    @Test(
+        "Nothing answers before the guard opens, then Continue accepts once",
+        arguments: [CertificateProblem.untrustedIssuer, .hostNameMismatch, .notValidNow])
+    func certificateContinue(problem: CertificateProblem) async throws {
+        let fixture = CertificateFixture(certificate(problem))
+        for title in ["Continue", "Cancel", "Show Certificate"] { try fixture.elements.press(button: title) }
+        fixture.panel.pressReturn()
+        fixture.panel.pressEscape()
+        fixture.inputGuard.start()
+        await fixture.clock.waitForSleeper()
+        fixture.clock.advance(by: .milliseconds(749))
+        try await fixture.settle()
+        for title in ["Continue", "Cancel", "Show Certificate"] { try fixture.elements.press(button: title) }
+        fixture.panel.pressReturn()
+        fixture.panel.pressEscape()
+        try await fixture.settle()
+        #expect(fixture.decisions.isEmpty && !fixture.elements.hasButton("Hide Certificate"))
+        fixture.clock.advance(by: .milliseconds(1))
+        try await wait("Open") { fixture.inputGuard.isOpen }
+        try await fixture.settle()
+        try fixture.elements.press(button: "Continue")
+        try await wait("An answer") { !fixture.decisions.isEmpty }
+        try fixture.elements.press(button: "Continue")
+        try fixture.elements.press(button: "Cancel")
+        try await fixture.settle()
+        #expect(fixture.decisions == [.accept])
+    }
+
+    @Test("A changed certificate takes two clicks, and each waits for the guard")
+    func certificateChangedContinue() async throws {
+        let fixture = CertificateFixture(certificate(.pinChanged))
+        #expect(!fixture.elements.hasButton("Continue"))
+        try fixture.elements.press(button: "Continue…")
+        try await fixture.settle()
+        #expect(fixture.elements.hasButton("Continue…"))
+        try await fixture.open()
+        try fixture.elements.press(button: "Continue…")
+        try await wait("The confirmation step") { fixture.elements.hasButton("Continue") }
+        #expect(!fixture.inputGuard.isOpen)
+        try await fixture.settle()
+        try fixture.elements.press(button: "Continue")
+        fixture.panel.pressReturn()
+        try await fixture.settle()
+        #expect(fixture.decisions.isEmpty)
+        try await fixture.pass()
+        try fixture.elements.press(button: "Continue")
+        try await wait("An answer") { !fixture.decisions.isEmpty }
+        try fixture.elements.press(button: "Continue")
+        try await fixture.settle()
+        #expect(fixture.decisions == [.accept])
+    }
+
+    @Test("In the certificate confirmation step Return and Esc go back", arguments: [true, false])
+    func certificateGoesBack(isReturn: Bool) async throws {
+        let fixture = CertificateFixture(certificate(.pinChanged), confirming: true)
+        try await fixture.open()
+        if isReturn { fixture.panel.pressReturn() } else { fixture.panel.pressEscape() }
+        try await wait("Back, and closed again") { !fixture.inputGuard.isOpen }
+        try await fixture.settle()
+        #expect(fixture.elements.hasButton("Continue…"))
+        fixture.panel.pressReturn()
+        fixture.panel.pressEscape()
+        try await fixture.settle()
+        #expect(fixture.decisions.isEmpty)
+        try await fixture.pass()
+        fixture.panel.pressReturn()
+        try await wait("Cancelled") { !fixture.decisions.isEmpty }
+        #expect(fixture.decisions == [.cancel])
+    }
+
+    @Test("VoiceOver reads the certificate, and Show Certificate says whether the details are open")
+    func certificateElements() async throws {
+        let chain = [summary(), summary("Example CA", issuer: "Example Root")]
+        let fixture = CertificateFixture(certificate(.pinChanged, chain: chain))
+        var texts = fixture.elements.texts
+        for part in ["port 990", Self.fingerprint, "Example CA", "Warning", "Details hidden"] {
+            #expect(texts.contains { $0.contains(part) }, "\(part)")
+        }
+        #expect(!texts.contains { $0.contains("Example Root") })
+        try await fixture.open()
+        try fixture.elements.press(button: "Show Certificate")
+        try await wait("The details") { fixture.elements.hasButton("Hide Certificate") }
+        texts = fixture.elements.texts
+        for part in ["Example Root", "Certificate 2 of 2", "Details shown"] {
+            #expect(texts.contains { $0.contains(part) }, "\(part)")
+        }
+        try fixture.elements.press(button: "Hide Certificate")
+        try await wait("Closed") { fixture.elements.hasButton("Show Certificate") }
+        #expect(fixture.decisions.isEmpty)
+    }
+
+    @Test("Long names and a long chain do not make the sheet higher than a screen", arguments: problems)
+    func certificateHeight(problem: CertificateProblem) async throws {
+        let long = String(repeating: "W", count: 10_000)
+        let fixture = CertificateFixture(
+            certificate(problem, host: long, chain: Array(repeating: summary(long, issuer: long), count: 10)))
+        #expect(fixture.panel.frame.height < 760)
+        try await fixture.open()
+        try fixture.elements.press(button: "Show Certificate")
+        try await wait("The details") { fixture.elements.hasButton("Hide Certificate") }
+        try await fixture.settle()
+        fixture.panel.layoutIfNeeded()
+        #expect(fixture.panel.frame.height < 760)
+        #expect(try #require(fixture.panel.contentView).fittingSize.height < 760)
     }
 }

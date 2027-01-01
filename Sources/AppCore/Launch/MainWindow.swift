@@ -15,7 +15,7 @@ public final class MainWindow {
     public let prompts: PromptQueue?
     public let conflicts: ConflictModel?
     public let coordinator: PromptCoordinator?
-    private let services: FolderServices
+    let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
     /// Puts the window in front of the others, also when it is in the Dock.
@@ -43,6 +43,8 @@ public final class MainWindow {
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
         model.fileCommands.fileSystem = services.fileSystem
+        model.inspector = InspectorModel(
+            window: model, services: services, connections: coordinator?.connections)
     }
 
     public func folder(_ side: PaneSide) -> PaneFolder {
@@ -157,6 +159,12 @@ public final class MainWindows {
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
     private let openFile: @MainActor (URL) -> Void
+    /// Read from its file when the first window opens.
+    private lazy var prepared = transfers.map { transfers in
+        PreparedTransfersModel(
+            transfers: transfers, store: services.transferLists(), fileSystem: services.fileSystem,
+            savedConnections: { [sidebar] in try? await sidebar.savedConnections() })
+    }
     /// Opens another window, or the first one if that is not there yet.
     public var onNewWindow: (() -> Void)?
     private var hasOpenedWindow = false
@@ -166,8 +174,17 @@ public final class MainWindows {
     private var newWindow = WindowID()
     /// The folder that the next window which opens goes to.
     private var folderForNextWindow: Location?
+    private lazy var folderSizes = transfers.map { FolderSizes(measureTree: $0.measureTree) }
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
+
+    /// The model of the Connections window. nil where nothing connects.
+    public private(set) lazy var connections: ConnectionsModel? = coordinator.map { coordinator in
+        ConnectionsModel(
+            list: ConnectionListModel(library: sidebar.library, coordinator: coordinator),
+            test: ConnectionTestModel(coordinator: coordinator), coordinator: coordinator,
+            window: { [weak self] in self?.frontmost })
+    }
 
     /// `tags` are the names of the system's labels, and `openFile` opens a file in its default app. AppCore does not
     /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open. The
@@ -188,6 +205,8 @@ public final class MainWindows {
         self.conflicts = conflicts
         self.coordinator = coordinator
         self.openFile = openFile
+        // The sidebar has the app's one connection library open.
+        coordinator?.certificatePins = sidebar
     }
 
     /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
@@ -212,6 +231,8 @@ public final class MainWindows {
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
+        window.model.prepared = prepared
+        window.model.folderSizes = folderSizes
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
@@ -257,6 +278,8 @@ public final class MainWindows {
 
     private var open: [MainWindow] { windows.values.compactMap(\.window) }
 
+    private var frontmost: MainWindow? { prompts?.openWindows.lazy.compactMap { self.windows[$0]?.window }.first }
+
     private var openTabs: [TabModel] { open.flatMap { $0.model.panes.first.tabs + $0.model.panes.second.tabs } }
 
     /// The listings of every tab, those of its columns too, with the file system of its folder.
@@ -267,6 +290,7 @@ public final class MainWindows {
     /// Reads these folders again in every pane that shows one of them.
     public func directoriesChanged(_ directories: [Location]) {
         let directories = Set(directories)
+        for directory in directories { folderSizes?.drop(around: directory) }
         for window in open {
             window.folders.first.directoriesChanged(directories)
             window.folders.second.directoriesChanged(directories)

@@ -41,7 +41,7 @@ public final class SidebarModel {
     @ObservationIgnored private let services: FolderServices
     @ObservationIgnored private let log = Log(.appCore)
     /// nil when the stored favourites cannot be read. They are then left as they are.
-    @ObservationIgnored private let library: Task<ConnectionLibrary?, Never>
+    @ObservationIgnored let library: Task<ConnectionLibrary?, Never>
     @ObservationIgnored private var following: [Task<Void, Never>] = []
 
     /// `tags`: the names of the system's labels, in their order.
@@ -165,8 +165,12 @@ public final class SidebarModel {
 
     /// Throws when the library could not be read.
     func savedConnections() async throws -> Set<ConnectionID> {
+        Set(try await openLibrary().contents.connections.map(\.id))
+    }
+
+    private func openLibrary() async throws -> ConnectionLibrary {
         guard let library = await library.value else { throw CocoaError(.fileReadUnknown) }
-        return Set(await library.contents.connections.map(\.id))
+        return library
     }
 
     // MARK: - Opening
@@ -200,6 +204,21 @@ public final class SidebarModel {
         }
     }
 
+}
+
+/// The pins are in the one library that the app has open. Each call waits until that has been read.
+extension SidebarModel: CertificatePinStore {
+    public func storeCertificatePin(_ sha256: Data, acceptedFor spec: ConnectionSpec) async throws {
+        try await openLibrary().storeCertificatePin(sha256, acceptedFor: spec)
+    }
+
+    public func deleteCertificatePin(_ sha256: Data, for id: ConnectionID) async throws {
+        try await openLibrary().deleteCertificatePin(sha256, for: id)
+    }
+
+    public func certificatePin(for id: ConnectionID) async -> Data? {
+        await library.value?.certificatePin(for: id)
+    }
 }
 
 extension FolderServices {

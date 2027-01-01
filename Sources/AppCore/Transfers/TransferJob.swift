@@ -67,7 +67,7 @@ public struct TransferJob: Identifiable, Equatable, Sendable {
 }
 
 extension Location {
-    fileprivate func isWithin(_ folder: Location) -> Bool {
+    func isWithin(_ folder: Location) -> Bool {
         if fileSystem == folder.fileSystem, path.components.starts(with: folder.path.components) { return true }
         if case .archive(let container) = fileSystem { return container.isWithin(folder) }
         return false

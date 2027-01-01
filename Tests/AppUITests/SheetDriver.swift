@@ -57,6 +57,12 @@ extension NSWindow {
     private let object: NSObject
     let texts: [String]
 
+    var label: String? { Self.value("accessibilityLabel", of: object) as? String }
+    var value: String? { Self.value("accessibilityValue", of: object) as? String }
+    var role: NSAccessibility.Role? {
+        (Self.value("accessibilityRole", of: object) as? String).map(NSAccessibility.Role.init)
+    }
+
     /// SwiftUI makes its elements only when an assistive app asks for them, so the test process asks itself.
     static func startAssistiveApp() {
         _ = NSApplication.shared.perform(
@@ -78,12 +84,8 @@ extension NSWindow {
         return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
     }
 
-    fileprivate var isButton: Bool {
-        Self.value("accessibilityRole", of: object) as? String == NSAccessibility.Role.button.rawValue
-    }
-
     /// What a click does, without a mouse. A disabled button does nothing.
-    fileprivate func press() {
+    func press() {
         _ = object.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 }
@@ -98,7 +100,7 @@ extension NSWindow {
     }
 
     private func button(_ title: String) -> AccessibleElement? {
-        first { $0.isButton && $0.texts.contains(title) }
+        first { $0.role == .button && $0.texts.contains(title) }
     }
 }
 

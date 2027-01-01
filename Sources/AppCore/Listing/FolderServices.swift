@@ -18,10 +18,16 @@ public struct FolderServices: Sendable {
     /// Opens the stored connections and favourites, with these favourites when none were ever stored. For one caller:
     /// two libraries on the same files would overwrite each other's changes.
     package var library: @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary
+    /// The file of the prepared transfers, for one caller. nil when they are not kept.
+    package var transferLists: @Sendable () -> TransferListStore?
     /// Unmounts the volume with this mount point.
     package var eject: @Sendable (VFSPath) async throws -> Void
     /// Searches the local volumes until the reader of the stream is cancelled.
     package var search: @Sendable (SearchRequest) -> AsyncStream<SearchEvent>
+    /// Asked for local items only.
+    package var tags: @Sendable (VFSPath) async throws -> [String]
+    /// Where a local folder that was opened through symlinks really is.
+    package var realPath: @Sendable (VFSPath) async -> VFSPath
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
@@ -33,10 +39,15 @@ public struct FolderServices: Sendable {
         library: @escaping @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary = { _ in
             throw VFSError.unsupported(operation: "library")
         },
+        transferLists: @escaping @Sendable () -> TransferListStore? = { nil },
         eject: @escaping @Sendable (VFSPath) async throws -> Void = { _ in
             throw VFSError.unsupported(operation: "eject")
         },
-        search: @escaping @Sendable (SearchRequest) -> AsyncStream<SearchEvent> = { _ in AsyncStream { $0.finish() } }
+        search: @escaping @Sendable (SearchRequest) -> AsyncStream<SearchEvent> = { _ in AsyncStream { $0.finish() } },
+        tags: @escaping @Sendable (VFSPath) async throws -> [String] = { _ in
+            throw VFSError.unsupported(operation: "tags")
+        },
+        realPath: @escaping @Sendable (VFSPath) async -> VFSPath = { $0 }
     ) {
         self.fileSystem = fileSystem
         self.watch = watch
@@ -45,8 +56,22 @@ public struct FolderServices: Sendable {
         self.homeFolder = homeFolder
         self.findFolder = findFolder
         self.library = library
+        self.transferLists = transferLists
         self.eject = eject
         self.search = search
+        self.tags = tags
+        self.realPath = realPath
+    }
+
+    /// The same services, which also reach the folders of a connection.
+    package func reaching(
+        _ connections: @escaping @Sendable (ConnectionID) -> any FileSystem
+    ) -> FolderServices {
+        var copy = self
+        copy.fileSystem = { [fileSystem] id in
+            if case .connection(let connection) = id { connections(connection) } else { fileSystem(id) }
+        }
+        return copy
     }
 
     public static let system: FolderServices = {
@@ -62,6 +87,7 @@ public struct FolderServices: Sendable {
                 try ConnectionLibrary(
                     directory: ConnectionLibrary.defaultDirectory, defaultFavourites: favourites)
             },
+            transferLists: { TransferListStore(directory: ConnectionLibrary.defaultDirectory) },
             eject: { path in
                 let list = VolumeList()
                 guard let volume = await list.volumes().first(where: { $0.path == path }) else {
@@ -69,7 +95,9 @@ public struct FolderServices: Sendable {
                 }
                 try await list.eject(volume)
             },
-            search: { LocalSearch(fileSystem: local).events(for: $0) })
+            search: { LocalSearch(fileSystem: local).events(for: $0) },
+            tags: { try await local.lazyAttributes(of: $0).tags },
+            realPath: { resolved($0) })
     }()
 
     @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {
