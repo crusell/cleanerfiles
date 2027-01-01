@@ -10,6 +10,8 @@ import VFS
 /// The second session of a copy within one connection (transfers.md section 4.1).
 @Suite(.tags(.unit), .timeLimit(.minutes(2)))
 struct Unit_Engine_PoolSecondSession {
+    private static let refusal = VFSError.unsupported(operation: "copy within one connection")
+
     private func second(_ harness: PoolHarness, _ id: ConnectionID) async throws -> TransferSession {
         try await harness.pools.openSecondTransferSession(.connection(id))
     }
@@ -71,11 +73,40 @@ struct Unit_Engine_PoolSecondSession {
         harness.server.set { $0.sessionLimit = 2 }
         let id = try await harness.connected { $0.maxTransferSessions = limit }
         let first = try await harness.openTransfers(1, id)[0]
-        await #expect(throws: VFSError.serverBusy()) { try await second(harness, id) }
+        await #expect(throws: Self.refusal) { try await second(harness, id) }
         #expect(harness.status(id).transferSlots == 1)
         await first.close()
         _ = try await harness.openTransfers(1, id)
         #expect(harness.server.opened == 2)
+    }
+
+    /// Not a login for each of a thousand files.
+    @Test func aRefusalCountsForAMinute() async throws {
+        let harness = PoolHarness()
+        harness.server.set { $0.sessionLimit = 2 }
+        let id = try await harness.connected { $0.maxTransferSessions = 1 }
+        _ = try await harness.openTransfers(1, id)
+        await #expect(throws: Self.refusal) { try await second(harness, id) }
+        // There is room now, but nobody asks.
+        harness.server.set { $0.sessionLimit = 3 }
+        harness.clock.advance(by: .milliseconds(59_999))
+        await #expect(throws: Self.refusal) { try await second(harness, id) }
+        #expect(harness.server.opened == 2)
+        harness.clock.advance(by: .milliseconds(1))
+        _ = try await second(harness, id)
+        #expect(harness.server.opened == 3)
+    }
+
+    /// With others in use there can be room later.
+    @Test func aRefusalBesideOtherRunsIsTriedAgain() async throws {
+        let harness = PoolHarness()
+        harness.server.set { $0.sessionLimit = 3 }
+        let id = try await harness.connected { $0.maxTransferSessions = 4 }
+        let transfers = try await harness.openTransfers(2, id)
+        await #expect(throws: VFSError.serverBusy()) { try await second(harness, id) }
+        #expect(harness.status(id).transferSlots == 2)
+        await transfers[1].close()
+        _ = try await second(harness, id)
     }
 
     @Test func itNeedsAConnection() async throws {

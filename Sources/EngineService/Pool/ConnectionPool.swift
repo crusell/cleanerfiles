@@ -69,6 +69,7 @@ actor ConnectionPool {
     }
 
     private static let transferIdleTime = Duration.seconds(60)
+    private static let noSecondSession = VFSError.unsupported(operation: "copy within one connection")
     private static let closingTime = Duration.seconds(1)
     private static let delays = [1, 2, 4, 8, 16, 30].map { Duration.seconds($0) }
 
@@ -115,6 +116,8 @@ actor ConnectionPool {
     private var closings: [Int: Closing] = [:]
     /// The most transfer sessions at a time. The server can lower it.
     private var limit = 0
+    /// When the server refused a session beside the only transfer session. See `openTransferSession(isSecond:)`.
+    private var secondRefusedAt: Duration?
 
     /// Since when nothing has used the connection, if nothing does.
     private var idleSince = Duration.zero
@@ -187,6 +190,7 @@ actor ConnectionPool {
         linkNumber += 1
         isEnding = false
         limit = spec.maxTransferSessions
+        secondRefusedAt = nil
         self.link = link
         start(link, after: nil, isForRequest: isForRequest)
     }
@@ -521,7 +525,9 @@ actor ConnectionPool {
     /// Throws `serverBusy` when all are in use. A session no longer counts when its lease was closed or this has
     /// thrown: the queue relies on it, and takes a refusal for a failed attempt.
     ///
-    /// `isSecond`: for a run that has one already. It may go one above a limit of one (transfers.md section 4.1).
+    /// `isSecond`: for a run that has one already. It may go one above a limit of one (transfers.md section 4.1). If the
+    /// server has no room for it beside the first one, this throws `unsupported`, which is not tried again. The same goes
+    /// for the next minute, without a login: a folder full of files would be as many refused logins.
     func openTransferSession(isSecond: Bool = false) async throws -> TransferSession {
         guard isConnected, let link else { throw VFSError.connectionLost }
         let most = isSecond ? max(limit, 2) : limit
@@ -534,11 +540,17 @@ actor ConnectionPool {
         }
         let count = transfers.count + openings.count
         guard count < most else { throw VFSError.serverBusy() }
+        if isSecond, transfers.count <= 1, let refused = secondRefusedAt,
+            clock.now() - refused < Self.transferIdleTime
+        {
+            throw Self.noSecondSession
+        }
         let id = nextID()
         let caller = Promise<TransferSession>()
         let isExtra = count >= limit
         openings[id] = Opening(
-            caller: caller, task: Task { await self.openTransferSession(id, link, isExtra: isExtra) })
+            caller: caller,
+            task: Task { await self.openTransferSession(id, link, isSecond: isSecond, isExtra: isExtra) })
         return try await withTaskCancellationHandler {
             try await caller.value()
         } onCancel: {
@@ -548,7 +560,7 @@ actor ConnectionPool {
     }
 
     /// `isExtra`: beyond the limit, which stays as it is.
-    private func openTransferSession(_ id: Int, _ link: any BackendLink, isExtra: Bool) async {
+    private func openTransferSession(_ id: Int, _ link: any BackendLink, isSecond: Bool, isExtra: Bool) async {
         do {
             guard openings[id] != nil else { return }
             await waitForClosings()
@@ -567,11 +579,17 @@ actor ConnectionPool {
             opening.caller.resolve(.success(lease(id)))
         } catch {
             guard let opening = openings.removeValue(forKey: id) else { return }
-            let error = VFSError(error, of: "connection")
+            var error = VFSError(error, of: "connection")
+            // The password is right, because the first session has it. Not every server says that it has too many.
+            if isSecond, case .authenticationFailed = error { error = .serverBusy() }
             if case .serverBusy = error {
                 // With none the queue would wait for ever.
                 limit = max(1, transfers.count)
                 updateStatus()
+                if isSecond, transfers.count <= 1 {
+                    secondRefusedAt = clock.now()
+                    error = Self.noSecondSession
+                }
             } else if error.refusesLogin {
                 // Otherwise each further item would try the same password.
                 finish(.failed(error), failing: error)

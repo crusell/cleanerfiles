@@ -133,6 +133,49 @@ struct Unit_Engine_FTPLink {
         }
     }
 
+    @Test(arguments: [FTPPoolServer.Mode.explicitTLS, .implicitTLS])
+    func aServerThatHangsUpDuringTheCertificateQuestionGetsAnotherLogin(_ mode: FTPPoolServer.Mode) async throws {
+        try await withPool(mode) { pool in
+            let connecting = pool.beginConnect()
+            let question = await pool.app.nextQuestion()
+            await pool.server.hangUp()
+            try await pool.server.wait { $0.connections.allSatisfy { !$0.isOpen } }
+            // The client may or may not have noticed.
+            try pool.app.answer(question.id, CertificateDecision.accept)
+            // The app double would stop the whole run if the time limit came while it waits for a question.
+            try await pool.server.wait { $0.connections.count == 2 }
+            try await pool.answerPassword()
+            try await connecting.value
+            #expect(pool.questions == 2)
+            #expect(pool.server.record.connections.count == 2)
+        }
+    }
+
+    @Test func aCertificateRefusedAfterTheServerHungUpEndsTheAttempt() async throws {
+        try await withPool(.explicitTLS) { pool in
+            let connecting = pool.beginConnect()
+            let question = await pool.app.nextQuestion()
+            await pool.server.hangUp()
+            try await pool.server.wait { $0.connections.allSatisfy { !$0.isOpen } }
+            try pool.app.answer(question.id, CertificateDecision.cancel)
+            await #expect(throws: VFSError.self) { try await connecting.value }
+            #expect(pool.server.record.connections.count == 1)
+            #expect(pool.questions == 1)
+        }
+    }
+
+    @Test func aDisconnectEndsTheCertificateQuestion() async throws {
+        try await withPool(.explicitTLS) { pool in
+            let connecting = pool.beginConnect()
+            _ = await pool.app.nextQuestion()
+            await pool.server.hangUp()
+            try await pool.server.wait { $0.connections.allSatisfy { !$0.isOpen } }
+            await pool.disconnect()
+            await #expect(throws: VFSError.cancelled) { try await connecting.value }
+            #expect(pool.states.last == .disconnected(.requested))
+        }
+    }
+
     /// The pin of the context. The certificate of a data connection must be the same.
     @Test func thePinExcusesTheCertificate() async throws {
         try await withPool(.explicitTLS) { pool in
@@ -332,6 +375,24 @@ struct Unit_Engine_FTPLink {
             #expect(pool.status.transferSlots == 1)
             #expect(pool.status.isConnected)
             try await pool.stat()
+            #expect(pool.states == [.connecting, .connected])
+            #expect(pool.questions == 1)
+        }
+    }
+
+    /// The first session has the same password, so that is not what the server objects to.
+    @Test func aRefusedSecondSessionLeavesTheConnection() async throws {
+        try await withPool { pool in
+            try await pool.connect()
+            let transfers = try await pool.openTransfers(1)
+            pool.server.set { $0.loginReplies = [.atPass("530 Login not allowed")] }
+            for _ in 0..<2 {
+                await #expect(throws: VFSError.unsupported(operation: "copy within one connection")) {
+                    try await pool.pools.openSecondTransferSession(.connection(pool.spec.id))
+                }
+            }
+            #expect(pool.server.record.connections.count == 3)
+            _ = try await transfers[0].fileSystem.stat(.root, followSymlinks: false)
             #expect(pool.states == [.connecting, .connected])
             #expect(pool.questions == 1)
         }

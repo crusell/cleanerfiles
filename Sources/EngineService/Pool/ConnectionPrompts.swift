@@ -10,6 +10,7 @@ final class ConnectionPrompts: Sendable {
         struct State {
             var trustRefusal: VFSError?
             var isPinStale = false
+            var acceptedCertificates = 0
             var unsavedHostKeys: [(host: String, port: UInt16)] = []
         }
 
@@ -46,8 +47,13 @@ final class ConnectionPrompts: Sendable {
 
     func confirmCertificate(_ request: CertificateRequest) async throws -> CertificateDecision {
         try refuseInReconnection(.certificateRejected(reason: "A reconnection does not ask about a certificate."))
-        return try await broker.confirmCertificate(request)
+        let decision = try await broker.confirmCertificate(request)
+        if decision == .accept { notes.state.withLock { $0.acceptedCertificates += 1 } }
+        return decision
     }
+
+    /// How many certificates the user has accepted in this attempt.
+    var acceptedCertificates: Int { notes.state.withLock { $0.acceptedCertificates } }
 
     /// The pin that came with `connect` is not needed any more (security.md section 7.2). Also in a reconnection.
     func certificatePinIsStale() {

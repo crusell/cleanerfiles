@@ -20,10 +20,12 @@ final class FTPLink: BackendLink {
         var kept: Int?
     }
 
-    /// What one login has done with the password.
+    /// What one login has done with the password and the certificate.
     private final class Notes: Sendable {
         let hasAsked = Atomic(false)
         let hadSecret = Atomic(false)
+        /// The check of the certificate, while it runs.
+        let verification = Mutex<Task<Void, any Error>?>(nil)
     }
 
     private static let mostQuestions = 3
@@ -48,6 +50,7 @@ final class FTPLink: BackendLink {
         // Of an attempt that nobody wanted any more.
         if let kept = state.withLock({ $0.kept.take() }) { await end(kept) }
         var questions = 0
+        var acceptedBefore = prompts.acceptedCertificates
         while true {
             let notes = Notes()
             do {
@@ -61,7 +64,10 @@ final class FTPLink: BackendLink {
                 case .connectionLost, .serverBusy:
                     // The server did not wait for the user. Some say `421` before they hang up, which is `serverBusy`.
                     // The next login has the password and asks nobody, so this happens once for each question.
-                    guard hasAsked else { throw error }
+                    // The same goes for a certificate, which `trust` keeps.
+                    let accepted = prompts.acceptedCertificates
+                    guard hasAsked || accepted > acceptedBefore else { throw error }
+                    acceptedBefore = accepted
                 case .authenticationFailed:
                     guard notes.hadSecret.load(ordering: .relaxed), !prompts.isReconnection,
                         questions < Self.mostQuestions
@@ -121,9 +127,15 @@ final class FTPLink: BackendLink {
 
     private func logIn(_ id: Int, _ prompts: ConnectionPrompts?, _ notes: Notes) async throws {
         defer { state.withLock { $0.logins[id] = nil } }
-        let connection = try await FTPConnection.open(
-            spec, verifyCertificate: trust?.ftpVerifier(prompts: prompts),
-            needCredential: { try await self.secret(for: $0, prompts, notes) }, limits: limits, clock: clock)
+        let connection: FTPConnection
+        do {
+            connection = try await FTPConnection.open(
+                spec, verifyCertificate: verifier(prompts, notes),
+                needCredential: { try await self.secret(for: $0, prompts, notes) }, limits: limits, clock: clock)
+        } catch {
+            try await waitForVerification(after: error, notes)
+            throw error
+        }
         let isWanted = state.withLock { state in
             guard !state.isClosed, !Task.isCancelled else { return false }
             state.sessions[id] = connection
@@ -132,6 +144,35 @@ final class FTPLink: BackendLink {
         guard isWanted else {
             await connection.disconnect()
             throw VFSError.cancelled
+        }
+    }
+
+    /// The end of the connection cancels its verifier, but not the question to the user, who can take longer to compare a
+    /// fingerprint than the server waits.
+    private func verifier(_ prompts: ConnectionPrompts?, _ notes: Notes) -> CertificateVerifier? {
+        guard let verify = trust?.ftpVerifier(prompts: prompts), prompts != nil else {
+            return trust?.ftpVerifier(prompts: nil)
+        }
+        return { chain, use in
+            guard case .control = use else { return try await verify(chain, use) }
+            let verification = Task { try await verify(chain, use) }
+            notes.verification.withLock { $0 = verification }
+            defer { notes.verification.withLock { $0 = nil } }
+            try await verification.value
+        }
+    }
+
+    /// Throws if the certificate is refused. `trust` keeps the one that is accepted.
+    private func waitForVerification(after error: any Error, _ notes: Notes) async throws {
+        guard let verification = notes.verification.withLock({ $0 }) else { return }
+        switch error as? VFSError {
+        case .connectionLost, .serverBusy:
+            try await withTaskCancellationHandler {
+                try await verification.value
+            } onCancel: {
+                verification.cancel()
+            }
+        default: verification.cancel()
         }
     }
 
