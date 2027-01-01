@@ -35,6 +35,18 @@ Choose **File › Duplicate** to make a copy beside the original. The copy is ca
 
 Some volumes have no Trash. There the command is called Delete…, and it asks before it deletes for good. If a volume turns out to have no Trash only while the items are being moved there, CleanerFiles asks whether to delete those items immediately.
 
+## Undo and redo
+
+Choose **Edit › Undo**, or press ⌘Z, to take back the last move, rename or Move to Trash on this Mac. The menu says what it is, for example "Undo Move of 3 Items". **Edit › Redo**, or ⇧⌘Z, does it again. Click in a pane first if the focus is elsewhere: in a text field the same commands undo what you have typed.
+
+Each window remembers its own last 20 steps until you close it. Copies, new folders, new files and anything that was deleted for good cannot be undone.
+
+Undo is dimmed while the last undo is still running, when the folder that the items came from no longer exists, when the disk that the items are on is not connected, and when the items would have to move to another volume.
+
+When the items themselves are gone, for example because you emptied the Trash, CleanerFiles forgets that step and offers the one before it. A file that only has the same name as the one that was moved stays where it is. Some apps replace a file when they save it. CleanerFiles then sees a new file, and does not take back the move of the old one.
+
+If some items cannot be put back, CleanerFiles says which ones, and you can choose Undo again for them. A folder that was merged into another one is not taken back.
+
 ## What does not work yet
 
-These commands are dimmed in a location that is read-only. There is no undo for them yet.
+These commands are dimmed in a location that is read-only.

@@ -180,13 +180,29 @@ package final class RenameEditorView: NSView {
             guard event.charactersIgnoringModifiers?.lowercased() == "z" else {
                 return super.performKeyEquivalent(with: event)
             }
-            if event.modifierFlags.contains(.shift) {
-                editor.undoManager?.redo()
-            } else {
-                editor.undoManager?.undo()
-            }
+            if event.modifierFlags.contains(.shift) { redo(nil) } else { undo(nil) }
         }
         return true
+    }
+
+    private var textUndo: UndoManager? { field.currentEditor()?.undoManager }
+
+    /// The Edit menu asks the views from here up, and the file view behind this one has an undo of its own.
+    @objc func undo(_ sender: Any?) { textUndo?.undo() }
+    @objc func redo(_ sender: Any?) { textUndo?.redo() }
+}
+
+extension RenameEditorView: NSMenuItemValidation {
+    package func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(undo):
+            item.title = textUndo?.undoMenuItemTitle ?? item.title
+            return textUndo?.canUndo == true
+        case #selector(redo):
+            item.title = textUndo?.redoMenuItemTitle ?? item.title
+            return textUndo?.canRedo == true
+        default: return true
+        }
     }
 }
 

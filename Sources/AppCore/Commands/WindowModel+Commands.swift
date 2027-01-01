@@ -56,6 +56,8 @@ extension WindowModel {
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
             .deleteImmediately:
             fileCommands.perform(command)
+        case .undo: undo.perform(.undo)
+        case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
         case .pauseAllTransfers: Task { [transfers] in await transfers?.pauseAll() }
         case .resumeAllTransfers: Task { [transfers] in await transfers?.resumeAll() }
@@ -205,6 +207,8 @@ extension WindowModel {
             let state = tab.showsResults ? stateForFolder() : stateForItems()
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
         case .newFolder, .newFile: return stateForFolder()
+        case .undo: return stateForUndo(.undo)
+        case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
         case .resumeAllTransfers: return stateForTransfers(\.pausedCount)
         case .clearCompletedTransfers: return stateForTransfers(\.finishedCount)
@@ -223,6 +227,13 @@ extension WindowModel {
     private func stateForFolder() -> CommandState {
         if let reason = reasonAgainstChanges { return .disabled(reason) }
         return tab.showsResults ? .disabled(.resultsAreShown) : .enabled
+    }
+
+    private func stateForUndo(_ direction: UndoDirection) -> CommandState {
+        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        guard let offer = undo.offer(direction) else { return .disabled(.nothingToUndo) }
+        if undo.isUnderWay { return .disabled(.undoIsUnderWay) }
+        return CommandState(disabledReason: offer.obstacle.map(CommandState.DisabledReason.cannotUndo))
     }
 
     private var reasonAgainstChanges: CommandState.DisabledReason? {

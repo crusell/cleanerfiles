@@ -41,6 +41,7 @@ package final class FileViewActions {
     var onShowMenu: (() -> Bool)?
     var onCommand: ((Command) -> Void)?
     var isCommandEnabled: ((Command) -> Bool)?
+    var undoOffer: ((UndoDirection) -> UndoOffer?)?
 
     private static let commands: [Selector: Command] = [
         #selector(FileTable.cut): .cut, #selector(FileTable.copy(_:)): .copy, #selector(FileTable.paste): .paste,
@@ -66,6 +67,11 @@ package final class FileViewActions {
 
     /// nil for an action that is not one of a command.
     func validate(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
-        item.action.flatMap { Self.commands[$0] }.map { isCommandEnabled?($0) == true }
+        guard let command = item.action.flatMap({ Self.commands[$0] }) else { return nil }
+        // Where a text has the focus, the window gives the two items their titles, and it does so each time.
+        if let item = item as? NSMenuItem, let direction = UndoDirection(command) {
+            item.title = direction.title(undoOffer?(direction))
+        }
+        return isCommandEnabled?(command) == true
     }
 }

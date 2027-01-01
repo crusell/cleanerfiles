@@ -235,6 +235,35 @@ struct Unit_App_RenameEditor {
         #expect(bench.committed.isEmpty)
     }
 
+    /// The file view behind the editor has an undo of its own, and the Edit menu asks from the focus up.
+    @Test("Undo and Redo of the Edit menu are those of the text")
+    func undoFromTheMenu() throws {
+        final class FileViewBehind: NSView {
+            var count = 0
+            @objc func undo(_ sender: Any?) { count += 1 }
+        }
+        let bench = Bench()
+        defer { bench.window.close() }
+        let behind = FileViewBehind(frame: bench.window.contentView!.bounds)
+        bench.window.contentView?.addSubview(behind)
+        behind.addSubview(bench.editor)
+        bench.editor.beginEditing()
+        let fieldEditor = try #require(bench.fieldEditor)
+        let (undo, redo) = (#selector(RenameEditorView.undo), #selector(RenameEditorView.redo))
+        let item = NSMenuItem(title: "Undo Move of 3 Items", action: undo, keyEquivalent: "")
+        #expect(!bench.editor.validateMenuItem(item))
+        #expect(item.title == "Undo")
+
+        bench.type("b")
+        #expect(fieldEditor.string == "b.txt")
+        #expect(bench.editor.validateMenuItem(item))
+        #expect(fieldEditor.tryToPerform(undo, with: nil))
+        #expect(fieldEditor.string == "a.txt")
+        #expect(fieldEditor.tryToPerform(redo, with: nil))
+        #expect(fieldEditor.string == "b.txt")
+        #expect(behind.count == 0)
+    }
+
     @Test("The texts of the reasons are in the catalogue")
     func reasons() throws {
         let file = URL(filePath: #filePath).appending(path: "../../../Sources/PaneUI/Resources/Localizable.xcstrings")
