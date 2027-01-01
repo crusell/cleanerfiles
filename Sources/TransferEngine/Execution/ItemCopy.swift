@@ -224,7 +224,7 @@ private struct Attempt {
 
     /// Whether the final name has what the source has now, whatever the job asks to be verified.
     private mutating func hasContentOfSource() async throws -> Bool {
-        guard let original = try await source.entryIfPresent(at: from),
+        guard let original = try await source.entryIfPresent(at: from, followSymlinks: work.isForCache),
             let copy = try await destination.entryIfPresent(at: publication.final), copy.kind == original.kind
         else { return false }
         let isSame: Bool
@@ -535,7 +535,8 @@ private struct Attempt {
 
     /// Nil if it is not what was copied any more.
     private func unchangedSource() async throws -> Entry? {
-        guard let entry = try await source.entryIfPresent(at: from), entry.kind == .file,
+        guard let entry = try await source.entryIfPresent(at: from, followSymlinks: work.isForCache),
+            entry.kind == .file,
             details.sourceSnapshot?.isSameVersion(as: Snapshot(entry)) == true
         else { return nil }
         return entry

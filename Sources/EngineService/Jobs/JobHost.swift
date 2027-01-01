@@ -124,8 +124,7 @@ final class JobHost: Sendable {
                     switch event {
                     case .queueProblem(.journalUnavailable(let error)):
                         self?.noteFailure(of: id)
-                        self?.endRemovals(with: error)
-                        self?.endDownloads()
+                        self?.endWaits(with: error)
                     case .jobStateChanged(let change):
                         self?.noteState(change.state, of: change.jobID)
                         // Nobody is asked about a file of the cache.
@@ -335,10 +334,12 @@ final class JobHost: Sendable {
         }
         // Not in this task, which can be cancelled.
         await Task {
-            _ = try? await enqueue { queue in
-                try await queue.cancel(id)
-                return .done
-            }()
+            if case .failure = result {
+                _ = try? await enqueue { queue in
+                    try await queue.cancel(id)
+                    return .done
+                }()
+            }
             if !spec.showInQueue { _ = try? await enqueueRemoval(of: [id])() }
         }.value
         try result.get()
@@ -354,18 +355,14 @@ final class JobHost: Sendable {
         if !hidden.isEmpty { try? await queue.removeJobsAfterCleanUp(hidden) }
     }
 
-    /// The queue is over. No event comes of their jobs any more.
-    private func endDownloads() {
-        for end in state.withLock({ Array($0.downloads.values) }) { end.finish() }
-    }
-
-    /// The queue is over. What a removal still waits for may never end.
-    private func endRemovals(with error: VFSError) {
-        let removals = state.withLock { state in
+    /// The queue is over. What a removal still waits for may never end, and no event comes of the downloads any more.
+    private func endWaits(with error: VFSError) {
+        let (removals, downloads) = state.withLock { state in
             defer { state.removals = [:] }
-            return state.removals.values
+            return (Array(state.removals.values), Array(state.downloads.values))
         }
         for answer in removals { answer.finish(throwing: error) }
+        for end in downloads { end.finish() }
     }
 
     /// Does not wait in line, only for the opening. Works also when the queue has halted.
@@ -447,8 +444,7 @@ final class JobHost: Sendable {
             if await !queue.endInOrder(removingCompleted: removes) {
                 log.warning("The transfer queue did not end in order. The next opening recovers it.")
             }
-            endRemovals(with: Self.notOpen)
-            endDownloads()
+            endWaits(with: Self.notOpen)
         }
         state.hosted?.ending = ending
         return ending

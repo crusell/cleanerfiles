@@ -126,7 +126,9 @@ import VFS
         guard !requested.isEmpty else { return }
         removal = Task { [removal, requested, engine] in
             await removal?.value
-            for file in requested { _ = try? await engine.send(.removeFromCache(file)) }
+            await withDiscardingTaskGroup { group in
+                for file in requested { group.addTask { _ = try? await engine.send(.removeFromCache(file)) } }
+            }
         }
         requested = []
     }

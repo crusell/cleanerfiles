@@ -33,14 +33,16 @@ final class Unit_Engine_Cache: Sendable {
     @discardableResult
     private func fetch(
         _ name: String, size: Int = 10, modified: Int64? = 1, purpose: CachePurpose = .preview,
-        cap: UInt64 = 100, from cache: FileCache, failing error: VFSError? = nil
+        cap: UInt64 = 100, from cache: FileCache, failing error: VFSError? = nil,
+        whileAsked: @Sendable () throws -> Void = {}
     ) async throws -> CachedFile {
         let entry = Entry(
             name: FileName(raw: Data(name.utf8)), kind: .file, size: UInt64(size),
             modified: modified.map { Timestamp(seconds: $0, nanoseconds: 0, precision: .second, zoneKnown: true) },
             isHidden: false, backendSpecific: [:])
         return try await cache.fetch(try location(name), for: purpose, cap: cap) {
-            entry
+            try whileAsked()
+            return entry
         } download: { item in
             self.downloads.withLock { $0 += 1 }
             let path = "/" + item.destination!.path.components.map(\.display).joined(separator: "/")
@@ -108,6 +110,17 @@ final class Unit_Engine_Cache: Sendable {
 
         #expect(again == edited)
         #expect(FileManager.default.contents(atPath: edited.path) == changed)
+    }
+
+    @Test func anEditSavedWhileTheServerIsAskedStays() async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", purpose: .edit, from: cache)
+        let edited = Data("edited".utf8)
+        let again = try await fetch("a", modified: 2, from: cache) {
+            try edited.write(to: URL(filePath: file.path))
+        }
+        #expect(again == file)
+        #expect(FileManager.default.contents(atPath: file.path) == edited)
     }
 
     @Test func theStartRemovesWhatWasNotUsedForSevenDays() async throws {

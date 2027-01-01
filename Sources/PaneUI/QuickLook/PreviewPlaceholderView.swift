@@ -15,8 +15,8 @@ final class PreviewPlaceholderView: NSView {
         var type: UTType
         var title: String
         var lines: [String] = []
-        /// Of a download that runs; `.some(nil)` while its size is not known.
-        var fraction: Double??
+        /// Of a download, which has the action `cancel`. nil while its size is not known.
+        var fraction: Double?
         var action: Action?
     }
 
@@ -92,11 +92,9 @@ final class PreviewPlaceholderView: NSView {
         title.stringValue = content.title
         details.stringValue = content.lines.joined(separator: "\n")
         details.isHidden = content.lines.isEmpty
-        bar.isHidden = content.fraction == nil
-        if let fraction = content.fraction {
-            bar.isIndeterminate = fraction == nil
-            if let fraction { bar.doubleValue = fraction } else { bar.startAnimation(nil) }
-        }
+        bar.isHidden = content.action != .cancel
+        bar.isIndeterminate = content.fraction == nil
+        if let fraction = content.fraction { bar.doubleValue = fraction } else { bar.startAnimation(nil) }
         button.isHidden = content.action == nil
         button.title =
             switch content.action {
@@ -143,8 +141,6 @@ struct PreviewTexts {
                     String(
                         localized: "quickLook.progress", defaultValue: "\(done) of \(total)", bundle: .module))
                 content.fraction = min(Double(progress.bytesDone) / Double(progress.bytesTotal), 1)
-            } else {
-                content.fraction = .some(nil)
             }
             content.action = .cancel
         case .notFetched:

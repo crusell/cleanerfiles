@@ -66,12 +66,17 @@ final class Unit_App_QuickLookCache {
                 bytesPerSecond: nil, secondsLeft: nil, runningItems: []))
     }
 
+    /// Waits for the 150 ms after a selection, and lets them pass.
+    private func settle() async throws {
+        try await until { clock.sleeps.contains(.milliseconds(150)) }
+        clock.advance(by: .milliseconds(150))
+    }
+
     /// Shows the item and lets the selection settle.
     private func showAndFetch(_ item: QuickLookCache.Item) async throws -> RequestID {
         let count = fetches.count
         cache.show(item)
-        try await until { clock.sleeps.contains(.milliseconds(150)) }
-        clock.advance(by: .milliseconds(150))
+        try await settle()
         try await until { fetches.count == count + 1 }
         return try #require(fetches.waiting.last).id
     }
@@ -203,13 +208,12 @@ final class Unit_App_QuickLookCache {
         try await until { fetches.cancelled == [id] }
 
         cache.show(item("a"))
-        try await until { clock.sleeps.contains(.milliseconds(150)) }
-        clock.advance(by: .milliseconds(150))
-        for count in 1...2 {
-            try await until { removed.count == count }
+        try await settle()
+        try await until { removed.count == 2 }
+        for file in removed {
             try await engine.settle()
             #expect(fetches.count == 2, "The engine still removes the files")
-            try await engine.next(.removeFromCache(try #require(removed.last))).reply(.done)
+            try await engine.next(.removeFromCache(file)).reply(.done)
         }
         #expect(Set(removed) == [item("a").location, item("b").location])
         try await until { fetches.count == 3 }
@@ -240,8 +244,7 @@ final class Unit_App_QuickLookCache {
         try await until { cache.state == .failed(.connectionLost) }
         try await engine.settle()
         _ = connections.change(connection, to: .connected)
-        try await until { clock.sleeps.contains(.milliseconds(150)) }
-        clock.advance(by: .milliseconds(150))
+        try await settle()
         try await until { fetches.count == 2 }
         try finish(.failure(.permissionDenied(location("a").path)))
         try await until { cache.state == .failed(.permissionDenied(location("a").path)) }

@@ -16,7 +16,13 @@ package struct PreviewList: Equatable {
 
     @MainActor package init(of tab: TabModel) {
         if case .archive = tab.location.fileSystem { folder = nil } else { folder = tab.location }
-        let selected = folder == nil ? [] : tab.selectedEntries
+        // Of several the whole list is searched.
+        let selected: [Entry] =
+            switch folder == nil ? 0 : tab.selection.names.count {
+            case 0: []
+            case 1: [tab.selectedEntry].compactMap(\.self)
+            default: tab.selectedEntries
+            }
         names = selected.map(\.name)
         entries = folder?.fileSystem == .local ? [] : selected
         areResults = tab.showsResults

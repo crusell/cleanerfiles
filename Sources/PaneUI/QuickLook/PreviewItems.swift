@@ -96,8 +96,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
             placeholder.content = nil
             return
         }
-        let connection = folder.tab.location.fileSystem.connectionID.flatMap { folder.window.remote?.connection($0) }
-        let host = connection?.name ?? ""
+        let host = folder.serverName ?? ""
         let wasCovered = placeholder.content != nil
         if let entry = list.entry(at: currentIndex()) {
             placeholder.content = texts.content(previews.state, of: entry, host)
@@ -119,7 +118,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
         case .download, .tryAgain: previews?.download()
         case .cancel: previews?.cancel()
         case .reconnect:
-            guard let connection = folder.tab.location.fileSystem.connectionID else { return }
+            guard let connection = folder.connection else { return }
             folder.window.remote?.reconnect(connection, in: folder.window.id)
         }
     }

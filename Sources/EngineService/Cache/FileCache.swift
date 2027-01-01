@@ -50,6 +50,7 @@ actor FileCache {
 
     private struct Entry {
         let folder: URL
+        let file: URL
         var record: Record
         /// What is there now.
         let copy: Copy?
@@ -91,24 +92,26 @@ actor FileCache {
     ) async throws -> CachedFile {
         let (folder, file) = try place(of: location)
         return try await inTurn(folder) {
-            if let entry = entry(in: folder), entry.hasUnsentChanges { return try use(entry, file, for: purpose) }
+            if let entry = entry(in: folder), entry.hasUnsentChanges { return try use(entry, for: purpose) }
             let original = try await source()
             guard original.kind != .directory else { throw VFSError.isADirectory(location.path) }
             guard original.kind == .file else { throw VFSError.unsupported(operation: "fetchToCache") }
             let snapshot = Snapshot(size: original.size, modified: original.modified, etag: nil)
-            // A size alone proves nothing.
-            if let entry = entry(in: folder), entry.copy == entry.record.copy, entry.record.snapshot == snapshot,
-                snapshot.modified != nil
-            {
-                return try use(entry, file, for: purpose)
+            // Read again: an editor can have saved meanwhile.
+            if let entry = entry(in: folder) {
+                // A size alone proves nothing.
+                let isCurrent =
+                    entry.copy == entry.record.copy && entry.record.snapshot == snapshot && snapshot.modified != nil
+                if isCurrent || entry.hasUnsentChanges { return try use(entry, for: purpose) }
             }
 
             remove(folder)
             let size = original.size ?? 0
             try makeRoom(for: size, cap: cap)
-            expected[folder] = size
-            defer { expected[folder] = nil }
+            let copy: Copy
             do {
+                expected[folder] = size
+                defer { expected[folder] = nil }
                 try makeFolder(folder)
                 try await download(
                     PlannedItem(
@@ -116,7 +119,8 @@ actor FileCache {
                         destination: Location(
                             fileSystem: .local, path: try vfsPath(Array(file.path(percentEncoded: false).utf8))),
                         size: size))
-                guard let copy = Copy(file) else { throw VFSError.notFound(location.path) }
+                guard let downloaded = Copy(file) else { throw VFSError.notFound(location.path) }
+                copy = downloaded
                 let record = Record(
                     location: location, snapshot: snapshot, purpose: purpose, lastUsed: clock.date(), copy: copy)
                 try write(record, in: folder)
@@ -125,8 +129,7 @@ actor FileCache {
                 throw error
             }
             // The size was unknown, or the file has grown meanwhile.
-            expected[folder] = nil
-            _ = evict(for: 0, cap: cap)
+            if copy.size != size { _ = evict(for: 0, cap: cap) }
             return CachedFile(path: file.path(percentEncoded: false), snapshot: snapshot)
         }
     }
@@ -150,7 +153,7 @@ actor FileCache {
             }
             // Without a record nobody can tell what it is. Only what is certain goes at once.
             let files = contents(of: folder)
-            for file in files where file.lastPathComponent.hasSuffix(".cfmpart") {
+            for file in files where file.lastPathComponent.hasSuffix(FileName.partSuffix) {
                 try? FileManager.default.removeItem(at: file)
             }
             let changed = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -231,7 +234,7 @@ actor FileCache {
                 let place = try? place(of: record.location), place.folder == folder,
                 record.location.path.components.last.map(Self.recordName) == name
             else { continue }
-            return Entry(folder: folder, record: record, copy: Copy(place.file))
+            return Entry(folder: folder, file: place.file, record: record, copy: Copy(place.file))
         }
         return nil
     }
@@ -247,13 +250,13 @@ actor FileCache {
         } catch { throw CacheUnavailable(error) }
     }
 
-    private func use(_ entry: Entry, _ file: URL, for purpose: CachePurpose) throws -> CachedFile {
+    private func use(_ entry: Entry, for purpose: CachePurpose) throws -> CachedFile {
         var record = entry.record
         record.lastUsed = clock.date()
         // A look at a file that is being edited does not end that.
         if record.purpose == .preview { record.purpose = purpose }
         try write(record, in: entry.folder)
-        return CachedFile(path: file.path(percentEncoded: false), snapshot: record.snapshot)
+        return CachedFile(path: entry.file.path(percentEncoded: false), snapshot: record.snapshot)
     }
 
     private func makeFolder(_ folder: URL) throws {
@@ -334,7 +337,7 @@ struct CacheUnavailable: Error {
         case ENOSPC: .insufficientSpace
         case EDQUOT: .quotaExceeded
         case EROFS: .readOnly
-        default: .other(domain: NSPOSIXErrorDomain, code: Int(code), message: "The cache folder cannot be written.")
+        default: .other(domain: "POSIX", code: Int(code), message: "The cache folder cannot be written.")
         }
     }
 }

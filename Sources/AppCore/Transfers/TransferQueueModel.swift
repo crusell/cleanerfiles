@@ -222,7 +222,7 @@ import VFS
         let id = change.jobID
         guard rows[id] != nil else {
             if !change.showInQueue {
-                if !gone.contains(id) { hidden.insert(id) }
+                hidden.insert(id)
                 return true
             }
             return receiveUnknown(id) { unknown in
