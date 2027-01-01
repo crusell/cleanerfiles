@@ -69,6 +69,11 @@ public final class PromptCoordinator: EngineRequestHandler {
 
     private func begin(_ target: Target, origin: PromptOrigin) -> ConnectionAttempt {
         let id = target.spec.id
+        let hasOtherValues =
+            isOpen(id)
+            && targets[id].map {
+                $0.spec.forEngine != target.spec.forEngine || $0.certificatePin != target.certificatePin
+            } ?? false
         let attempt: ConnectionAttempt
         if connections.states[id] == .connecting, let current = attempts[id] {
             // The engine goes on with its attempt if the values are the same, and then reports nothing. So what has been
@@ -80,6 +85,7 @@ public final class PromptCoordinator: EngineRequestHandler {
             attempt = ConnectionAttempt(origin: origin, awaitsEngine: true)
             replaceAttempt(of: id, with: attempt)
         }
+        if hasOtherValues { attempt.followsOtherValues = true }
         targets[id] = target
         toRenew.remove(id)
         unanswered.remove(id)
@@ -120,6 +126,7 @@ public final class PromptCoordinator: EngineRequestHandler {
     private func stateChanged(of connection: ConnectionID, from old: ConnectionState, to state: ConnectionState) {
         guard let attempt = attempts[connection] else { return }
         attempt.hasReport = true
+        if state == .connecting { attempt.followsOtherValues = false }
         switch state {
         case .connecting, .reconnecting:
             lost.remove(connection)
@@ -220,7 +227,7 @@ public final class PromptCoordinator: EngineRequestHandler {
 
     public func needCredential(_ request: CredentialRequest) async -> CredentialReply {
         guard case .connection(let connection) = request.fileSystem, isOpen(connection),
-            let target = targets[connection], let attempt = attempts[connection]
+            let target = targets[connection], let attempt = attempts[connection], !attempt.followsOtherValues
         else { return .cancelled }
         switch request.kind {
         case .password, .keyPassphrase: return await secret(for: request, of: target, during: attempt)
@@ -277,7 +284,7 @@ public final class PromptCoordinator: EngineRequestHandler {
 
     public func confirmHostKey(_ request: HostKeyRequest) async -> HostKeyDecision {
         let connection = request.connection
-        guard isOpen(connection), let attempt = attempts[connection],
+        guard isOpen(connection), let attempt = attempts[connection], !attempt.followsOtherValues,
             case .hostKey(let decision) = await ask(.hostKey(request), of: connection, during: attempt)
         else { return .cancel }
         // Whatever the sheet says, a changed key is only ever replaced, and an unknown one never.

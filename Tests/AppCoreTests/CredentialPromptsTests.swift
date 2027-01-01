@@ -271,6 +271,35 @@ struct Unit_App_CredentialPrompts {
         #expect(try await fixture.settledItems() == [])
     }
 
+    @Test("A question of the old login gets no secret of the new address", arguments: [true, false])
+    func otherAddress(isConnected: Bool) async throws {
+        let old = sftp()
+        try await fixture.connect(old)
+        if isConnected { fixture.report(old, .connected) }
+        var new = old
+        new.host = "example.net"
+        try await fixture.keep("made up", for: new)
+        Task { try? await fixture.coordinator.connect(new, isSaved: true, origin: .window(fixture.window)) }
+        _ = try await fixture.engine.next(.connect(new, certificatePin: nil))
+
+        #expect(await fixture.ask(.password, old).value == .cancelled)
+        #expect(fixture.question() == nil)
+        fixture.report(new, .disconnected(.requested), .connecting)
+        #expect(await fixture.ask(.password, new).value == .secret("made up"))
+    }
+
+    @Test("A new name alone ends no login, so its questions are still answered")
+    func otherName() async throws {
+        let old = sftp()
+        try await fixture.connect(old)
+        var new = old
+        new.name = "Another name"
+        try await fixture.keep("made up", for: new)
+        Task { try? await fixture.coordinator.connect(new, isSaved: true, origin: .window(fixture.window)) }
+        _ = try await fixture.engine.next(.connect(new, certificatePin: nil))
+        #expect(await fixture.ask(.password, new).value == .secret("made up"))
+    }
+
     @Test("The same state again is no new attempt")
     func sameState() async throws {
         try await fixture.keep("stored", for: spec)

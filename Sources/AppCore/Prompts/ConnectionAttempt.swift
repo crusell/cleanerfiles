@@ -24,6 +24,9 @@ final class ConnectionAttempt {
     var origin: PromptOrigin
     /// It belongs to a `connect` of the app whose first `connecting` the engine has not reported yet.
     var awaitsEngine: Bool
+    /// It has other values than the login that the engine still has. Until that one has ended, a question is its question,
+    /// and would get the secret of the new address.
+    var followsOtherValues = false
     /// How many times `connect` was sent for it. Only the end of the last one counts.
     var connects = 0
     /// The state of the connection has changed since the attempt began.
