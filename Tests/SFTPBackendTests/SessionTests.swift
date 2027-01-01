@@ -129,12 +129,6 @@ struct Unit_SFTP_Session {
         await expectViolation(of: server, on: ScriptedChannel(answersHandshake: false))
     }
 
-    @Test func aBadMessageStatusForTheHomeFolderIsAViolation() async {
-        var server = Server()
-        server.home = { .status(id: $0, code: .badMessage, text: nil) }
-        await expectViolation(of: server, on: ScriptedChannel(answersHandshake: false))
-    }
-
     /// Without a path of the user's there is no notFound and no permissionDenied.
     @Test(
         arguments: [
@@ -143,6 +137,7 @@ struct Unit_SFTP_Session {
             (.noSuchFile, other(2)),
             (.permissionDenied, other(3)),
             (.failure, other(4)),
+            (.badMessage, other(5)),
             (.noConnection, .connectionLost),
             (.connectionLost, .connectionLost),
             (.unsupported, .unsupported(operation: "realpath")),

@@ -98,7 +98,9 @@ actor SFTPListing {
         case .name(_, let names): return names
         case .status(_, .endOfFile, _): return nil
         case .status(_, let code, let text) where code != .ok:
-            throw VFSError(code, text, path: directory, operation: "READDIR")
+            // SFTPGo opens a file too, and says only now that it is no folder.
+            throw try await pipeline.explainedFolderError(
+                VFSError(code, text, path: directory, operation: "READDIR"), directory)
         default: throw await pipeline.violation("SFTP reply of the wrong type to READDIR")
         }
     }

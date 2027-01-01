@@ -66,7 +66,8 @@ var targets: [Target] = [
     // TransferEngine, to see on a disk what it asks for.
     module("LocalFS", ["VFS"], tests: ["TransferEngine"]),
     module("SSHTransport", ["VFS"]),
-    module("SFTPBackend", ["SSHTransport"]),
+    // The other three for a transfer between two servers.
+    module("SFTPBackend", ["SSHTransport"], tests: ["FTPBackend", "S3Backend", "TransferEngine"]),
     module("SCPBackend", ["SSHTransport"]),
     module("FTPBackend", ["VFS"] + nio),
     module("HTTPTransport", ["VFS"]),

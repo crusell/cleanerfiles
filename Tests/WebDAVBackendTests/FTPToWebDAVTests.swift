@@ -25,7 +25,7 @@ struct Integration_Transfer_FTPToWebDAV {
             let back = try ftp.appending("back")
             try await servers.ftp.createDirectory(back)
             let tree = try ftp.appending("tree é")
-            try await make(tree, on: servers.ftp)
+            try await servers.ftp.makeTransferTree(tree)
 
             let ends = Recorder<Job>()
             let queue = try await TransferQueue.open(
@@ -48,10 +48,10 @@ struct Integration_Transfer_FTPToWebDAV {
                 Location(fileSystem: servers.dav.id, path: copied), to: Location(fileSystem: servers.ftp.id, path: back)
             )
 
-            let original = try await contents(of: tree, on: servers.ftp)
+            let original = try await servers.ftp.contents(below: tree)
             #expect(original.count == 9)
-            #expect(try await contents(of: copied, on: servers.dav) == original)
-            #expect(try await contents(of: back.appending("tree é"), on: servers.ftp) == original)
+            #expect(try await servers.dav.contents(below: copied) == original)
+            #expect(try await servers.ftp.contents(below: back.appending("tree é")) == original)
         } cleanup: {
             try? FileManager.default.removeItem(at: journal)
             try? await servers.ftp.removeTree(ftp)
@@ -59,39 +59,6 @@ struct Integration_Transfer_FTPToWebDAV {
             await servers.ftp.disconnect()
             servers.dav.disconnect()
         }
-    }
-
-    private func make(_ tree: VFSPath, on files: any FileSystem) async throws {
-        let inner = try tree.appending("inner +%20&")
-        for folder in [tree, inner, try inner.appending("deep"), try tree.appending("empty")] {
-            try await files.createDirectory(folder)
-        }
-        let large = SeededContent(seed: 5).bytes(at: 0, count: (5 << 20) + 1)
-        for (file, content) in [
-            (try tree.appending("large"), large), (try tree.appending(".hidden"), Data("a".utf8)),
-            (try inner.appending("nothing"), Data()), (try inner.appending("\u{1F600} #?'"), Data("b\r\n".utf8)),
-            (try inner.appending("deep").appending("c"), Data("c".utf8)),
-            (try tree.appending(" space"), Data("d".utf8)),
-        ] {
-            try await files.writeFile(file, content)
-        }
-    }
-
-    /// The content of each file and nil for each folder, by the path below `folder`.
-    private func contents(of folder: VFSPath, on files: any FileSystem) async throws -> [String: Data?] {
-        var result: [String: Data?] = [:]
-        for entry in try await files.entries(folder) {
-            let path = try folder.appending(entry.name)
-            if entry.kind == .directory {
-                result.updateValue(nil, forKey: entry.name.display)
-                for (name, content) in try await contents(of: path, on: files) {
-                    result.updateValue(content, forKey: "\(entry.name.display)/\(name)")
-                }
-            } else {
-                result.updateValue(try await files.readAll(path), forKey: entry.name.display)
-            }
-        }
-        return result
     }
 }
 

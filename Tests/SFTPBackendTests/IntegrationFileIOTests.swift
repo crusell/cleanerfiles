@@ -155,10 +155,13 @@ struct Integration_SFTP_FileIO {
         }
     }
 
-    /// `full` is a file system of 16 MB, which only the container has.
+    /// `full` is a file system of 16 MB, which only the container has. Without any server the second condition holds, so
+    /// that the first decides: a skip would hide its failure.
     @Test(
         .requires(.sshMain),
-        .enabled(if: TestEndpoints.current.value(for: "CFM_TEST_RUNTIME") == "compose", "needs the compose servers"))
+        .enabled(
+            if: (TestEndpoints.current.value(for: "CFM_TEST_RUNTIME") ?? "compose") == "compose",
+            "needs the compose servers"))
     func aFullFileSystemLeavesAPrefixOrNothing() async throws {
         try await withSession { session in
             let file = try session.loginFolder.appending("full").appending("fileio-\(UUID().uuidString.prefix(8))")
