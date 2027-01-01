@@ -32,13 +32,13 @@ struct Integration_SCP_ShellInjection {
                 let content = SeededContent(seed: UInt64(index)).bytes(at: 0, count: 100 + index)
                 guard !name.raw.contains(UInt8(ascii: "\n")) else {
                     await #expect {
-                        try await files.writeFile(path, content)
+                        try await files.writeSized(path, content)
                     } throws: { error in
                         if case .nameInvalid = error as? VFSError { true } else { false }
                     }
                     continue
                 }
-                try await files.writeFile(path, content)
+                try await files.writeSized(path, content)
                 #expect(try await files.entries(folder).map(\.name) == [name], "\(name.display) in the listing")
                 #expect(try await files.stat(path, followSymlinks: false).size == UInt64(content.count))
                 #expect(try await files.readAll(path) == content, "\(name.display) round-trips")
@@ -74,11 +74,11 @@ struct Integration_SCP_Operations {
     private func keepsTheMode(_ server: TestServer) async throws {
         try await withSCPFileSystem(on: server) { files in
             let file = try files.home.appending("scratch").appending("mode-\(UUID().uuidString)")
-            try await files.writeFile(file, Data("old".utf8), options: WriteOptions(mode: .create, permissions: 0o600))
+            try await files.writeSized(file, Data("old".utf8), options: WriteOptions(mode: .create, permissions: 0o600))
             #expect(try await files.stat(file, followSymlinks: false).permissions.map { $0.mode & 0o7777 } == 0o600)
 
             let time = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .second, zoneKnown: true)
-            try await files.writeFile(file, Data("new".utf8), options: WriteOptions(mode: .truncate, modified: time))
+            try await files.writeSized(file, Data("new".utf8), options: WriteOptions(mode: .truncate, modified: time))
             let entry = try await files.stat(file, followSymlinks: false)
             #expect(entry.permissions.map { $0.mode & 0o7777 } == 0o600)
             #expect(entry.modified?.seconds == time.seconds)
@@ -94,7 +94,7 @@ struct Integration_SCP_Operations {
             let (file, directory, link) = (
                 try folder.appending("file"), try folder.appending("directory"), try folder.appending("link")
             )
-            try await files.writeFile(file, Data("content".utf8))
+            try await files.writeSized(file, Data("content".utf8))
             try await files.createDirectory(directory)
             try await files.createSymlink(at: link, target: "directory")
 

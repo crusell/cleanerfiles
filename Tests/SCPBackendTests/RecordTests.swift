@@ -84,12 +84,12 @@ struct Integration_SCP_Record {
         try? await files.removeTree(folder)
         try await files.createDirectory(folder)
         let time = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .second, zoneKnown: true)
-        try await files.writeFile(file, Data("content".utf8))
+        try await files.writeSized(file, Data("content".utf8))
         try await files.createDirectory(full)
-        try await files.writeFile(try full.appending("a"), Data())
+        try await files.writeSized(try full.appending("a"), Data())
         try await files.createDirectory(closed)
         for name in ["a", "b"] {
-            try await files.writeFile(try closed.appending(name), Data(), options: WriteOptions(mode: .create))
+            try await files.writeSized(try closed.appending(name), Data(), options: WriteOptions(mode: .create))
             try await files.setAttributes(try closed.appending(name), AttributeChanges(modified: time))
         }
         try await files.setAttributes(closed, AttributeChanges(modified: time))
