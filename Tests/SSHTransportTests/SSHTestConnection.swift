@@ -121,14 +121,16 @@ struct SSHTestConnection: Sendable {
     /// The `ssh` processes of this test: every one has the unique `root` in its arguments, a jump host's included.
     func processes() async throws -> [RunningProcess] { try await runningProcesses(under: root) }
 
-    /// A copy of a key of the test servers that `ssh` accepts whatever the mode of the original.
-    func key(_ name: String) throws -> String {
-        let directory = try #require(TestEndpoints.keyDirectory)
-        let copy = "\(root)/\(name)"
-        try FileManager.default.copyItem(atPath: "\(directory)/\(name)", toPath: copy)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy)
-        return copy
-    }
+    func key(_ name: String) throws -> String { try copyOfKey(name, in: root) }
+}
+
+/// A copy of a key of the test servers that `ssh` accepts whatever the mode of the original.
+func copyOfKey(_ name: String, in folder: String) throws -> String {
+    let directory = try #require(TestEndpoints.keyDirectory)
+    let copy = "\(folder)/\(name)"
+    try FileManager.default.copyItem(atPath: "\(directory)/\(name)", toPath: copy)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy)
+    return copy
 }
 
 /// Ends the connection and removes the folder also when `body` throws.
@@ -246,13 +248,15 @@ func expectNoAuthenticationAttempt(
 /// Trusts the key and then fails with a wrong password.
 private func failToLogIn(as user: String, at endpoint: String?) async throws {
     try await withSSHTestConnection { test in
-        let error = await #expect(throws: VFSError.self) {
-            try await test.transport.connect(.testServer(endpoint, user: user), prompts: answering("wrong"))
-        }
-        guard case .authenticationFailed = error else {
-            Issue.record("\(String(describing: error))")
-            return
-        }
+        await expectRefusedLogin(on: test, try .testServer(endpoint, user: user), prompts: answering("wrong"))
+    }
+}
+
+func expectRefusedLogin(on test: SSHTestConnection, _ spec: ConnectionSpec, prompts: ScriptedPrompts) async {
+    let error = await #expect(throws: VFSError.self) { try await test.transport.connect(spec, prompts: prompts) }
+    guard case .authenticationFailed = error else {
+        Issue.record("\(String(describing: error))")
+        return
     }
 }
 

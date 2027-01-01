@@ -22,7 +22,7 @@ func withSFTPGoAccount(_ body: (_ user: String, _ secret: String) async throws -
             "username": user, "password": api.password, "status": 1, "home_dir": home, "permissions": ["/": ["list"]],
             "filters": ["denied_login_methods": ["password-over-SSH"]],
         ])
-    do {
+    try await withCleanup {
         // Only users themselves can switch on their one-time codes.
         _ = try await api.send(
             "POST", "user/totp/save", try await api.token("user/token", user: user),
@@ -31,14 +31,12 @@ func withSFTPGoAccount(_ body: (_ user: String, _ secret: String) async throws -
                 "secret": ["status": "Plain", "payload": secret],
             ])
         try await body(user, secret)
-    } catch {
-        _ = try? await api.send("DELETE", "users/\(user)", admin)
-        throw error
+    } cleanup: {
+        _ = try await api.send("DELETE", "users/\(user)", admin)
     }
-    _ = try await api.send("DELETE", "users/\(user)", admin)
 }
 
-private struct SFTPGoAPI {
+private struct SFTPGoAPI: Sendable {
     let url: URL
     let password: String
 

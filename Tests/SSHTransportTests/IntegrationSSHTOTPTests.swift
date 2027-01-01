@@ -30,14 +30,8 @@ struct Integration_SSH_TOTP {
             let config = "\(test.home)/.ssh/config"
             let text = try String(contentsOfFile: config, encoding: .utf8)
             try "NumberOfPasswordPrompts 1\n\(text)".write(toFile: config, atomically: true, encoding: .utf8)
-            let error = await #expect(throws: VFSError.self) {
-                try await test.transport.connect(spec, prompts: prompts)
-            }
-            guard case .authenticationFailed = error else {
-                Issue.record("\(String(describing: error))")
-                return
-            }
-            #expect(Array(prompts.questions.prefix(6)) == Array(questions(server, attempts: 3).prefix(6)))
+            await expectRefusedLogin(on: test, spec, prompts: prompts)
+            #expect(Array(prompts.questions.prefix(6)) == questions(server, attempts: 3))
             #expect(prompts.questions.count { $0 == .oneTimeCode } == 3)
             expectNoStoredAnswer(prompts)
         }

@@ -20,11 +20,11 @@ trap 'exit 1' HUP INT TERM
 tries=0
 until [ -S "$1" ]; do
     tries=$((tries + 1))
-    if [ "$tries" -gt 50 ] || ! kill -0 "$agent" 2>/dev/null; then
+    if [ "$tries" -gt 500 ] || ! kill -0 "$agent" 2>/dev/null; then
         echo "private-agent: ssh-agent did not start" >&2
         exit 1
     fi
-    sleep 0.1
+    sleep 0.01
 done
 
 SSH_AUTH_SOCK=$1 ssh-add -q "$2" </dev/null

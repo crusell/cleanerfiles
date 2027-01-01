@@ -209,13 +209,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
                         channel: channel, environment: environment, homeDirectory: settings.homeDirectory)
                     hosts = resolved
                     await hostKeys.setHops(resolved)
-                    // With a key or a password, the agent is not what the user relies on.
-                    if options.authentication == .agent,
-                        let agent = SSHAgentSocket.path(
-                            identityAgent: resolved.target.identityAgent, authSocket: settings.authSocket)
-                    {
-                        agentFailure = await SSHAgentSocket.failure(at: agent)
-                    }
+                    agentFailure = await failureOfAgent(of: resolved.target, options)
                     // The connection names this agent. Another one may be a leftover, and `ssh` can do without it.
                     if let agentFailure, !options.agentSocketPath.isEmpty { throw agentFailure }
                 }
@@ -232,6 +226,14 @@ public actor SSHProcessTransport: SSHChannelProvider {
             // Another attempt, or the end.
             try await hostKeys.prepareRetry(after: failure)
         }
+    }
+
+    /// With a key or a password, the agent is not what the user relies on, so it is not tried.
+    private func failureOfAgent(of target: SSHResolvedHost, _ options: SSHOptions) async -> VFSError? {
+        guard options.authentication == .agent,
+            let path = SSHAgentSocket.path(identityAgent: target.identityAgent, authSocket: settings.authSocket)
+        else { return nil }
+        return await SSHAgentSocket.failure(at: path)
     }
 
     private func startMaster(

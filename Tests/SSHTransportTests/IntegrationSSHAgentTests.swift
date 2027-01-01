@@ -55,13 +55,7 @@ struct Integration_SSH_Agent {
     @Test func anAgentWithAKeyThatTheServerRefusesIsNoUnreachableAgent() async throws {
         try await withPrivateAgent(key: "id_cert") { socket in
             try await withAgent(socket, from: .option) { test, spec in
-                let error = await #expect(throws: VFSError.self) {
-                    try await test.transport.connect(spec, prompts: answering("wrong"))
-                }
-                guard case .authenticationFailed = error else {
-                    Issue.record("\(String(describing: error))")
-                    return
-                }
+                await expectRefusedLogin(on: test, spec, prompts: answering("wrong"))
             }
         }
     }
@@ -92,10 +86,7 @@ struct Integration_SSH_Agent {
         key: String = "id_ed25519", _ body: (_ socket: String) async throws -> Void
     ) async throws {
         let folder = try Folder()
-        let copy = "\(folder.path)/key"
-        let keys = try #require(TestEndpoints.keyDirectory)
-        try FileManager.default.copyItem(atPath: "\(keys)/\(key)", toPath: copy)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy)
+        let copy = try copyOfKey(key, in: folder.path)
         let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Servers/scripts/private-agent.sh").path
         let socket = "\(folder.path)/agent"
