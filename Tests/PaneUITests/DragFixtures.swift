@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import EngineProtocol
 import Foundation
 import Synchronization
 import VFS
@@ -9,6 +10,9 @@ import VFS
 /// A pasteboard of its own, never that of the user or of a real drag. Gone when nobody holds this any more.
 @MainActor final class TestPasteboard {
     let board = NSPasteboard.withUniqueName()
+    private var promise: PromisedData?
+    /// Whether somebody has asked for the data of `writePromise`.
+    var isPromiseRead: Bool { promise?.isRead == true }
 
     isolated deinit { board.releaseGlobally() }
 
@@ -23,8 +27,28 @@ import VFS
             })
     }
 
+    /// An item of ours that makes its data only when somebody asks for it.
+    func writePromise() {
+        let (promise, item) = (PromisedData(), NSPasteboardItem())
+        item.setDataProvider(promise, forTypes: [.cleanerLocation, .fileURL])
+        board.clearContents()
+        board.writeObjects([item])
+        self.promise = promise
+    }
+
     func write(files: [String]) {
         write(files.map { [.fileURL: Data("file://\($0)".utf8)] })
+    }
+}
+
+/// Gives no data, and remembers that it was asked.
+private final class PromisedData: NSObject, NSPasteboardItemDataProvider {
+    private(set) var isRead = false
+
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        isRead = true
     }
 }
 
@@ -108,12 +132,34 @@ final class PromiseDouble: PromiseReceiving {
 }
 
 extension FileCommandApp {
+    /// A drag of these items that a view of this window has begun.
+    func beganDrag(_ items: [Location], on pasteboard: TestPasteboard = TestPasteboard()) -> FakeDraggingInfo {
+        // The mask that the system makes of the keys is not to be looked at.
+        let info = FakeDraggingInfo(pasteboard, source: DragSourceDouble(), mask: [])
+        pane.drops.began(
+            items, sequenceNumber: info.draggingSequenceNumber, changeCount: pasteboard.board.changeCount)
+        return info
+    }
+
     /// The view that AppKit would send a drag at this point of the window to.
     func dragDestination(at point: NSPoint) -> NSView? {
         var view = window.contentView.flatMap { $0.hitTest($0.superview?.convert(point, from: nil) ?? point) }
         while let candidate = view, candidate.registeredDraggedTypes.isEmpty { view = candidate.superview }
         return view
     }
+}
+
+/// The job of a drop, or of a paste with the origin `.user`.
+func moveOf(_ items: [Location], to folder: Location, _ origin: JobSpec.Origin = .dragAndDrop) -> JobSpec {
+    JobSpec(
+        operation: .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
+        conflictPolicy: .ask, origin: origin)
+}
+
+func copyOf(_ items: [Location], to folder: Location, _ origin: JobSpec.Origin = .dragAndDrop) -> JobSpec {
+    JobSpec(
+        operation: .copy(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
+        conflictPolicy: .ask, origin: origin)
 }
 
 /// A drag source of this process, as a file view is one.

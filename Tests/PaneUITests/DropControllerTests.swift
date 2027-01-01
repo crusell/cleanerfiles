@@ -28,18 +28,6 @@ struct Unit_App_DropController {
         DropTarget(folder: folder, id: folder, open: open)
     }
 
-    private func moveOf(_ items: [Location], to folder: Location) -> JobSpec {
-        JobSpec(
-            operation: .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
-            conflictPolicy: .ask, origin: .dragAndDrop)
-    }
-
-    private func copyOf(_ items: [Location], to folder: Location) -> JobSpec {
-        JobSpec(
-            operation: .copy(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
-            conflictPolicy: .ask, origin: .dragAndDrop)
-    }
-
     private func status(_ app: FileCommandApp) -> String { app.pane.statusBar.label.stringValue }
 
     /// Drops, and returns the jobs after all that comes of it has come.
@@ -52,13 +40,6 @@ struct Unit_App_DropController {
         try await app.wait { app.jobs.specs.count > before || app.model.fileCommands.prompt != nil }
         try await app.settle()
         return Array(app.jobs.specs.dropFirst(before))
-    }
-
-    private func beganDrag(_ items: [Location], in app: FileCommandApp) -> FakeDraggingInfo {
-        // The mask that the system makes of the keys is not to be looked at.
-        let info = FakeDraggingInfo(source: DragSourceDouble(), mask: [])
-        app.pane.drops.began(items, sequenceNumber: info.draggingSequenceNumber, changeCount: 1)
-        return info
     }
 
     // MARK: - The pasteboard
@@ -176,7 +157,7 @@ struct Unit_App_DropController {
         let app = try await FileCommandApp(isOneVolume: true)
         defer { app.close() }
         let (a, right) = (app.location("left", "a"), app.location("right"))
-        let info = beganDrag([a], in: app)
+        let info = app.beganDrag([a])
         #expect(app.pane.drops.update(info, over: target(right)) == .move)
         app.pane.drops.modifierFlags = { [.option, .capsLock] }
         #expect(try await drop(info, on: right, in: app) == [copyOf([a], to: right)])
@@ -188,7 +169,7 @@ struct Unit_App_DropController {
         defer { app.close() }
         app.model.fileCommands.mountPoints = { [.root, path("right")] }
         let (a, right, drops) = (app.location("left", "a"), app.location("right"), app.pane.drops)
-        let info = beganDrag([a], in: app)
+        let info = app.beganDrag([a])
         #expect(drops.update(info, over: target(right)) == .copy)
         #expect(status(app) == "Copy 1 item to “right”")
         drops.modifierFlags = { .command }
@@ -211,12 +192,12 @@ struct Unit_App_DropController {
         }
         let (a, right, drops) = (app.location("left", "a"), app.location("right"), app.pane.drops)
         setReadOnly(true)
-        let first = beganDrag([a], in: app)
+        let first = app.beganDrag([a])
         try await app.wait { drops.update(first, over: target(right)) == [] }
         #expect(status(app) == DropFeedback.refused(.readOnly).text())
         if isEndTold { drops.ended() }
         setReadOnly(false)
-        #expect(drops.update(beganDrag([a], in: app), over: target(right)) == .move)
+        #expect(drops.update(app.beganDrag([a]), over: target(right)) == .move)
     }
 
     // MARK: - Our own drags
@@ -226,13 +207,17 @@ struct Unit_App_DropController {
         let app = try await FileCommandApp(isOneVolume: true)
         defer { app.close() }
         let (a, b, right) = (app.location("left", "a"), app.location("left", "b"), app.location("right"))
-        let info = beganDrag([a, b], in: app)
+        let board = TestPasteboard()
+        board.writePromise()
+        let info = app.beganDrag([a, b], on: board)
         #expect(app.content.paneArea.panes[1].drops.update(info, over: target(right)) == .move)
         #expect(try await drop(info, on: right, in: app) == [moveOf([a, b], to: right)])
-        #expect(info.pasteboardReads == 0)
+        #expect(!board.isPromiseRead)
+        _ = SystemPasteboard(board.board).sources()
+        #expect(board.isPromiseRead, "It tells when it is read")
     }
 
-    @Test("Only the same number and a source of this process make a drag our own")
+    @Test("Only the same change of the pasteboard and a source of this process make a drag our own")
     func notOwn() async throws {
         let app = try await FileCommandApp()
         defer { app.close() }
@@ -242,12 +227,16 @@ struct Unit_App_DropController {
         board.write(files: ["/left/b"])
 
         let other = FakeDraggingInfo(board, source: DragSourceDouble())
-        drops.began([app.location("left", "a")], sequenceNumber: other.draggingSequenceNumber + 1_000, changeCount: 1)
+        drops.began(
+            [app.location("left", "a")], sequenceNumber: other.draggingSequenceNumber,
+            changeCount: board.board.changeCount - 1)
         _ = drops.update(other, over: over)
         #expect(other.pasteboardReads == 1)
 
         let foreign = FakeDraggingInfo(board)
-        drops.began([app.location("left", "a")], sequenceNumber: foreign.draggingSequenceNumber, changeCount: 1)
+        drops.began(
+            [app.location("left", "a")], sequenceNumber: foreign.draggingSequenceNumber,
+            changeCount: board.board.changeCount)
         _ = drops.update(foreign, over: over)
         #expect(foreign.pasteboardReads == 1)
     }
@@ -256,7 +245,7 @@ struct Unit_App_DropController {
     func sourceEnded() async throws {
         let app = try await FileCommandApp()
         defer { app.close() }
-        let info = beganDrag([app.location("left", "a")], in: app)
+        let info = app.beganDrag([app.location("left", "a")])
         app.pane.drops.sourceEnded(sequenceNumber: info.draggingSequenceNumber - 1)
         #expect(app.model.pasteboard.ownDrag != nil)
         _ = app.pane.drops.update(info, over: target(app.location("right")))
@@ -291,7 +280,7 @@ struct Unit_App_DropController {
     func manyOwn() async throws {
         let app = try await FileCommandApp()
         defer { app.close() }
-        let info = beganDrag((0..<100_000).map { app.location("other", "file \($0)") }, in: app)
+        let info = app.beganDrag((0..<100_000).map { app.location("other", "file \($0)") })
         let time = ContinuousClock().measure {
             #expect(app.pane.drops.update(info, over: target(app.location("right"))) == .move)
         }
@@ -308,7 +297,7 @@ struct Unit_App_DropController {
         let drops = app.pane.drops
         let summary = status(app)
         let (a, folder) = (app.location("left", "a"), app.location("left", "folder"))
-        let info = beganDrag([a], in: app)
+        let info = app.beganDrag([a])
         #expect(drops.update(info, over: target(folder)) == .move)
         #expect(status(app) == "Move 1 item to “folder”")
         drops.modifierFlags = { .option }
@@ -323,7 +312,7 @@ struct Unit_App_DropController {
         #expect(status(app) == "Already in this folder")
         #expect(!drops.perform(info, on: target(app.location("left"))))
         #expect(status(app) == summary)
-        #expect(drops.update(beganDrag([folder], in: app), over: target(folder)) == [])
+        #expect(drops.update(app.beganDrag([folder]), over: target(folder)) == [])
         #expect(status(app) == "A folder cannot be put into itself")
         drops.ended()
         #expect(status(app) == summary)
@@ -335,7 +324,7 @@ struct Unit_App_DropController {
         let app = try await FileCommandApp()
         defer { app.close() }
         let remote = Location(fileSystem: server, path: path("a"))
-        #expect(app.pane.drops.update(beganDrag([app.location("left", "a")], in: app), over: target(remote)) == [])
+        #expect(app.pane.drops.update(app.beganDrag([app.location("left", "a")]), over: target(remote)) == [])
         #expect(app.pane.statusBar.drop == .refused(.notConnected))
     }
 
@@ -368,16 +357,18 @@ struct Unit_App_DropController {
         app.pane.container.subviews.last as? DropRingView
     }
 
-    @Test("The background of an empty folder takes a drop through its state view, with a ring around it")
-    func background() async throws {
-        let app = try await FileCommandApp([], chrome: StateChrome(), isOneVolume: true)
+    @Test(
+        "The background of an empty folder takes a drop through its state view, with a ring around it",
+        arguments: [ViewMode.list, .icons])
+    func background(mode: ViewMode) async throws {
+        let app = try await FileCommandApp([], mode: mode, chrome: StateChrome(), isOneVolume: true)
         defer { app.close() }
         try await app.wait { app.pane.stateViewController != nil }
         let view = try #require(app.dragDestination(at: middle(of: app)))
         #expect(view === app.pane.container)
         let (other, left) = (app.location("right", "other"), app.location("left"))
 
-        let info = beganDrag([other], in: app)
+        let info = app.beganDrag([other])
         #expect(view.draggingEntered(info) == .move)
         #expect(ring(app)?.frame == view.bounds)
         view.draggingExited(info)
@@ -391,7 +382,7 @@ struct Unit_App_DropController {
         #expect(app.jobs.specs == [moveOf([other], to: left)])
 
         // Refused: no ring.
-        #expect(view.draggingEntered(beganDrag([app.location("left", "x")], in: app)) == [])
+        #expect(view.draggingEntered(app.beganDrag([app.location("left", "x")])) == [])
         #expect(ring(app) == nil)
     }
 
@@ -401,7 +392,7 @@ struct Unit_App_DropController {
         defer { app.close() }
         app.left.search(for: "a")
         try await app.wait { app.left.showsResults }
-        let info = beganDrag([app.location("right", "other")], in: app)
+        let info = app.beganDrag([app.location("right", "other")])
         #expect(app.pane.container.draggingEntered(info) == [])
         #expect(!app.pane.container.performDragOperation(info))
         #expect(app.pane.statusBar.drop == nil)
@@ -436,7 +427,7 @@ struct Unit_App_DropController {
         let folder = target(place) { [model = app.model, left = app.left] in
             model.springLoading.navigate(left, to: place)
         }
-        let info = beganDrag([app.location("right", "other")], in: app)
+        let info = app.beganDrag([app.location("right", "other")])
         #expect(app.pane.drops.update(info, over: folder) == .move)
         await clock.waitForSleeper()
         clock.advance(by: SpringLoading.delay)
@@ -468,7 +459,7 @@ struct Unit_App_DropController {
             let event = mouse(.mouseMoved, at: .zero, in: app.window)
             NSApplication.shared.sendEvent(event)
             #expect(app.left.location == sprung.folder.folder)
-            app.pane.drops.pressedMouseButtons = { 0 }
+            app.pane.drops.endWatch.pressedMouseButtons = { 0 }
             NSApplication.shared.sendEvent(event)
         } else {
             app.pane.drops.sourceEnded(sequenceNumber: sprung.info.draggingSequenceNumber)
@@ -479,7 +470,7 @@ struct Unit_App_DropController {
         // Nobody listens any more.
         let place = sprung.folder.folder
         app.left.navigate(to: place)
-        app.pane.drops.pressedMouseButtons = {
+        app.pane.drops.endWatch.pressedMouseButtons = {
             Issue.record("Still watching")
             return 0
         }
@@ -493,7 +484,7 @@ struct Unit_App_DropController {
         let app = try await FileCommandApp(springClock: clock)
         defer { app.close() }
         let (left, folder) = (app.location("left"), app.location("left", "folder"))
-        let info = beganDrag([folder], in: app)
+        let info = app.beganDrag([folder])
         #expect(app.pane.drops.update(info, over: target(folder) {}) == [])
         try await app.settle()
         #expect(clock.sleeperCount == 0)

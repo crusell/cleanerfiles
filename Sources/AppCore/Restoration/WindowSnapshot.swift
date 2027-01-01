@@ -108,12 +108,12 @@ extension WindowModel {
     convenience init(
         _ snapshot: WindowSnapshot, id: WindowID, homeFolder: VFSPath, recentFolders: RecentFolders,
         settings: SettingsModel, transfers: TransferQueueModel? = nil, pasteboard: PasteboardModel = PasteboardModel(),
-        staging: DropStaging? = nil
+        staging: DropStaging? = nil, springLoading: SpringLoading = SpringLoading()
     ) {
         self.init(
             id: id, first: PaneModel(snapshot.first), second: PaneModel(snapshot.second), homeFolder: homeFolder,
             recentFolders: recentFolders, settings: settings, transfers: transfers, pasteboard: pasteboard,
-            staging: staging)
+            staging: staging, springLoading: springLoading)
         frame = snapshot.frame
         layout = snapshot.layout
         activePane = snapshot.activePane

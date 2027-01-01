@@ -84,15 +84,13 @@ final class CommandEngine: Sendable {
     }
 }
 
-/// A window with /left and /right, built as `MainWindows` builds it, over files in memory, whose watchers report nothing, with
+/// A window with /left and /right, built as the app builds it, over files in memory, whose watchers report nothing, with
 /// the engine of the app without a process. It is shown in a window that is not on any screen.
 @MainActor
 final class FileCommandApp {
-    /// `AppEngine` is made before the window, which needs its queue.
-    @MainActor private final class Holder {
-        var main: MainWindow?
-
-        var tabs: [TabModel] { main.map { $0.model.panes.first.tabs + $0.model.panes.second.tabs } ?? [] }
+    /// `AppEngine` is made before the windows, which need its queue.
+    private final class Holder {
+        var windows: MainWindows?
     }
 
     let jobs = CommandEngine()
@@ -139,13 +137,8 @@ final class FileCommandApp {
             credentials: CredentialStore(keychain: InMemoryKeychain()))
         appEngine = AppEngine(
             jobs: jobs.engine, updates: jobs.updates.stream, coordinator: coordinator,
-            listings: { [holder] in
-                holder.tabs.flatMap { tab in tab.listings.map { (tab.location.fileSystem, $0) } }
-            },
-            directoriesChanged: { [holder] in
-                holder.main?.folders.first.directoriesChanged(Set($0))
-                holder.main?.folders.second.directoriesChanged(Set($0))
-            })
+            listings: { [holder] in holder.windows?.openListings ?? [] },
+            directoriesChanged: { [holder] in holder.windows?.directoriesChanged($0) })
         var services = quietServices(files)
         services.search = { _ in
             AsyncStream { events in
@@ -153,21 +146,14 @@ final class FileCommandApp {
                 events.finish()
             }
         }
-        func paneModel(_ folder: String) -> PaneModel {
-            PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: path(folder))))
-        }
-        // `MainWindows` has no way to hand over a clock.
-        let model = WindowModel(
-            first: paneModel("left"), second: paneModel("right"), homeFolder: services.homeFolder,
-            transfers: appEngine.transfers, pasteboard: shared ?? PasteboardModel(pasteboard), staging: staging,
-            springLoading: SpringLoading(clock: springClock))
-        main = MainWindow(
-            model: model, services: services, sidebar: SidebarModel(services: services),
-            eject: EjectModel(transfers: appEngine.transfers, leave: { _ in }, eject: services.eject), store: nil,
-            prompts: appEngine.prompts, conflicts: appEngine.conflicts, coordinator: nil
+        let windows = MainWindows(
+            arguments: ["CleanerFiles", "-leftFolder", "/left", "-rightFolder", "/right"], services: services,
+            transfers: appEngine.transfers, prompts: appEngine.prompts, conflicts: appEngine.conflicts,
+            pasteboard: shared ?? PasteboardModel(pasteboard), staging: staging, springClock: springClock
         ) { _ in }
-        holder.main = main
-        if let isOneVolume { model.fileCommands.isOneVolume = { _, _ in isOneVolume } }
+        holder.windows = windows
+        main = windows.window(UUID())
+        if let isOneVolume { main.model.fileCommands.isOneVolume = { _, _ in isOneVolume } }
         main.model.settings.showsParentFolderRow = parentRow
         main.model.panes.first.currentTab.viewMode = mode
         content = ContentSplitViewController(window: main, chrome: chrome)
@@ -175,7 +161,7 @@ final class FileCommandApp {
         for pane in content.paneArea.panes {
             // Nobody holds a key down, and the button is down for as long as the test does not say that it is not.
             pane.drops.modifierFlags = { [] }
-            pane.drops.pressedMouseButtons = { 1 }
+            pane.drops.endWatch.pressedMouseButtons = { 1 }
         }
         appEngine.start()
         try await wait {

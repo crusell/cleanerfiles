@@ -51,12 +51,10 @@ import VFS
 
     func moveOfStaged(_ names: String...) throws -> JobSpec {
         let folder = try #require(receivers[0].folder).path
-        let sources = try names.map {
-            SourceRef(location: Location(fileSystem: .local, path: try DiskFileSystem.path("\(folder)/\($0)")))
+        let items = try names.map {
+            Location(fileSystem: .local, path: try DiskFileSystem.path("\(folder)/\($0)"))
         }
-        return JobSpec(
-            operation: .move(sources: sources, destinationDirectory: target.folder), conflictPolicy: .ask,
-            origin: .dragAndDrop)
+        return moveOf(items, to: target.folder)
     }
 }
 

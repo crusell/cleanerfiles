@@ -257,11 +257,8 @@ public final class PaneViewController: NSViewController {
         }
     }
 
-    /// Results come from many folders, so there is none to drop into.
     private var backgroundTarget: DropTarget? {
-        let tab = folder.tab
-        return tab.search?.showsResults == true
-            ? nil : DropTarget(folder: tab.location, id: "pane.background", open: nil)
+        folder.tab.dropFolder.map { DropTarget(folder: $0, id: "pane.background", open: nil) }
     }
 
     // MARK: - The search and filter bars
@@ -420,34 +417,23 @@ private final class ContainerView: NSView {
 
     override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
         let operation = drops?.update(info, over: dropTarget()) ?? []
-        showRing(!operation.isEmpty)
+        ring.show(!operation.isEmpty, over: bounds, of: self)
         return operation
     }
 
     override func draggingExited(_ info: (any NSDraggingInfo)?) {
-        showRing(false)
+        ring.removeFromSuperview()
         drops?.exited()
     }
 
     override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
-        showRing(false)
+        ring.removeFromSuperview()
         return drops?.perform(info, on: dropTarget()) ?? false
     }
 
     override func draggingEnded(_ info: any NSDraggingInfo) {
-        showRing(false)
+        ring.removeFromSuperview()
         drops?.ended()
-    }
-
-    /// Above all other views, one of which can have come since the last time.
-    private func showRing(_ isShown: Bool) {
-        guard isShown != (ring.superview != nil) else { return }
-        if isShown {
-            ring.frame = bounds
-            addSubview(ring)
-        } else {
-            ring.removeFromSuperview()
-        }
     }
 
     /// A right click that no view in it has taken. On a scroller or the preview of a file it is not one on empty space.
@@ -473,6 +459,16 @@ final class DropRingView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    /// Above all other subviews of `view`, one of which can have come since the last time.
+    func show(_ isShown: Bool, over frame: NSRect, of view: NSView) {
+        if !isShown {
+            removeFromSuperview()
+        } else if superview == nil {
+            self.frame = frame
+            view.addSubview(self)
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

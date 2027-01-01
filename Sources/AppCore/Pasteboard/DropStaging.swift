@@ -65,21 +65,20 @@ public final class DropStaging: Sendable {
     /// other app says where it has written, which is not to be trusted.
     package func received(_ urls: [URL], in folder: Folder) async -> [VFSPath] {
         await onQueue {
-            guard self.isStaged(folder), let identity = folder.url.identity,
-                let path = folder.url.pathBytes.flatMap({ try? vfsPath($0) })
-            else { return [] }
-            var items: [VFSPath] = []
-            for url in urls where url.isFileURL {
-                guard let bytes = url.pathBytes, bytes.first == UInt8(ascii: "/"), let name = bytes.pathNames.last,
-                    !bytes.pathNames.contains(where: { $0.elementsEqual("..".utf8) }),
-                    // The item is named by the real folder and the last name, whatever way the URL took to it.
-                    let item = try? path.appending(FileName(raw: Data(name))), !items.contains(item),
-                    url.deletingLastPathComponent().identity == identity, let place = fileURL(item),
-                    [.folder, .other].contains(place.item)
-                else { continue }
-                items.append(item)
+            guard self.isStaged(folder), let path = VFSPath(folder.url), let identity = FolderIdentity(path) else {
+                return []
             }
-            return items
+            var found: Set<VFSPath> = []
+            return urls.compactMap { url in
+                // No path has "..", so its last name cannot lead out of the folder.
+                guard url.isFileURL, let place = VFSPath(url), let name = place.components.last,
+                    place.parent.flatMap(FolderIdentity.init) == identity,
+                    // The item is named by the real folder and the last name, whatever way the URL took to it.
+                    let item = try? path.appending(name), let itemURL = fileURL(item),
+                    [.folder, .other].contains(itemURL.item), found.insert(item).inserted
+                else { return nil }
+                return item
+            }
         }
     }
 
@@ -190,11 +189,6 @@ private func unlink(_ url: URL) -> Int32? {
 /// What is at a place itself: a link is no folder, wherever it leads.
 private enum StagedItem { case missing, folder, other, unknown }
 
-private struct FileIdentity: Equatable {
-    let device: dev_t
-    let inode: ino_t
-}
-
 extension URL {
     fileprivate var item: StagedItem {
         var status = stat()
@@ -205,20 +199,4 @@ extension URL {
         default: .unknown
         }
     }
-
-    /// Of what a link leads to.
-    fileprivate var identity: FileIdentity? {
-        var status = stat()
-        guard withUnsafeFileSystemRepresentation({ $0.map { stat($0, &status) } }) == 0 else { return nil }
-        return FileIdentity(device: status.st_dev, inode: status.st_ino)
-    }
-
-    /// nil for a path that the file system cannot have.
-    fileprivate var pathBytes: Data? {
-        withUnsafeFileSystemRepresentation { $0.map { Data(bytes: $0, count: strlen($0)) } }
-    }
-}
-
-extension Data {
-    fileprivate var pathNames: [Data] { split(separator: UInt8(ascii: "/")) }
 }

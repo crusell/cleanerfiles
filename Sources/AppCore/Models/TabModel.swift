@@ -169,6 +169,9 @@ public final class TabModel {
                 selection: Selection(names: [left], anchor: left)))
     }
 
+    /// Where a drop on the tab goes. nil for results, which come from many folders.
+    package var dropFolder: Location? { showsResults ? nil : location }
+
     /// Whether Move to Trash puts items into the Trash and does not delete them. Also while that is not known, and for
     /// results, which can be on other volumes than the folder: the engine then says what it could not trash.
     public var movesToTrash: Bool { showsResults || capabilities?.trash != false }

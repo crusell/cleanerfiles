@@ -28,6 +28,8 @@ extension NSFilePromiseReceiver: PromiseReceiving {
     private var receivers: [any PromiseReceiving]
     /// How many files each of them has still to report.
     private var missing: [Int]
+    /// How many of them have still to report a file.
+    private var unfinished: Int
     private var received: [URL] = []
     private var failed = 0
     private let completion: (_ received: [URL], _ failed: Int) -> Void
@@ -36,6 +38,7 @@ extension NSFilePromiseReceiver: PromiseReceiving {
     init(_ receivers: [any PromiseReceiving], completion: @escaping (_ received: [URL], _ failed: Int) -> Void) {
         self.receivers = receivers
         missing = receivers.map { _ in 0 }
+        unfinished = receivers.count
         self.completion = completion
     }
 
@@ -55,7 +58,9 @@ extension NSFilePromiseReceiver: PromiseReceiving {
         guard !receivers.isEmpty else { return }
         if let url { received.append(url) } else { failed += 1 }
         missing[index] -= 1
-        guard missing.allSatisfy({ $0 <= 0 }) else { return }
+        // One that reports more files than it has named does not count for another one.
+        if missing[index] == 0 { unfinished -= 1 }
+        guard unfinished == 0 else { return }
         // They may hold what holds this.
         receivers = []
         completion(received, failed)

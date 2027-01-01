@@ -81,10 +81,8 @@ public enum DropSource: Hashable, Sendable {
 
     /// Looks for the item on the disk.
     private static func resolve(_ reference: URL) -> Location? {
-        guard let url = URL(string: reference.absoluteString.replacing("%3D", with: "=")), url.isFileURL else {
-            return nil
-        }
-        return DropSource(fileURL: url.absoluteString)?.location
+        URL(string: reference.absoluteString.replacing("%3D", with: "=")).flatMap(VFSPath.init)
+            .map { Location(fileSystem: .local, path: $0) }
     }
 
     /// In the same order, without the references that lead nowhere.

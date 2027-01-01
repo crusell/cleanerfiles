@@ -18,11 +18,16 @@ import VFS
     static let types: [NSPasteboard.PasteboardType] =
         [.cleanerLocation, .fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) }
 
-    /// What is promised is nowhere yet. For the badge an item of which nothing is known stands for it.
-    private static let promised = [DropSource.fileReference(URL(string: "file:///.file/id%3D0.0")!)]
-
     /// One drag, from when it first comes over the pane until it ends.
     private final class Drag {
+        /// The folder for promised files.
+        enum Staging {
+            case notAsked, asked
+            case ready(DropStaging.Folder)
+            /// It could not be made, or the files have been asked for.
+            case gone
+        }
+
         let sequenceNumber: Int
         /// Ours, and then the operation mask of the system is of no interest.
         let isOwn: Bool
@@ -30,10 +35,7 @@ import VFS
         /// Of promised files, and only when there are no sources.
         let receivers: [any PromiseReceiving]
         let count: Int
-        /// For the promised files, once it is ready.
-        var staged: DropStaging.Folder?
-        var isStagingAsked = false
-        var canStage = true
+        var staging = Staging.notAsked
         var isOver = false
 
         init(_ sequenceNumber: Int, isOwn: Bool, sources: [DropSource], receivers: [any PromiseReceiving] = []) {
@@ -51,26 +53,25 @@ import VFS
     /// Called with every change. nil when no drag is over a target.
     var onFeedback: ((DropFeedback?) -> Void)?
 
-    /// Replaced by tests, which must not depend on the keys and buttons that somebody holds down.
+    /// Replaced by tests, which must not depend on the keys that somebody holds down.
     var modifierFlags: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
-    var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
     var promiseReceivers: (NSPasteboard) -> [any PromiseReceiving] = {
         $0.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
     }
 
     private var drag: Drag?
     /// For tests: the folder that is ready for promised files.
-    var stagedFolder: DropStaging.Folder? { drag?.staged }
+    var stagedFolder: DropStaging.Folder? {
+        if case .ready(let folder) = drag?.staging { folder } else { nil }
+    }
     private var feedback: DropFeedback?
-    /// While a tab is away: nobody tells every view that a drag has ended.
-    private var eventMonitor: Any?
+    /// While a tab is away.
+    let endWatch = DragEndWatch()
 
     init(window: WindowModel, side: PaneSide) {
         self.window = window
         self.side = side
     }
-
-    isolated deinit { stopWatching() }
 
     // MARK: - For the views that a drag is over
 
@@ -84,20 +85,18 @@ import VFS
         window.fileCommands.prepareDrop(in: target.folder)
         if !drag.receivers.isEmpty { makeStagingFolder(for: drag) }
         let answer = answer(for: drag, info, in: target.folder)
-        let opens = target.open != nil && canOpen(target.folder, for: drag, answer)
+        let opens = target.open != nil && answer.allowsSpringLoading
         window.springLoading.hover(opens ? target.id : nil) { [weak self] in
             target.open?()
             self?.watchForEnd()
         }
         switch answer {
-        case .success(let operation):
-            // Only a forced move is one between two volumes.
-            let isRefusedLater = operation == .move && window.fileCommands.hoverIsBetweenVolumes
+        case .success(let offer):
             show(
-                isRefusedLater
+                offer.isRefusedAtDrop
                     ? .moveNeedsOneVolume
-                    : .accepted(operation, count: drag.count, folder: target.folder.path.name))
-            return operation.dragOperation(allowedBy: drag.isOwn ? nil : info.draggingSourceOperationMask)
+                    : .accepted(offer.operation, count: drag.count, folder: target.folder.path.name))
+            return offer.operation.dragOperation(allowedBy: drag.isOwn ? nil : info.draggingSourceOperationMask)
         case .failure(let refusal):
             show(.refused(refusal))
             return []
@@ -126,7 +125,7 @@ import VFS
     func ended() {
         forgetDrag()
         show(nil)
-        stopWatching()
+        endWatch.stop()
         window.springLoading.end()
     }
 
@@ -155,10 +154,10 @@ import VFS
         if let drag, drag.sequenceNumber == number { return drag }
         forgetDrag()
         let new: Drag
-        if info.draggingSource != nil, let own = window.pasteboard.ownDrag, own.sequenceNumber == number {
-            new = Drag(number, isOwn: true, sources: own.sources)
+        let pasteboard = info.draggingPasteboard
+        if info.draggingSource != nil, let own = window.pasteboard.ownSources(changeCount: pasteboard.changeCount) {
+            new = Drag(number, isOwn: true, sources: own)
         } else {
-            let pasteboard = info.draggingPasteboard
             let sources = SystemPasteboard(pasteboard).sources()
             new = Drag(
                 number, isOwn: false, sources: sources, receivers: sources.isEmpty ? promiseReceivers(pasteboard) : [])
@@ -172,14 +171,12 @@ import VFS
         guard let drag else { return }
         self.drag = nil
         drag.isOver = true
-        if let folder = drag.staged, let staging = window.staging { Task { await staging.discard(folder) } }
+        if case .ready(let folder) = drag.staging, let staging = window.staging {
+            Task { await staging.discard(folder) }
+        }
     }
 
-    private var choice: OperationChoice {
-        let flags = modifierFlags()
-        return OperationChoice(
-            option: flags.contains(.option), command: flags.contains(.command), control: flags.contains(.control))
-    }
+    private var choice: OperationChoice { OperationChoice(modifierFlags()) }
 
     private func allowed(for drag: Drag, _ info: any NSDraggingInfo) -> Set<FileOperation> {
         if drag.isOwn { return [.move, .copy, .link] }
@@ -194,27 +191,13 @@ import VFS
 
     private func answer(
         for drag: Drag, _ info: any NSDraggingInfo, in folder: Location
-    ) -> Result<FileOperation, DropRefusal> {
+    ) -> Result<DropOffer, DropRefusal> {
         let allowed = allowed(for: drag, info)
         guard !drag.receivers.isEmpty else {
             return window.fileCommands.operation(for: drag.sources, allowed: allowed, choice: choice, in: folder)
         }
-        guard window.staging != nil, drag.canStage else { return .failure(.notAvailable) }
-        return window.fileCommands.operation(
-            for: Self.promised, allowed: allowed.intersection([.copy]), choice: .copy, in: folder)
-    }
-
-    /// A folder that refuses the items can lead to one that takes them, but a drag begins over its own item, which must
-    /// not open.
-    private func canOpen(
-        _ folder: Location, for drag: Drag, _ answer: Result<FileOperation, DropRefusal>
-    ) -> Bool {
-        switch answer {
-        case .failure(.intoItself), .failure(.notAvailable): false
-        // These come first, whatever else is the matter.
-        case .failure(.readOnly), .failure(.notConnected): !drag.sources.contains { $0.location == folder }
-        default: true
-        }
+        if case .gone = drag.staging { return .failure(.notAvailable) }
+        return window.fileCommands.operationForPromised(allowed: allowed, in: folder)
     }
 
     private func show(_ new: DropFeedback?) {
@@ -227,21 +210,21 @@ import VFS
 
     /// While the drag hovers, because the files have to be asked for in the very call that performs the drop.
     private func makeStagingFolder(for drag: Drag) {
-        guard !drag.isStagingAsked, let staging = window.staging else { return }
-        drag.isStagingAsked = true
+        guard case .notAsked = drag.staging, let staging = window.staging else { return }
+        drag.staging = .asked
         Task {
             guard let folder = try? await staging.makeFolder() else {
-                drag.canStage = false
+                drag.staging = .gone
                 return
             }
-            if drag.isOver { await staging.discard(folder) } else { drag.staged = folder }
+            if drag.isOver { await staging.discard(folder) } else { drag.staging = .ready(folder) }
         }
     }
 
     /// Asks for the files before it returns, with no step in between: see `PromiseReceiving`.
     private func receive(_ drag: Drag, in folder: Location) -> Bool {
-        guard let staged = drag.staged else { return false }
-        drag.staged = nil
+        guard case .ready(let staged) = drag.staging else { return false }
+        drag.staging = .gone
         // Keeps the window until all have reported.
         PromiseReception(drag.receivers) { [window] in
             window.fileCommands.dropPromised($0, failed: $1, in: staged, to: folder)
@@ -249,20 +232,16 @@ import VFS
         return true
     }
 
-    // MARK: - The end of a drag that nobody tells of
-
-    /// Events come again when the drag is over. No timer, which would poll.
+    /// Nobody tells every view that a drag has ended.
     private func watchForEnd() {
-        guard eventMonitor == nil, window.springLoading.isAway else { return }
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .any) { [weak self] event in
-            if let self, pressedMouseButtons() == 0 { ended() }
-            return event
-        }
+        if window.springLoading.isAway { endWatch.start { [weak self] in self?.ended() } }
     }
+}
 
-    private func stopWatching() {
-        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
-        eventMonitor = nil
+extension OperationChoice {
+    package init(_ flags: NSEvent.ModifierFlags) {
+        self.init(
+            option: flags.contains(.option), command: flags.contains(.command), control: flags.contains(.control))
     }
 }
 

@@ -597,7 +597,7 @@ Every accepted drop becomes exactly one `JobSpec` submitted to the engine (archi
 
 ### 4.5 Spring-loading
 
-While a drag hovers over the same folder row, crumb, tab or sidebar item for the spring-loading delay (default 0.6 s, Settings › Panes, can be turned off), the target opens: a tab is selected and stays selected; a folder row, crumb or sidebar item navigates the pane to that folder. When the drag ends, by drop or by cancel, a pane that was navigated by spring-loading returns to the folder it showed when the drag began. The timer never calls promise APIs (section 4.3).
+While a drag hovers over the same folder row, crumb, tab or sidebar item for the spring-loading delay (default 0.6 s, Settings › Panes, can be turned off), the target opens, unless it is one of the dragged items or is inside one: a tab is selected and stays selected; a folder row, crumb or sidebar item navigates the pane to that folder. When the drag ends, by drop or by cancel, a pane that was navigated by spring-loading returns to the folder it showed when the drag began. The timer never calls promise APIs (section 4.3).
 
 ### 4.6 Copy and paste of files
 

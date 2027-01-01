@@ -13,7 +13,8 @@ import VFS
     /// One drag, kept after its end: SwiftUI can hand over the drop later.
     private struct Drag {
         let session: AnyHashable
-        let sources: [DropSource]
+        /// Gone once the drop has been handled: there can be 100,000 of them.
+        var sources: [DropSource]
         /// Ours, and then the operation mask of the system is of no interest.
         let isOwn: Bool
         /// Of the last hover: the keys may be up by the time the drop is handed over.
@@ -24,17 +25,14 @@ import VFS
     @ObservationIgnored private var drag: Drag?
     /// The favourite that waits to spring open.
     @ObservationIgnored private var hovered: SidebarItem.ID?
-    @ObservationIgnored private var eventMonitor: Any?
+    let endWatch = DragEndWatch()
     @ObservationIgnored private let dragPasteboard: () -> any FilePasteboard
-    /// Replaced by tests, which must not depend on the keys and buttons that somebody holds down.
+    /// Replaced by tests, which must not depend on the keys that somebody holds down.
     @ObservationIgnored var modifierFlags: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
-    @ObservationIgnored var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
 
     init(_ dragPasteboard: @escaping () -> any FilePasteboard = { SystemPasteboard(NSPasteboard(name: .drag)) }) {
         self.dragPasteboard = dragPasteboard
     }
-
-    isolated deinit { stopWatching() }
 
     /// For every movement over a favourite. Returns what the drop would do, and nil when it is refused. `mask` is what the
     /// source of another app allows.
@@ -47,15 +45,12 @@ import VFS
             return nil
         }
         var drag = drag(of: session, in: window)
-        drag.choice = choice
+        drag.choice = OperationChoice(modifierFlags())
         self.drag = drag
         window.model.fileCommands.prepareDrop(in: folder)
         let answer = answer(for: drag, mask: mask, in: folder, window)
-        switch answer {
-        case .failure(.intoItself), .failure(.notAvailable): hover(nil, session: session, in: window)
-        default: hover(item.id, session: session, in: window)
-        }
-        let operation = try? answer.get()
+        hover(answer.allowsSpringLoading ? item.id : nil, session: session, in: window)
+        let operation = try? answer.get().operation
         let new = operation == nil ? nil : item.id
         if target != new { target = new }
         return operation
@@ -74,11 +69,14 @@ import VFS
     @discardableResult func perform(
         session: AnyHashable, on item: SidebarItem, mask: Set<FileOperation>, in window: MainWindow
     ) -> Task<Void, Never>? {
-        defer { ended(in: window) }
+        defer {
+            ended(in: window)
+            drag?.sources = []
+        }
         guard !item.isMissing, let stored = item.location else { return nil }
         let drag = drag(of: session, in: window)
         guard case .success = answer(for: drag, mask: mask, in: stored, window) else { return nil }
-        let (sources, allowed, choice) = (drag.sources, allowed(for: drag, mask), drag.choice ?? self.choice)
+        let (sources, allowed, choice) = (drag.sources, allowed(for: drag, mask), choice(for: drag))
         return Task {
             // A folder that has gone since is still asked for, and the drop says what is the matter.
             let folder = await window.favouriteFolder(item.id) ?? stored
@@ -91,7 +89,7 @@ import VFS
         drag?.isOver = true
         hovered = nil
         if target != nil { target = nil }
-        stopWatching()
+        endWatch.stop()
         window.model.fileCommands.forgetHover()
         window.model.springLoading.end()
     }
@@ -107,10 +105,8 @@ import VFS
 
     /// Off the main actor, because the path of a file reference is looked up on the disk.
     @concurrent private static func location(of url: URL) async -> Location? {
-        guard url.isFileURL, let path = (url as NSURL).filePathURL,
-            case .location(let location) = DropSource(fileURL: path.absoluteString)
-        else { return nil }
-        return location
+        guard url.isFileURL, let path = VFSPath(url) else { return nil }
+        return Location(fileSystem: .local, path: path)
     }
 
     // MARK: - The drag
@@ -121,9 +117,8 @@ import VFS
         window.model.fileCommands.forgetHover()
         let pasteboard = dragPasteboard()
         let new: Drag
-        // An own drag of an earlier change of the pasteboard would move the wrong files.
-        if let own = window.model.pasteboard.ownDrag, own.changeCount == pasteboard.changeCount {
-            new = Drag(session: session, sources: own.sources, isOwn: true)
+        if let own = window.model.pasteboard.ownSources(changeCount: pasteboard.changeCount) {
+            new = Drag(session: session, sources: own, isOwn: true)
         } else {
             new = Drag(session: session, sources: pasteboard.sources(), isOwn: false)
         }
@@ -131,11 +126,7 @@ import VFS
         return new
     }
 
-    private var choice: OperationChoice {
-        let flags = modifierFlags()
-        return OperationChoice(
-            option: flags.contains(.option), command: flags.contains(.command), control: flags.contains(.control))
-    }
+    private func choice(for drag: Drag) -> OperationChoice { drag.choice ?? OperationChoice(modifierFlags()) }
 
     private func allowed(for drag: Drag, _ mask: Set<FileOperation>) -> Set<FileOperation> {
         drag.isOwn ? [.move, .copy, .link] : mask
@@ -143,9 +134,9 @@ import VFS
 
     private func answer(
         for drag: Drag, mask: Set<FileOperation>, in folder: Location, _ window: MainWindow
-    ) -> Result<FileOperation, DropRefusal> {
+    ) -> Result<DropOffer, DropRefusal> {
         window.model.fileCommands.operation(
-            for: drag.sources, allowed: allowed(for: drag, mask), choice: drag.choice ?? choice, in: folder)
+            for: drag.sources, allowed: allowed(for: drag, mask), choice: choice(for: drag), in: folder)
     }
 
     // MARK: - Spring-loading
@@ -170,17 +161,11 @@ import VFS
         }
     }
 
-    /// Nobody tells a row of the end of a drag that has left it. Events come again then.
+    /// Nobody tells a row of the end of a drag that has left it.
     private func watchForEnd(_ window: MainWindow) {
-        guard eventMonitor == nil, window.model.springLoading.isAway else { return }
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .any) { [weak self, weak window] event in
-            if let self, let window, pressedMouseButtons() == 0 { ended(in: window) }
-            return event
+        guard window.model.springLoading.isAway else { return }
+        endWatch.start { [weak self, weak window] in
+            if let window { self?.ended(in: window) }
         }
-    }
-
-    private func stopWatching() {
-        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
-        eventMonitor = nil
     }
 }

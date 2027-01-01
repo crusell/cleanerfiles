@@ -173,6 +173,7 @@ public final class MainWindows {
     private let coordinator: PromptCoordinator?
     private let pasteboard: PasteboardModel
     private let staging: DropStaging?
+    private let springClock: any Clock<Duration>
     private let openFile: @MainActor (URL) -> Void
     /// Read from its file when the first window opens.
     private lazy var prepared = transfers.map { transfers in
@@ -208,7 +209,8 @@ public final class MainWindows {
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil, conflicts: ConflictModel? = nil,
         coordinator: PromptCoordinator? = nil, pasteboard: PasteboardModel = PasteboardModel(),
-        staging: DropStaging? = nil, openFile: @escaping @MainActor (URL) -> Void
+        staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(),
+        openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
@@ -222,6 +224,7 @@ public final class MainWindows {
         self.coordinator = coordinator
         self.pasteboard = pasteboard
         self.staging = staging
+        self.springClock = springClock
         self.openFile = openFile
         // The sidebar has the app's one connection library open.
         coordinator?.certificatePins = sidebar
@@ -277,10 +280,11 @@ public final class MainWindows {
     }
 
     private func model(_ id: WindowID) -> WindowModel {
+        let springLoading = SpringLoading(clock: springClock)
         if let snapshot = store?.snapshot(of: id) {
             return WindowModel(
                 snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
-                transfers: transfers, pasteboard: pasteboard, staging: staging)
+                transfers: transfers, pasteboard: pasteboard, staging: staging, springLoading: springLoading)
         }
         defer { launchFolders = nil }
         func pane(_ path: VFSPath?) -> PaneModel {
@@ -289,7 +293,7 @@ public final class MainWindows {
         return WindowModel(
             id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
             homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
-            transfers: transfers, pasteboard: pasteboard, staging: staging)
+            transfers: transfers, pasteboard: pasteboard, staging: staging, springLoading: springLoading)
     }
 
     // MARK: - All windows

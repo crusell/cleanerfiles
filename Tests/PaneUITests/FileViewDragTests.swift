@@ -130,13 +130,6 @@ extension FileCommandApp {
         while !condition(), Date() < deadline { CFRunLoopRunInMode(.defaultMode, 0.05, false) }
     }
 
-    /// A drag from a view of this process.
-    fileprivate func beganDrag(_ items: [Location]) -> FakeDraggingInfo {
-        let info = FakeDraggingInfo(source: DragSourceDouble(), mask: [])
-        pane.drops.began(items, sequenceNumber: info.draggingSequenceNumber, changeCount: 1)
-        return info
-    }
-
     /// Moves the drag to this point, and returns the view that has it and its answer. `view` is for a drag that is over the
     /// view already: a table lays its highlight over itself, which the system passes over, but not `hitTest`.
     fileprivate func hover(
@@ -164,12 +157,6 @@ extension FileCommandApp {
         view.draggingEnded(info)
         try await settle()
         return Array(jobs.specs.dropFirst(before))
-    }
-
-    fileprivate func move(_ items: [Location], to folder: Location) -> JobSpec {
-        JobSpec(
-            operation: .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
-            conflictPolicy: .ask, origin: .dragAndDrop)
     }
 
     /// Whether the item looks dimmed, and what VoiceOver reads for it.
@@ -505,7 +492,7 @@ struct Unit_App_FileViewDrag {
             view.draggingExited(info)
             #expect(app.pane.statusBar.drop == nil)
             #expect(app.iconTargets?.items.isEmpty != false && app.iconTargets?.ring != true)
-            #expect(try await app.drop(info, at: point) == [app.move([other], to: target)])
+            #expect(try await app.drop(info, at: point) == [moveOf([other], to: target)])
             #expect(app.pane.statusBar.drop == nil)
             #expect(app.iconTargets?.items.isEmpty != false && app.iconTargets?.ring != true)
         }
@@ -518,7 +505,7 @@ struct Unit_App_FileViewDrag {
         try await app.wait { app.fileView.dataSource.hasParentRow }
         let a = app.location("left", "a")
         let specs = try await app.drop(app.beganDrag([a]), at: app.point(onRow: 0))
-        #expect(specs == [app.move([a], to: Location(fileSystem: .local, path: .root))])
+        #expect(specs == [moveOf([a], to: Location(fileSystem: .local, path: .root))])
     }
 
     @Test("In column view the column under the pointer counts, and stays as active as it was")
@@ -534,7 +521,7 @@ struct Unit_App_FileViewDrag {
         #expect(view === root.table && operation == .move)
         #expect(app.left.location == app.location("left") && !root.folder.isActive)
         #expect(
-            try await app.drop(info, at: app.point(onRow: row, of: root)) == [app.move([a], to: app.location("right"))])
+            try await app.drop(info, at: app.point(onRow: row, of: root)) == [moveOf([a], to: app.location("right"))])
         #expect(app.left.location == app.location("left"))
     }
 
@@ -562,7 +549,7 @@ struct Unit_App_FileViewDrag {
         #expect(try app.hover(app.beganDrag([other]), at: app.emptyPoint).1 == [])
         #expect(
             try await app.drop(app.beganDrag([other]), at: app.point(onRow: folder))
-                == [app.move([other], to: app.location("left", "folder"))])
+                == [moveOf([other], to: app.location("left", "folder"))])
     }
 
     @Test(
@@ -620,7 +607,7 @@ struct Unit_App_FileViewDrag {
         try await app.wait { app.row(of: "folder") != row }
         #expect(view.performDragOperation(info))
         try await app.wait { !app.jobs.specs.isEmpty }
-        #expect(app.jobs.specs == [app.move([other], to: app.location("left", "folder"))])
+        #expect(app.jobs.specs == [moveOf([other], to: app.location("left", "folder"))])
     }
 
     @Test(
@@ -647,7 +634,7 @@ struct Unit_App_FileViewDrag {
         try await app.wait { app.left.location == folder && !app.fileView.isStale && app.shownNames(app.pane).isEmpty }
         app.window.update()
         if drops {
-            #expect(try await app.drop(info, at: app.emptyPoint) == [app.move([other], to: folder)])
+            #expect(try await app.drop(info, at: app.emptyPoint) == [moveOf([other], to: folder)])
         } else {
             let (view, operation) = try app.hover(info, at: app.emptyPoint)
             #expect(operation == .move)

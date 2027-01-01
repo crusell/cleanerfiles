@@ -113,7 +113,8 @@ final class IconItemView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let content, let metrics, let context = NSGraphicsContext.current?.cgContext else { return }
         let plate = metrics.plate(in: bounds)
-        if isDropTarget { drawDropTarget() }
+        // As the table shows a row that takes the drop.
+        if isDropTarget { DropHighlightView.draw(in: bounds.insetBy(dx: 2, dy: 2), radius: 7) }
         if isSelected {
             NSColor.quaternaryLabelColor.setFill()
             NSBezierPath(roundedRect: plate, xRadius: 8, yRadius: 8).fill()
@@ -138,16 +139,6 @@ final class IconItemView: NSView {
             NSColor.keyboardFocusIndicatorColor.setStroke()
             ring.stroke()
         }
-    }
-
-    /// As the table shows a row that takes the drop (design-spec.md section 8.3).
-    private func drawDropTarget() {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 7, yRadius: 7)
-        NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
-        shape.fill()
-        shape.lineWidth = 2
-        NSColor.controlAccentColor.setStroke()
-        shape.stroke()
     }
 
     private func drawName(_ name: String, font: NSFont, below top: CGFloat) {

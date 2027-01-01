@@ -72,6 +72,15 @@ extension Location {
         if case .archive(let container) = fileSystem { return container.isWithin(folder) }
         return false
     }
+
+    /// Every location that this one `isWithin`, to look them up in a set.
+    var enclosing: some Sequence<Location> {
+        sequence(first: self) { location in
+            if let parent = location.path.parent { return Location(fileSystem: location.fileSystem, path: parent) }
+            if case .archive(let container) = location.fileSystem { return container }
+            return nil
+        }
+    }
 }
 
 public enum TransferFilter: CaseIterable, Sendable {

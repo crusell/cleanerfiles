@@ -108,7 +108,7 @@ private final class SubmitEngine: Sendable {
         model.fileCommands.isOneVolume = { _, _ in isOneVolume }
         drops = SidebarDrops { [pasteboard] in pasteboard }
         drops.modifierFlags = { [] }
-        drops.pressedMouseButtons = { 1 }
+        drops.endWatch.pressedMouseButtons = { 1 }
         // The library has been read once a favourite can be added.
         try await wait { window.sidebar.canAddFavourite(location("favourite")) }
         await window.sidebar.addFavourite(location("favourite"))
@@ -185,6 +185,18 @@ struct Unit_App_SidebarDrops {
         #expect(fixture.specs == [fixture.move(to: fixture.location("favourite"))])
         #expect(fixture.drops.target == nil)
         #expect(fixture.pasteboard.reads == 0, "Our own drag is handed over")
+        #expect(fixture.drops.perform(session: 1, on: fixture.favourite, mask: [.move], in: fixture.window) == nil)
+        #expect(fixture.specs.count == 1, "A drag is dropped once")
+    }
+
+    @Test("SwiftUI can hand over the drop after the end of the drag")
+    func dropAfterEnd() async throws {
+        let fixture = try await Fixture()
+        fixture.own()
+        #expect(fixture.update() == .move)
+        fixture.drops.ended(in: fixture.window)
+        try await fixture.drop()
+        #expect(fixture.specs == [fixture.move(to: fixture.location("favourite"))])
     }
 
     @Test("A favourite whose folder was renamed gets the job at its new place")

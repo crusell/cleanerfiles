@@ -6,65 +6,65 @@ import VFS
 extension FileCommandsModel {
     // MARK: - While a drag hovers
 
-    /// What the last hover was over. A drag asks with every movement, and can have 100,000 items.
+    /// What is known of the items of a drag, whatever folder it is over. A drag asks with every movement, and can have
+    /// 100,000 items.
     struct Hover {
         let sources: [DropSource]
-        let folder: Location
-        let mountPoints: Set<VFSPath>
-        let placement: DropPlacement
-        let isOneVolume: Bool
+        let items: DropItems
+        /// Of the local items, as far as the mount points tell.
+        let volumes: Set<VFSPath?>
     }
 
     /// The badge: from what is known already, no I/O. An item of which only the numbers are known counts as one on the
     /// volume of the folder: a move that turns out to be a copy does less harm than the other way round.
     package func operation(
         for sources: [DropSource], allowed: Set<FileOperation>, choice: OperationChoice, in folder: Location
-    ) -> Result<FileOperation, DropRefusal> {
-        // A sheet of the window comes first, as for the commands.
-        guard transfers != nil, window?.hasSheet != true else { return .failure(.notAvailable) }
-        let hover = hover(of: sources, in: folder)
+    ) -> Result<DropOffer, DropRefusal> {
+        guard canTakeDrops else { return .failure(.notAvailable) }
+        let mountPoints = followVolumes()
+        let hover = hover(of: sources, mountPoints)
+        let placement = DropPlacement(hover.items, in: folder)
+        let volume = folder.path.mountPoint(in: mountPoints)
+        let isOneVolume =
+            placement.isOneFileSystem
+            && (folder.fileSystem != .local || hover.volumes.allSatisfy { $0 == volume })
         return DropFacts(
-            placement: hover.placement, isOneVolume: hover.isOneVolume, capabilities: hoverCapabilities[folder] ?? nil,
+            placement: placement, isOneVolume: isOneVolume, capabilities: hoverCapabilities[folder] ?? nil,
             isConnected: isConnected(folder.fileSystem)
         ).operation(allowed: allowed, choice: choice)
+            .map { DropOffer(operation: $0, isRefusedAtDrop: $0 == .move && !isOneVolume) }
     }
 
-    private func hover(of sources: [DropSource], in folder: Location) -> Hover {
+    /// A sheet of the window comes first, as for the commands.
+    private var canTakeDrops: Bool { transfers != nil && window?.hasSheet != true }
+
+    /// The mount points now. Another volume can be at the same path since the last hover.
+    private func followVolumes() -> Set<VFSPath> {
         let mountPoints = mountPoints()
-        if let lastHover, lastHover.mountPoints != mountPoints {
-            // Another volume can be at the same path now.
-            forgetHover()
-        } else if let lastHover, lastHover.folder == folder, lastHover.sources == sources {
-            return lastHover
-        }
+        if let hoverMountPoints, hoverMountPoints != mountPoints { forgetHover() }
+        hoverMountPoints = mountPoints
+        return mountPoints
+    }
+
+    /// Worked out once for each drag. Whoever asks hands over the same array every time, which is equal without a look at
+    /// its items.
+    private func hover(of sources: [DropSource], _ mountPoints: Set<VFSPath>) -> Hover {
+        if let lastHover, lastHover.sources == sources { return lastHover }
         let items = known(sources.compactMap(\.location))
-        let placement = DropPlacement(items, hasUnresolved: sources.contains { $0.location == nil }, in: folder)
-        let volume = volume(of: folder.path, in: mountPoints)
         let hover = Hover(
-            sources: sources, folder: folder, mountPoints: mountPoints, placement: placement,
-            isOneVolume: placement.isOneFileSystem
-                && (folder.fileSystem != .local
-                    || items.allSatisfy { self.volume(of: $0.path, in: mountPoints) == volume })
-        )
+            sources: sources,
+            items: DropItems(items, hasUnresolved: sources.contains { $0.location == nil }),
+            volumes: Set(items.lazy.filter { $0.fileSystem == .local }.map { $0.path.mountPoint(in: mountPoints) }))
         lastHover = hover
         return hover
     }
 
-    /// Whether the last hover was between two volumes, as far as the mount points tell. A forced move is refused when it is
-    /// dropped, because only the drop knows for certain.
-    package var hoverIsBetweenVolumes: Bool { lastHover?.isOneVolume == false }
-
     /// At the beginning and at the end of a drag: what a folder allows can change between two drags.
     package func forgetHover() {
         lastHover = nil
+        hoverMountPoints = nil
         hoverCapabilities = [:]
         hoverRound += 1
-    }
-
-    /// The longest mount point that the path is in.
-    private func volume(of path: VFSPath, in mountPoints: Set<VFSPath>) -> VFSPath? {
-        mountPoints.filter { path.components.starts(with: $0.components) }
-            .max { $0.components.count < $1.components.count }
     }
 
     /// Without the locations on servers that this app is not connected to: any app can write one.
@@ -120,7 +120,7 @@ extension FileCommandsModel {
             show(choice.failure(isOneVolume: false), TransferQueueModel.vfsError(error))
             return false
         }
-        let placement = DropPlacement(items, in: folder)
+        let placement = DropPlacement(DropItems(items), in: folder)
         var isOneVolume = placement.isOneFileSystem
         if isOneVolume, folder.fileSystem == .local, choice != .copy {
             isOneVolume = await self.isOneVolume(items.map(\.path), folder.path)
@@ -130,6 +130,7 @@ extension FileCommandsModel {
             placement: placement, isOneVolume: isOneVolume, capabilities: capabilities,
             isConnected: isConnected(folder.fileSystem))
         let refs = items.map { SourceRef(location: $0) }
+        let job: Task<Result<JobID, VFSError>, Never>
         switch facts.operation(allowed: allowed, choice: choice, besideItself: isPaste) {
         case .failure(let refusal):
             show(choice.failure(isOneVolume: isOneVolume), refusal.error(items, folder))
@@ -141,22 +142,21 @@ extension FileCommandsModel {
                 show(.moveNeedsOneVolume)
                 return false
             }
-            return await submit(.move(sources: refs, destinationDirectory: folder), origin: origin, for: .move).value
-                != nil
+            job = submit(.move(sources: refs, destinationDirectory: folder), origin: origin, for: .move)
         case .success(.copy):
-            return await submit(
+            job = submit(
                 .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : .ask,
-                origin: origin, for: .copy
-            ).value != nil
+                origin: origin, for: .copy)
         case .success(.link):
             do {
                 let links = try items.map { try SymlinkSpec(to: $0, in: folder) }
-                return await submit(.createSymlink(links: links), origin: origin, for: .link).value != nil
+                job = submit(.createSymlink(links: links), origin: origin, for: .link)
             } catch {
                 show(.link, TransferQueueModel.vfsError(error))
                 return false
             }
         }
+        if case .success = await job.value { return true } else { return false }
     }
 
     /// Asked now. nil when the file system is not connected.
@@ -168,11 +168,33 @@ extension FileCommandsModel {
 
     // MARK: - Promised files
 
+    /// Nobody has the files yet where they are, so what is said to be a copy moves them on from the staging folder. That
+    /// move may go to another volume or to a server, because the user has not forced it.
+    private func promisedOperation(
+        _ items: DropItems, in folder: Location, _ capabilities: Capabilities?
+    ) -> Result<FileOperation, DropRefusal> {
+        DropFacts(
+            placement: DropPlacement(items, in: folder), isOneVolume: false, capabilities: capabilities,
+            isConnected: isConnected(folder.fileSystem)
+        ).operation(allowed: [.move], choice: .move)
+    }
+
+    /// The badge for files that are nowhere yet, as `operation(for:allowed:choice:in:)`: a copy, whatever the keys say.
+    package func operationForPromised(
+        allowed: Set<FileOperation>, in folder: Location
+    ) -> Result<DropOffer, DropRefusal> {
+        guard canTakeDrops, window?.staging != nil else { return .failure(.notAvailable) }
+        _ = followVolumes()
+        // They will be local items.
+        return promisedOperation(DropItems([], hasUnresolved: true), in: folder, hoverCapabilities[folder] ?? nil)
+            .flatMap { _ in
+                allowed.contains(.copy)
+                    ? .success(DropOffer(operation: .copy, isRefusedAtDrop: false)) : .failure(.notAllowedBySource)
+            }
+    }
+
     /// Once every receiver has reported: one move job from the staging folder to `folder`, origin `.dragAndDrop`.
     /// `failed` is how many of them have received nothing.
-    ///
-    /// The move may go to another volume or to a server, because the user has not forced a move: nobody has the files yet
-    /// where they are.
     @discardableResult package func dropPromised(
         _ received: [URL], failed: Int, in staged: DropStaging.Folder, to folder: Location
     ) -> Task<Void, Never> {
@@ -186,19 +208,16 @@ extension FileCommandsModel {
             }
             do {
                 // Receiving can have taken long.
-                let facts = DropFacts(
-                    placement: DropPlacement(items, in: folder), isOneVolume: false,
-                    capabilities: try await capabilities(of: folder), isConnected: isConnected(folder.fileSystem))
-                let operation = facts.operation(allowed: [.move], choice: .move)
-                if case .failure(let refusal) = operation { throw refusal.error(items, folder) }
+                let capabilities = try await capabilities(of: folder)
+                if case .failure(let refusal) = promisedOperation(DropItems(items), in: folder, capabilities) {
+                    throw refusal.error(items, folder)
+                }
                 guard transfers != nil else { throw DropRefusal.notAvailable.error(items, folder) }
                 try await staging.willSubmit(staged)
             } catch {
                 show(.move, TransferQueueModel.vfsError(error))
                 return await staging.notSubmitted(staged)
             }
-            // The reply was lost, so the engine may have the job, and then it needs the files.
-            var mayBeTaken = false
             let job = await submit(
                 .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
                 origin: .dragAndDrop, for: .move,
@@ -206,14 +225,16 @@ extension FileCommandsModel {
                     // Keeps this model until the job ends, also when the window closes, so that the folder is removed.
                     withExtendedLifetime(self) {}
                     Task { await staging.finished(staged) }
-                },
-                onError: { mayBeTaken = [.connectionLost, .cancelled, .timedOut].contains($0) }
+                }
             ).value
-            if job == nil {
-                // With its mark, the folder is kept for good.
-                if !mayBeTaken { await staging.notSubmitted(staged) }
-            } else if failed > 0 || items.count < Set(received).count {
-                show(.promisedFilesMissing(all: false))
+            switch job {
+            case .success:
+                if failed > 0 || items.count < Set(received).count { show(.promisedFilesMissing(all: false)) }
+            case .failure(.connectionLost), .failure(.cancelled), .failure(.timedOut):
+                // The reply was lost, so the engine may have the job, and then it needs the files. With its mark, the
+                // folder is kept for good.
+                break
+            case .failure: await staging.notSubmitted(staged)
             }
         }
     }

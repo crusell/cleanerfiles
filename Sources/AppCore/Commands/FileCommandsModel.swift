@@ -62,6 +62,8 @@ import VFS
     @ObservationIgnored package var isConnected: (FileSystemID) -> Bool = { $0 == .local }
 
     @ObservationIgnored var lastHover: Hover?
+    /// Those of the last hover.
+    @ObservationIgnored var hoverMountPoints: Set<VFSPath>?
     /// Of the folders that a drag has been over. An empty one has been asked for.
     @ObservationIgnored var hoverCapabilities: [Location: Capabilities?] = [:]
     /// Another one means that an answer comes too late.
@@ -118,32 +120,31 @@ import VFS
 
     /// The only way of a command to the engine. The transfer panel says more about why it does not take a job.
     ///
-    /// nil when the engine has not taken the job; the failure is then already shown. `onEnd` is called once for a job
-    /// that the engine has taken: with its state at the end, or with nil when nobody knows how it ended. `onError` is
-    /// called before the task gives nil, because after some errors the engine has the job all the same.
+    /// A failure has already been shown, unless there is no engine. After some of them the engine has the job all the same.
+    /// `onEnd` is called once for a job that the engine has taken: with its state at the end, or with nil when nobody
+    /// knows how it ended.
     @discardableResult func submit(
         _ operation: JobSpec.Operation, _ policy: ConflictPolicy = .ask, origin: JobSpec.Origin = .user,
-        for failure: FileCommandFailure, change: UUID? = nil, onEnd: (@MainActor (JobState?) -> Void)? = nil,
-        onError: (@MainActor (VFSError) -> Void)? = nil
-    ) -> Task<JobID?, Never> {
+        for failure: FileCommandFailure, change: UUID? = nil, onEnd: (@MainActor (JobState?) -> Void)? = nil
+    ) -> Task<Result<JobID, VFSError>, Never> {
         let id = window?.id
         return Task {
-            guard let transfers else { return nil }
+            guard let transfers else { return .failure(.unsupported(operation: "submit")) }
             do {
                 let spec = JobSpec(operation: operation, conflictPolicy: policy, origin: origin)
                 let job = try await transfers.submit(spec, from: id)
                 followed[job] = Followed(operation: operation, failure: failure, change: change, onEnd: onEnd)
                 queueChanged()
                 Task { await expectRow(of: job) }
-                return job
+                return .success(job)
             } catch {
+                let error = TransferQueueModel.vfsError(error)
                 if let change { changes[change] = nil }
-                onError?(TransferQueueModel.vfsError(error))
-                show(failure, TransferQueueModel.vfsError(error))
+                show(failure, error)
                 window?.bottomPanel.tab = .transfers
                 // Finds out whether the queue can be read at all.
                 Task { await transfers.load() }
-                return nil
+                return .failure(error)
             }
         }
     }

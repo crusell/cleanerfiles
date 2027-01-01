@@ -12,7 +12,9 @@
 
 /// A drag of our own, handed over in the process so that nobody decodes 100,000 pasteboard items.
 package struct OwnDrag {
+    /// For its end.
     package let sequenceNumber: Int
+    /// Of the drag pasteboard, by which it is recognised.
     package let changeCount: Int
     package let sources: [DropSource]
 

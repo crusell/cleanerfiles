@@ -16,9 +16,14 @@ final class FakePasteboard: FilePasteboard {
     private(set) var text: String?
     /// What another app has put there.
     private var others: [DropSource]?
+    /// How often the items were read.
+    private(set) var reads = 0
 
     var hasFiles: Bool { !items.isEmpty || others != nil }
-    func sources() -> [DropSource] { others ?? items.map { .location($0.location) } }
+    func sources() -> [DropSource] {
+        reads += 1
+        return others ?? items.map { .location($0.location) }
+    }
 
     private func clear() {
         changeCount += 1
@@ -41,6 +46,9 @@ final class FakePasteboard: FilePasteboard {
         clear()
         others = files
     }
+
+    /// The second half of a change by another app, after `change(to: nil)`.
+    func add(_ files: [DropSource]) { others = files }
 }
 
 @MainActor
@@ -89,6 +97,31 @@ struct Unit_App_Pasteboard {
         #expect(fixture.window.pasteboard.cut.isEmpty)
         try await paste(fixture)
         #expect(fixture.specs == [JobSpec(operation: copyOf([a, b], to: right), conflictPolicy: .ask, origin: .user)])
+    }
+
+    @Test("What this app has copied is not read again, and what another app has put there since is")
+    func ownCopy() async throws {
+        let fixture = try await fixture()
+        fixture.window.perform(.copy)
+        try await paste(fixture)
+        #expect(fixture.pasteboard.reads == 0)
+        fixture.pasteboard.change(to: [.location(b)])
+        fixture.window.perform(.paste)
+        try await until { fixture.specs.count == 2 }
+        #expect(fixture.pasteboard.reads == 1)
+        #expect(fixture.specs.map(\.operation) == [copyOf([a, b], to: right), copyOf([b], to: right)])
+    }
+
+    @Test("Files that come after the change count are seen")
+    func lateFiles() async throws {
+        let fixture = try await fixture()
+        let pasteboard = fixture.window.pasteboard
+        fixture.pasteboard.change(to: nil)
+        pasteboard.refresh()
+        #expect(!pasteboard.canPaste)
+        fixture.pasteboard.add([.location(a)])
+        pasteboard.refresh()
+        #expect(pasteboard.canPaste)
     }
 
     @Test("Cut and Paste is one move, and the cut is over when it starts")

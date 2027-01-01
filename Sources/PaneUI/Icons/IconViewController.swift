@@ -261,12 +261,7 @@ package final class IconViewController: FileViewController {
 
     override func showDropPlace(_ place: DropPlace?) {
         if case .row(let row) = place { grid.showDropRow(row) } else { grid.showDropRow(nil) }
-        if place != .folder {
-            dropRing.removeFromSuperview()
-        } else if dropRing.superview == nil {
-            dropRing.frame = scrollView.contentView.frame
-            scrollView.addSubview(dropRing)
-        }
+        dropRing.show(place == .folder, over: scrollView.contentView.frame, of: scrollView)
     }
 
     /// They go on from line to line. With ⌥ they move the focus, as ⌥↑ and ⌥↓ do.

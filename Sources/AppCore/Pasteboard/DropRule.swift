@@ -20,6 +20,41 @@ package enum OperationChoice: Hashable, Sendable {
 
 package enum DropRefusal: Error, Hashable, Sendable {
     case readOnly, notConnected, alreadyThere, intoItself, notAllowedBySource, notAvailable
+
+    /// A folder that refuses the items can lead to one that takes them. But a drag begins over its own item, which must
+    /// not open.
+    var allowsSpringLoading: Bool { self != .intoItself && self != .notAvailable }
+}
+
+/// What a drop that hovers would do.
+package struct DropOffer: Hashable, Sendable {
+    package let operation: FileOperation
+    /// A forced move between two volumes, as far as the mount points tell. The drop is taken all the same, because only it
+    /// knows for certain, and then refused with the reason.
+    package let isRefusedAtDrop: Bool
+}
+
+extension Result where Success == DropOffer, Failure == DropRefusal {
+    package var allowsSpringLoading: Bool {
+        if case .failure(let refusal) = self { refusal.allowsSpringLoading } else { true }
+    }
+}
+
+/// What is known of the items whatever folder they go into. There can be 100,000 of them, and a drag asks about one folder
+/// after another, so a folder only looks things up here.
+struct DropItems {
+    fileprivate let locations: Set<Location>
+    /// The folders that they are in.
+    fileprivate let parents: Set<Location>
+    /// Empty without items.
+    fileprivate let fileSystems: Set<FileSystemID>
+
+    /// `hasUnresolved`: there are also local items of which only the numbers are known.
+    init(_ items: [Location], hasUnresolved: Bool = false) {
+        locations = Set(items)
+        parents = Set(items.lazy.compactMap(\.parent))
+        fileSystems = Set(items.lazy.map(\.fileSystem)).union(hasUnresolved ? [.local] : [])
+    }
 }
 
 /// Where the dropped items are, seen from the folder that they go into.
@@ -31,24 +66,19 @@ struct DropPlacement {
     let isIntoItself: Bool
     let isOneFileSystem: Bool
 
-    /// `hasUnresolved`: there are also local items of which only the numbers are known.
-    init(_ items: [Location], hasUnresolved: Bool = false, in folder: Location) {
-        isEmpty = items.isEmpty && !hasUnresolved
-        isAlreadyThere = items.contains { $0.isDirectly(in: folder) }
-        isIntoItself = items.contains {
-            $0.fileSystem == folder.fileSystem && folder.path.components.starts(with: $0.path.components)
-        }
-        isOneFileSystem =
-            !isEmpty && items.allSatisfy { $0.fileSystem == folder.fileSystem }
-            && (!hasUnresolved || folder.fileSystem == .local)
+    init(_ items: DropItems, in folder: Location) {
+        isEmpty = items.fileSystems.isEmpty
+        isAlreadyThere = items.parents.contains(folder)
+        isIntoItself = folder.enclosing.contains(where: items.locations.contains)
+        isOneFileSystem = items.fileSystems == [folder.fileSystem]
     }
 }
 
 extension Location {
-    func isDirectly(in folder: Location) -> Bool {
-        fileSystem == folder.fileSystem && path.components.count == folder.path.components.count + 1
-            && path.components.starts(with: folder.path.components)
-    }
+    /// nil for the root.
+    fileprivate var parent: Location? { path.parent.map { Location(fileSystem: fileSystem, path: $0) } }
+
+    func isDirectly(in folder: Location) -> Bool { parent == folder }
 }
 
 /// What is known of a drop, for its badge or when it is accepted.
@@ -67,10 +97,11 @@ struct DropFacts {
     func operation(
         allowed: Set<FileOperation>, choice: OperationChoice, besideItself: Bool = false
     ) -> Result<FileOperation, DropRefusal> {
-        guard isConnected else { return .failure(.notConnected) }
-        if capabilities?.readOnly == true { return .failure(.readOnly) }
+        // What is wrong with the items comes first: whether the folder springs open depends on it.
         if placement.isEmpty { return .failure(.notAvailable) }
         if placement.isIntoItself { return .failure(.intoItself) }
+        guard isConnected else { return .failure(.notConnected) }
+        if capabilities?.readOnly == true { return .failure(.readOnly) }
         if placement.isAlreadyThere && !besideItself { return .failure(.alreadyThere) }
         let forced: FileOperation? =
             switch choice {

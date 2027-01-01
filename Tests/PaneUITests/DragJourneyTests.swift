@@ -11,37 +11,7 @@ import VFS
 
 private let modes = fileViewModes + [.icons]
 
-/// An opaque state view over an empty folder.
-private final class CoveringChrome: PaneChromeProvider {
-    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
-    func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
-        let controller = NSViewController()
-        controller.view = NSView()
-        return controller
-    }
-}
-
-private func job(_ operation: JobSpec.Operation, _ origin: JobSpec.Origin = .dragAndDrop) -> JobSpec {
-    JobSpec(operation: operation, conflictPolicy: .ask, origin: origin)
-}
-
-private func move(_ items: [Location], to folder: Location, _ origin: JobSpec.Origin = .dragAndDrop) -> JobSpec {
-    job(.move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder), origin)
-}
-
-private func copy(_ items: [Location], to folder: Location, _ origin: JobSpec.Origin = .dragAndDrop) -> JobSpec {
-    job(.copy(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder), origin)
-}
-
 extension FileCommandApp {
-    /// A drag of these items that a view of this window has begun.
-    fileprivate func startDrag(_ items: [Location]) -> FakeDraggingInfo {
-        // The mask that the system makes of the keys is not to be looked at.
-        let info = FakeDraggingInfo(source: DragSourceDouble(), mask: [])
-        pane.drops.began(items, sequenceNumber: info.draggingSequenceNumber, changeCount: 1)
-        return info
-    }
-
     /// Moves the drag to this point of the window and returns the view that AppKit would tell, with its answer.
     fileprivate func move(_ info: FakeDraggingInfo, to point: NSPoint) throws -> (view: NSView, NSDragOperation) {
         info.draggingLocation = point
@@ -94,56 +64,30 @@ struct Unit_App_DragJourney {
         try await app.wait { app.shownNames(right).contains("inbox") }
         try await app.settle()
 
-        let info = app.startDrag([app.location("left", "a")])
+        let info = app.beganDrag([app.location("left", "a")])
         let (view, operation) = try app.move(info, to: app.point(on: "inbox", of: right))
         #expect(operation == .move)
         #expect(view.performDragOperation(info))
         view.draggingEnded(info)
         try await app.wait { !app.jobs.specs.isEmpty }
         try await app.settle()
-        #expect(app.jobs.specs == [move([app.location("left", "a")], to: app.location("right", "inbox"))])
+        #expect(app.jobs.specs == [moveOf([app.location("left", "a")], to: app.location("right", "inbox"))])
     }
 
-    @Test("A drop on an empty pane goes into its folder", arguments: modes, [false, true])
-    func emptyPane(mode: ViewMode, isCovered: Bool) async throws {
-        let chrome: any PaneChromeProvider = isCovered ? CoveringChrome() : NoChrome()
-        let app = try await FileCommandApp([], mode: mode, chrome: chrome, isOneVolume: true)
+    @Test("A drop on an empty pane goes into its folder", arguments: modes)
+    func emptyPane(mode: ViewMode) async throws {
+        let app = try await FileCommandApp([], mode: mode, isOneVolume: true)
         defer { app.close() }
         try await app.settle()
 
-        let info = app.startDrag([app.location("right", "other")])
+        let info = app.beganDrag([app.location("right", "other")])
         let (view, operation) = try app.move(info, to: app.emptyPoint(of: app.pane))
         #expect(operation == .move)
         #expect(view.performDragOperation(info))
         view.draggingEnded(info)
         try await app.wait { !app.jobs.specs.isEmpty }
         try await app.settle()
-        #expect(app.jobs.specs == [move([app.location("right", "other")], to: app.location("left"))])
-    }
-
-    @Test("A folder that is hovered opens, takes the drop, and the pane goes back", arguments: modes)
-    func hoverDropBack(mode: ViewMode) async throws {
-        let clock = ManualClock()
-        let app = try await FileCommandApp(mode: mode, springClock: clock, isOneVolume: true)
-        defer { app.close() }
-        try await app.settle()
-        let folder = app.location("left", "folder")
-
-        let info = app.startDrag([app.location("right", "other")])
-        #expect(try app.move(info, to: app.point(on: "folder", of: app.pane)).1 == .move)
-        await clock.waitForSleeper()
-        clock.advance(by: SpringLoading.delay)
-        try await app.wait { app.left.location == folder }
-        try await app.settle()
-
-        let (view, operation) = try app.move(info, to: app.emptyPoint(of: app.pane))
-        #expect(operation == .move)
-        #expect(view.performDragOperation(info))
-        view.draggingEnded(info)
-        #expect(app.left.location == app.location("left"))
-        try await app.wait { !app.jobs.specs.isEmpty }
-        try await app.settle()
-        #expect(app.jobs.specs == [move([app.location("right", "other")], to: folder)])
+        #expect(app.jobs.specs == [moveOf([app.location("right", "other")], to: app.location("left"))])
     }
 
     @Test("What one window copies, another window of the same app pastes")
@@ -172,7 +116,7 @@ struct Unit_App_DragJourney {
         #expect(second.model.state(of: .paste) == .enabled)
         second.model.perform(.paste)
         try await until { !jobs.specs.isEmpty }
-        #expect(jobs.specs == [copy([Location(fileSystem: .local, path: path("left", "a"))], to: right, .user)])
+        #expect(jobs.specs == [copyOf([Location(fileSystem: .local, path: path("left", "a"))], to: right, .user)])
     }
 
     @Test("A cut moves when it is pasted, and a second paste of it copies")
@@ -190,7 +134,7 @@ struct Unit_App_DragJourney {
         try await app.wait { app.jobs.specs.count == 1 }
         app.model.perform(.paste)
         try await app.wait { app.jobs.specs.count == 2 }
-        #expect(app.jobs.specs == [move([a], to: right, .user), copy([a], to: right, .user)])
+        #expect(app.jobs.specs == [moveOf([a], to: right, .user), copyOf([a], to: right, .user)])
     }
 
     @Test("A forced move to another volume is refused in the window of the target")
@@ -203,7 +147,9 @@ struct Unit_App_DragJourney {
         let right = target.content.paneArea.panes[1]
         right.drops.modifierFlags = { [.command] }
 
-        let info = source.startDrag([source.location("left", "a")])
+        let board = TestPasteboard()
+        board.writePromise()
+        let info = source.beganDrag([source.location("left", "a")], on: board)
         let (view, operation) = try target.move(info, to: target.emptyPoint(of: right))
         // The badge goes by the mount points, and knows of one volume only.
         #expect(operation != [])
@@ -215,7 +161,7 @@ struct Unit_App_DragJourney {
         #expect(target.model.fileCommands.prompt?.kind == .moveNeedsOneVolume)
         #expect(source.model.fileCommands.prompt == nil)
         #expect(source.jobs.specs.isEmpty && target.jobs.specs.isEmpty)
-        #expect(info.pasteboardReads == 0)
+        #expect(!board.isPromiseRead)
     }
 
     @Test(

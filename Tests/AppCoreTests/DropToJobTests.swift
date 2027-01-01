@@ -80,6 +80,7 @@ struct DropFixture {
         _ choice: OperationChoice = .automatic, in folder: Location
     ) -> Result<FileOperation, DropRefusal> {
         commands.operation(for: items.map(DropSource.location), allowed: allowed, choice: choice, in: folder)
+            .map(\.operation)
     }
 }
 
@@ -319,6 +320,24 @@ struct Unit_App_DropToJob {
         #expect(fixture.badge([item], in: sibling) == .success(.move), "Only the name begins the same")
     }
 
+    @Test("A folder does not spring open under its own drag, whatever else is the matter with it")
+    func springLoading() async throws {
+        let fixture = try DropFixture(readOnly: true)
+        let item = try location("left", "folder")
+        func opens(_ items: [Location], in folder: Location) -> Bool {
+            fixture.commands.operation(
+                for: items.map(DropSource.location), allowed: [.copy], choice: .automatic, in: folder
+            ).allowsSpringLoading
+        }
+        fixture.commands.prepareDrop(in: item)
+        try await until { fixture.badge([a], in: item) == .failure(.readOnly) }
+        #expect(opens([a], in: item))
+        #expect(!opens([item], in: item) && !opens([], in: item))
+        let remote = try location("y", in: .connection(UUID()))
+        #expect(opens([a], in: remote))
+        #expect(!opens([remote], in: remote))
+    }
+
     @Test(
         "The folder that one of the items is in already refuses, whatever the keys say",
         arguments: [OperationChoice.automatic, .copy, .move, .link])
@@ -364,6 +383,12 @@ struct Unit_App_DropToJob {
         #expect(fixture.badge([a, usb], in: folder) == .success(.copy))
         #expect(fixture.badge([usb], in: try location("Volumes", "usb", "x")) == .success(.move))
         #expect(fixture.badge([usb], .move, in: folder) == .success(.move), "The drop says why not")
+        for (item, isRefused) in [(usb, true), (a, false)] {
+            let offer = try fixture.commands.operation(
+                for: [.location(item)], allowed: [.move, .copy], choice: .move, in: folder
+            ).get()
+            #expect(offer == DropOffer(operation: .move, isRefusedAtDrop: isRefused))
+        }
         #expect(fixture.compared.values.isEmpty)
         try await fixture.drop([a], in: folder)
         #expect(fixture.specs.map(\.operation) == [copyOf([a], to: folder)])
@@ -467,7 +492,7 @@ struct Unit_App_DropToJob {
         let fixture = try DropFixture()
         #expect(
             fixture.commands.operation(for: [source], allowed: [.move, .copy], choice: .automatic, in: folder)
-                == .success(.move))
+                == .success(DropOffer(operation: .move, isRefusedAtDrop: false)))
         let gone = try #require(DropSource(fileURL: "file:///.file/id=1.999999999999999"))
         try await fixture.drop([gone, source], in: folder)
         guard case .move(let sources, _)? = fixture.specs.first?.operation, fixture.specs.count == 1 else {
@@ -519,7 +544,9 @@ struct Unit_App_DropToJob {
 
     // MARK: - The end of a job
 
-    private func submit(_ fixture: DropFixture, _ ends: Recorder<JobState?>) -> Task<JobID?, Never> {
+    private func submit(
+        _ fixture: DropFixture, _ ends: Recorder<JobState?>
+    ) -> Task<Result<JobID, VFSError>, Never> {
         fixture.commands.submit(copyOf([a], to: folder), for: .copy, onEnd: { ends.append($0) })
     }
 
@@ -529,7 +556,7 @@ struct Unit_App_DropToJob {
         let task = submit(fixture, ends)
         try await fixture.double.nextSubmit().reply(.jobID(id))
         try await fixture.double.next(.listJobs).reply(.jobs([transferJob(id, .running)]))
-        #expect(await task.value == id)
+        #expect(await task.value == .success(id))
         let transfers = try #require(fixture.window.transfers)
         try await until { transfers.job(id) != nil }
         #expect(ends.values.isEmpty)
@@ -547,7 +574,7 @@ struct Unit_App_DropToJob {
         let transfers = try #require(fixture.window.transfers)
         try await fixture.double.nextSubmit().reply(.jobID(id))
         try await fixture.double.next(.listJobs).reply(.jobs(hasRow ? [transferJob(id, .running)] : []))
-        #expect(await task.value == id)
+        #expect(await task.value == .success(id))
         if hasRow {
             try await until { transfers.job(id) != nil }
             #expect(ends.values.isEmpty)
@@ -567,7 +594,7 @@ struct Unit_App_DropToJob {
         let transfers = try #require(fixture.window.transfers)
         try await fixture.double.nextSubmit().reply(.jobID(id))
         try await fixture.double.next(.listJobs).fail(.timedOut)
-        #expect(await task.value == id)
+        #expect(await task.value == .success(id))
         try await fixture.double.settle()
         #expect(ends.values.isEmpty)
         try await transfers.load([transferJob(isThere ? id : UUID(), .completed)], from: fixture.double)
@@ -580,7 +607,7 @@ struct Unit_App_DropToJob {
         let (fixture, ends) = (try DropFixture(), Recorder<JobState?>())
         let task = submit(fixture, ends)
         try await fixture.double.nextSubmit().fail(.timedOut)
-        #expect(await task.value == nil)
+        #expect(await task.value == .failure(.timedOut))
         #expect(fixture.commands.prompt?.kind == .failed(.copy, .timedOut))
         #expect(ends.values.isEmpty)
     }

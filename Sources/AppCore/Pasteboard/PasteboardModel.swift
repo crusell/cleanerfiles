@@ -11,6 +11,10 @@ import VFS
 
     public private(set) var canPaste = false
     private var held: CutItems?
+    /// At the last look.
+    @ObservationIgnored private var changeCount: Int?
+    /// What this app has put there, for as long as nothing else is: Paste then need not decode every item.
+    @ObservationIgnored private var written: [DropSource]?
     /// The items whose rows are dimmed.
     package var cut: Set<Location> { held?.locations ?? [] }
     /// Set when our session begins, nil when it ends.
@@ -23,12 +27,26 @@ import VFS
         refresh()
     }
 
+    /// The items of a drag whose pasteboard has this change count, if it is our own. One of an earlier change would move the
+    /// wrong files.
+    package func ownSources(changeCount: Int) -> [DropSource]? {
+        ownDrag.flatMap { $0.changeCount == changeCount ? $0.sources : nil }
+    }
+
     /// To be called when the pasteboard can have changed: the system tells nobody.
     public func refresh() {
         guard let pasteboard else { return }
+        let now = pasteboard.changeCount
+        if now != changeCount {
+            changeCount = now
+            written = nil
+            clearCut()
+        } else if canPaste {
+            return
+        }
+        // Without files it is asked again: another app changes the count first and then puts them there.
         let hasFiles = pasteboard.hasFiles
         if canPaste != hasFiles { canPaste = hasFiles }
-        if let held, held.changeCount != pasteboard.changeCount { clearCut() }
     }
 
     package func clearCut() {
@@ -37,9 +55,12 @@ import VFS
 
     func write(_ items: [DraggedLocation], isCut: Bool) {
         guard let pasteboard else { return }
-        let changeCount = pasteboard.write(items)
-        held = isCut ? CutItems(changeCount: changeCount, locations: Set(items.map(\.location))) : nil
+        let count = pasteboard.write(items)
         refresh()
+        // Another app can have been quicker.
+        guard changeCount == count else { return }
+        written = items.map { .location($0.location) }
+        if isCut { held = CutItems(changeCount: count, locations: Set(items.map(\.location))) }
     }
 
     func write(text: String) {
@@ -50,8 +71,9 @@ import VFS
     /// The items on the pasteboard, and the cut if they are its items. That is over then, so that nobody moves them
     /// twice.
     func take() -> (sources: [DropSource], cut: CutItems?) {
-        // Read first: if the pasteboard has not changed after that, these are the items that were cut.
-        let sources = pasteboard?.sources() ?? []
+        refresh()
+        let sources = written ?? pasteboard?.sources() ?? []
+        // If the pasteboard has not changed while it was read, these are the items that were cut.
         refresh()
         defer { clearCut() }
         return (sources, held)

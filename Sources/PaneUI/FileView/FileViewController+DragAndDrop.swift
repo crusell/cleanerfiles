@@ -47,7 +47,9 @@ extension FileViewController {
 
     func dragWriter(forRow row: Int) -> DraggedItemWriter? {
         guard let drops else { return nil }
-        return draggedLocation(ofRow: row).map(drops.writer)
+        let location = draggedLocation(ofRow: row)
+        offered[row] = location
+        return location.map(drops.writer)
     }
 
     /// `rows` are those that gave a writer.
@@ -55,8 +57,11 @@ extension FileViewController {
         session.draggingFormation = .stack
         // Spring-loading can take the view away before the session ends.
         dragSource = self
+        // There can be 100,000 of them, and their writers have just been made.
+        let locations = rows.compactMap { offered[$0] ?? draggedLocation(ofRow: $0) }
+        offered = [:]
         drops?.began(
-            rows.compactMap(draggedLocation), sequenceNumber: session.draggingSequenceNumber,
+            locations, sequenceNumber: session.draggingSequenceNumber,
             changeCount: session.draggingPasteboard.changeCount)
     }
 
@@ -96,8 +101,7 @@ extension FileViewController {
                 open: { [window, tab] in window.springLoading.navigate(tab, to: location) })
             return (.row(row), target)
         }
-        // Results come from many folders, so there is none to drop into.
-        if tab.search?.showsResults == true { return (nil, nil) }
+        if tab.dropFolder == nil { return (nil, nil) }
         return (.folder, DropTarget(folder: folder.location, id: "fileView.background", open: nil))
     }
 

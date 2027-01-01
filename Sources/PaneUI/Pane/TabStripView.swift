@@ -204,11 +204,12 @@ final class TabStripView: OpaqueBarView {
         return tabButtons.first { $0.frame.minX <= x && x < $0.frame.maxX }
     }
 
-    /// Results come from many folders, so there is none to drop into. A tab that opens stays selected.
+    /// A tab that opens stays selected.
     private func target(_ tab: TabModel) -> DropTarget? {
-        guard tab.search?.showsResults != true else { return nil }
-        return DropTarget(folder: tab.location, id: ObjectIdentifier(tab)) { [weak self, weak tab] in
-            if let self, let tab, let index = index(of: tab) { pane.selectTab(at: index) }
+        tab.dropFolder.map { folder in
+            DropTarget(folder: folder, id: ObjectIdentifier(tab)) { [weak self, weak tab] in
+                if let self, let tab, let index = index(of: tab) { pane.selectTab(at: index) }
+            }
         }
     }
 
@@ -451,12 +452,16 @@ final class DropHighlightView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(
-            roundedRect: bounds.insetBy(dx: Self.ring / 2, dy: Self.ring / 2), xRadius: 6, yRadius: 6)
+        Self.draw(in: bounds.insetBy(dx: Self.ring / 2, dy: Self.ring / 2), radius: 6)
+    }
+
+    /// The fill, and the ring along the middle of its edge. Also for a view that draws itself.
+    static func draw(in rect: NSRect, radius: CGFloat) {
+        let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
         shape.fill()
         NSColor.controlAccentColor.setStroke()
-        shape.lineWidth = Self.ring
+        shape.lineWidth = ring
         shape.stroke()
     }
 }

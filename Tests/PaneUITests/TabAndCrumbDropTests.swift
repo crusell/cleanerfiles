@@ -11,18 +11,6 @@ import VFS
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(2)))
 struct Unit_App_TabAndCrumbDrop {
-    private func moveOf(_ items: [Location], to folder: Location) -> JobSpec {
-        JobSpec(
-            operation: .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
-            conflictPolicy: .ask, origin: .dragAndDrop)
-    }
-
-    private func beganDrag(_ items: [Location], in app: FileCommandApp) -> FakeDraggingInfo {
-        let info = FakeDraggingInfo(source: DragSourceDouble(), mask: [])
-        app.pane.drops.began(items, sequenceNumber: info.draggingSequenceNumber, changeCount: 1)
-        return info
-    }
-
     // MARK: - Tabs
 
     /// A window whose first pane has a tab on /left, which is selected, and one on /right.
@@ -56,7 +44,7 @@ struct Unit_App_TabAndCrumbDrop {
         defer { app.close() }
         let (strip, a) = (app.pane.tabStrip, app.location("left", "a"))
         #expect(strip.registeredDraggedTypes.contains(.cleanerLocation))
-        let info = beganDrag([a], in: app)
+        let info = app.beganDrag([a])
         move(info, toTab: 1, of: strip)
         #expect(strip.draggingEntered(info) == .move)
         #expect(strip.performDragOperation(info))
@@ -73,7 +61,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await twoTabs()
         defer { app.close() }
         let (strip, a) = (app.pane.tabStrip, app.location("left", "a"))
-        let info = beganDrag([a], in: app)
+        let info = app.beganDrag([a])
         move(info, toTab: 1, of: strip)
         #expect(strip.draggingEntered(info) == .move)
         app.model.panes.first.tabs[1].navigate(to: app.location("left", "folder"))
@@ -88,7 +76,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await twoTabs(clock: clock)
         defer { app.close() }
         let strip = app.pane.tabStrip
-        let info = beganDrag([app.location("left", "a")], in: app)
+        let info = app.beganDrag([app.location("left", "a")])
         move(info, toTab: 1, of: strip)
         #expect(strip.draggingEntered(info) == .move)
         await clock.waitForSleeper()
@@ -110,7 +98,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await twoTabs()
         defer { app.close() }
         let strip = app.pane.tabStrip
-        let info = beganDrag([app.location("left", "folder", "x")], in: app)
+        let info = app.beganDrag([app.location("left", "folder", "x")])
         move(info, toTab: 0, of: strip)
         #expect(strip.draggingEntered(info) == .move)
         #expect(highlighted(strip) == [0])
@@ -139,7 +127,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await twoTabs()
         defer { app.close() }
         let strip = app.pane.tabStrip
-        let info = beganDrag([app.location("left", "a")], in: app)
+        let info = app.beganDrag([app.location("left", "a")])
         move(info, toTab: 0, of: strip)
         #expect(strip.draggingEntered(info) == [])
         #expect(highlighted(strip).isEmpty)
@@ -153,7 +141,7 @@ struct Unit_App_TabAndCrumbDrop {
         let (strip, tab) = (app.pane.tabStrip, app.model.panes.first.tabs[1])
         tab.search(for: "a")
         try await app.wait { tab.search?.showsResults == true }
-        let info = beganDrag([app.location("left", "a")], in: app)
+        let info = app.beganDrag([app.location("left", "a")])
         move(info, toTab: 1, of: strip)
         #expect(strip.draggingEntered(info) == [])
         #expect(highlighted(strip).isEmpty && app.pane.statusBar.drop == nil)
@@ -170,7 +158,7 @@ struct Unit_App_TabAndCrumbDrop {
         app.model.panes.first.selectTab(at: 0)
         let strip = app.pane.tabStrip
         try await app.wait { strip.tabButtons.count == 3 }
-        let info = beganDrag([app.location("left", "a")], in: app)
+        let info = app.beganDrag([app.location("left", "a")])
         move(info, toTab: 1, of: strip)
         #expect(strip.draggingEntered(info) == .move)
         await clock.waitForSleeper()
@@ -189,7 +177,7 @@ struct Unit_App_TabAndCrumbDrop {
         try await app.wait { strip.tabButtons.count == 14 && !strip.overflowButton.isHidden }
         try await app.settle()
         let clip = try #require(strip.row.superview as? NSClipView)
-        let info = beganDrag([app.location("left", "a")], in: app)
+        let info = app.beganDrag([app.location("left", "a")])
         func update(at x: CGFloat) {
             move(info, toStripAt: x, of: strip)
             _ = strip.draggingUpdated(info)
@@ -240,7 +228,7 @@ struct Unit_App_TabAndCrumbDrop {
         defer { app.close() }
         let (control, other) = (app.pane.pathBar.pathControl, app.location("right", "other"))
         #expect(control.registeredDraggedTypes.contains(.cleanerLocation))
-        let info = beganDrag([other], in: app)
+        let info = app.beganDrag([other])
         try move(info, toCrumb: index, of: control)
         #expect(control.draggingEntered(info) == .move)
         #expect(highlight(control) != nil)
@@ -263,7 +251,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await crumbs(mode: mode, clock: clock)
         defer { app.close() }
         let (control, other) = (app.pane.pathBar.pathControl, app.location("right", "other"))
-        let info = beganDrag([other], in: app)
+        let info = app.beganDrag([other])
         try move(info, toCrumb: 1, of: control)
         #expect(control.draggingEntered(info) == .move)
         await clock.waitForSleeper()
@@ -292,7 +280,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await crumbs()
         defer { app.close() }
         let control = app.pane.pathBar.pathControl
-        let info = beganDrag([app.location("left", "folder", "x")], in: app)
+        let info = app.beganDrag([app.location("left", "folder", "x")])
         try move(info, toCrumb: 1, of: control)
         #expect(control.draggingEntered(info) == .move)
         let first = highlight(control)
@@ -323,7 +311,7 @@ struct Unit_App_TabAndCrumbDrop {
         let app = try await crumbs()
         defer { app.close() }
         let control = app.pane.pathBar.pathControl
-        let info = beganDrag([app.location("right", "other")], in: app)
+        let info = app.beganDrag([app.location("right", "other")])
         try move(info, toCrumb: 1, of: control)
         app.pane.pathBar.beginGoToFolder()
         #expect(control.draggingEntered(info) == [])

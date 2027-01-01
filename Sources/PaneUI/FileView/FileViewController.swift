@@ -75,6 +75,8 @@ public class FileViewController: NSViewController, FileView {
     package var drops: DropController?
     /// Of the drag that is over the view.
     var dropTarget: DropTarget?
+    /// What the writers of a drag that is about to begin have been made for, by row.
+    var offered: [Int: Location] = [:]
     /// This controller itself, while a drag that began in its view goes on.
     var dragSource: FileViewController?
     /// Replaced by tests, which must not open a menu.
