@@ -336,6 +336,10 @@ package final class SFTPFileSystem: FileSystem {
             await pipeline.start(removal) { .remove(id: $0, path: bytes) }
             // At once if the caller is cancelled.
             _ = try? await removal.value()
+            if Task.isCancelled {
+                // The pool closes the session of a cancelled item, and then the server would not get to it.
+                _ = await pipeline.endsInTime(Task { _ = try? await removal.value() })
+            }
             throw error
         }
     }

@@ -965,6 +965,34 @@ struct Unit_SFTP_Mapping {
         #expect(try await setup.fileSystem.stat(source, followSymlinks: false).size == 1)
     }
 
+    /// The pool closes the session of a cancelled item, and the server would then not get to the removal. So the copy
+    /// waits for it, but not for ever.
+    @Test(arguments: [false, true]) func aCancelledCopyWaitsForTheRemoval(isAnswered: Bool) async throws {
+        let clock = ManualClock()
+        let setup = try await MappingSetup(extensions: all, clock: clock)
+        setup.server.put(bytes("/source"), Data([1]))
+        setup.server.override = { wire($0) == "copy-data" || wire($0) == "REMOVE /target" ? .hold : nil }
+        let hasEnded = Recorder<Void>()
+        let task = Task {
+            defer { hasEnded.append(()) }
+            try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
+        }
+        try await waitUntil { setup.server.held.count == 1 }
+        task.cancel()
+        try await waitUntil { setup.server.held.count == 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(hasEnded.values.isEmpty)
+        if isAnswered {
+            setup.server.release(1)
+        } else {
+            try await waitUntil {
+                clock.advance(by: .milliseconds(100))
+                return !hasEnded.values.isEmpty
+            }
+        }
+        await expect(.cancelled) { try await task.valueInTime }
+    }
+
     @Test func aCopyMayTakeLongerThanOtherRequests() async throws {
         let clock = ManualClock()
         let setup = try await MappingSetup(extensions: all, clock: clock)
