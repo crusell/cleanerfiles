@@ -1,4 +1,5 @@
 import AppKit
+import ConnectionStore
 import EngineProtocol
 import Foundation
 import SwiftUI
@@ -106,6 +107,76 @@ struct Unit_App_TransferViews {
             _ = model.receive(.queueProblem(problem))
         }
         #expect(rendered(TransfersPopover(transfers: model, showAll: {})).height > height)
+    }
+
+    // MARK: - Prepared transfers
+
+    private func prepare(_ names: [String], in prepared: PreparedTransfersModel, to folder: String = "b") {
+        prepared.add(
+            .copy, names.map { TransferSamples.location("/a/\($0)") }, to: TransferSamples.location("/\(folder)"))
+    }
+
+    @Test("The panel shows the Prepared section only while there is something in it, and a banner for its file")
+    func preparedSection() async throws {
+        let panel = await Panel()
+        let prepared = try #require(panel.window.model.prepared)
+        func height() -> CGFloat { rendered(PreparedSection(prepared: prepared, start: {})).height }
+        #expect(height() == 0)
+        prepare(["x"], in: prepared)
+        #expect(height() > 34)
+        let one = PreparedSection.listHeight(prepared.groups)
+        prepare(["y", "z"], in: prepared, to: "c")
+        #expect(PreparedSection.listHeight(prepared.groups) > one)
+        // The queue keeps its room.
+        prepare((0..<100).map(String.init), in: prepared)
+        #expect(PreparedSection.listHeight(prepared.groups) == 120)
+        #expect(rendered(BottomPanelView(model: panel.model).frame(height: 244)).height == 244)
+        prepared.remove(Set(prepared.entries))
+        #expect(height() == 0)
+    }
+
+    @Test("The popover says how many items are prepared")
+    func preparedInPopover() async throws {
+        let panel = await Panel()
+        let prepared = try #require(panel.window.model.prepared)
+        func height() -> CGFloat {
+            rendered(TransfersPopover(transfers: panel.transfers, prepared: prepared, showAll: {})).height
+        }
+        let empty = height()
+        prepare(["x", "y"], in: prepared)
+        #expect(height() > empty)
+        #expect(PreparedSection.count(2).contains("2"))
+    }
+
+    @Test("The texts of the Prepared section are in the catalog and differ")
+    func preparedTexts() {
+        let reasons: [PreparedTransfersModel.Reason] = [
+            .sourceIsMissing, .destinationIsMissing, .connectionWasDeleted, .needsOneVolume,
+            .notAccepted(.other(domain: "x", code: 1, message: "")),
+        ]
+        let problems: [PreparedTransfersModel.Problem] = [
+            .damaged(setAsideAs: "old.json"), .newerVersion, .notRead, .notSaved,
+        ]
+        let banners = problems.map { TransfersBanner($0) }
+        let group = PreparedTransfersModel.Group.ID(
+            operation: .copy, destination: TransferSamples.location("/b/c"))
+        let lists = [
+            reasons.map(PreparedSection.text), PreparedTransfers.Policy.allCases.map(PreparedSection.title),
+            [.copy, .move].map { (operation: PreparedTransfer.Operation) in PreparedSection.title(of: operation) },
+            banners.map(\.text),
+            [PreparedSection.go, PreparedSection.count(1), PreparedSection.destination(of: group)],
+        ]
+        for list in lists {
+            #expect(Set(list).count == list.count)
+            for text in list { expectText(text) }
+        }
+        for banner in banners {
+            #expect(banner.actions == [.dismiss])
+            for text in [banner.title, banner.detail] { expectText(text) }
+            #expect(rendered(TransfersBannerView(banner: banner) { _ in }).height > 0)
+        }
+        #expect(banners[0].detail.contains("old.json"))
+        #expect(PreparedSection.destination(of: group).contains("/b/c"))
     }
 
     // MARK: - Panel

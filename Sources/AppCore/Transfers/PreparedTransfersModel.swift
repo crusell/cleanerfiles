@@ -32,6 +32,11 @@ import VFS
         public struct ID: Hashable, Sendable {
             public let operation: PreparedTransfer.Operation
             public let destination: Location
+
+            package init(operation: PreparedTransfer.Operation, destination: Location) {
+                self.operation = operation
+                self.destination = destination
+            }
         }
         public let id: ID
         public fileprivate(set) var entries: [PreparedTransfer]

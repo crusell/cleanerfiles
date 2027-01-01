@@ -1891,6 +1891,202 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "untitled folder" } }
       }
     },
+    "prepared.changeDestination" : {
+      "comment" : "Prepared section: button that lets the user choose another folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Change Destination…" } }
+      }
+    },
+    "prepared.count %lld" : {
+      "comment" : "Transfers popover: how many items are prepared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld prepared" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld prepared" } }
+            }
+          }
+        }
+      }
+    },
+    "prepared.go" : {
+      "comment" : "Prepared section and transfers popover: button that starts what is prepared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go" } }
+      }
+    },
+    "prepared.operation" : {
+      "comment" : "Prepared section: accessibility label of the pop-up with Copy and Move",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Operation" } }
+      }
+    },
+    "prepared.operation.copy" : {
+      "comment" : "Prepared section: pop-up before “to /folder”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
+      }
+    },
+    "prepared.operation.move" : {
+      "comment" : "Prepared section: pop-up before “to /folder”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move" } }
+      }
+    },
+    "prepared.policy" : {
+      "comment" : "Prepared section: label of the pop-up with what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If a file exists:" } }
+      }
+    },
+    "prepared.policy.ask" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ask" } }
+      }
+    },
+    "prepared.policy.keepBoth" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep Both" } }
+      }
+    },
+    "prepared.policy.replace" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "prepared.policy.replaceIfNewer" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace if Newer" } }
+      }
+    },
+    "prepared.policy.skip" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skip" } }
+      }
+    },
+    "prepared.problem.damaged.detail %@" : {
+      "comment" : "Banner in the transfer panel, details; the name of a file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The old file is now “%@” in ~/Library/Application Support/org.crusell.cleanerfiles/Store." } }
+      }
+    },
+    "prepared.problem.damaged.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Their file is damaged. It has been set aside, and the list starts empty." } }
+      }
+    },
+    "prepared.problem.damaged.title" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The prepared transfers could not be read" } }
+      }
+    },
+    "prepared.problem.file" : {
+      "comment" : "Banner in the transfer panel, details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file is transfer-lists.json in ~/Library/Application Support/org.crusell.cleanerfiles/Store." } }
+      }
+    },
+    "prepared.problem.newer.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A newer version of CleanerFiles has saved them. What you prepare now is not kept when you quit." } }
+      }
+    },
+    "prepared.problem.notRead.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Their file cannot be opened. What you prepare now is not kept when you quit." } }
+      }
+    },
+    "prepared.problem.notRead.title" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved prepared transfers are not available" } }
+      }
+    },
+    "prepared.problem.notSaved.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The latest changes are lost if you quit now." } }
+      }
+    },
+    "prepared.problem.notSaved.title" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The prepared transfers could not be saved" } }
+      }
+    },
+    "prepared.reason.connection" : {
+      "comment" : "Prepared section: why an item was not started",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection was deleted" } }
+      }
+    },
+    "prepared.reason.destination" : {
+      "comment" : "Prepared section: why an item was not started; the folder it goes to is missing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Destination not found" } }
+      }
+    },
+    "prepared.reason.notAccepted" : {
+      "comment" : "Prepared section: why an item was not started, when nothing more is known",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Could not be started" } }
+      }
+    },
+    "prepared.reason.source" : {
+      "comment" : "Prepared section: why an item was not started; it is missing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not found" } }
+      }
+    },
+    "prepared.title" : {
+      "comment" : "Prepared section: heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Prepared" } }
+      }
+    },
+    "prepared.to %@" : {
+      "comment" : "Prepared section: follows the pop-up with Copy or Move; the path of the destination folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "to %@" } }
+      }
+    },
     "quit.cancel" : {
       "comment" : "Button of the question at quit.",
       "extractionState" : "manual",

@@ -12,6 +12,21 @@ For now this works between two folders on this Mac, which includes connected dis
 
 If an item with the same name is already at the destination, CleanerFiles does not replace it without asking. A sheet asks what to do, and the rest of the transfer goes on meanwhile. If you close the sheet without an answer, the row of the transfer says that it needs a decision, and **Resolve…** in that row brings the question back. The page "When an item already exists" explains the choices.
 
+## Prepare transfers to several folders
+
+You can collect files for several folders first and start everything together.
+
+1. Show the folder to copy to in the other pane, and select the files.
+2. Choose **File › Prepare Copy to Other Pane** or press ⇧F5. To move them, choose **File › Prepare Move to Other Pane** or press ⇧F6. Nothing is copied yet. The transfer panel opens and lists the items under "Prepared".
+3. Do the same for other files and folders.
+4. Press **Go** in the panel, or choose **Server › Start Prepared Transfers**. The button in the toolbar has Go too.
+
+Before you press Go, you can change a group from Copy to Move and back, choose another folder with **Change Destination…**, or select items and press ⌫ to take them off the list. That does not touch the files. **If a file exists** says what to do with an item whose name is taken.
+
+Each file is copied as it is when you press Go. An item that cannot be started stays in the list and says why, for example "Not found". The others start. What is prepared is still there after you quit and open CleanerFiles again.
+
+For now this works between folders on this Mac, and a move only within one volume. You can undo a move that Go has started, one folder at a time.
+
 ## Watch the transfers
 
 - Choose **View › Show Transfers** or press ⇧⌘J to show the transfer panel below the panes. The same again hides it and gives the focus back to the pane.
