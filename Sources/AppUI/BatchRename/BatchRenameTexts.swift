@@ -111,6 +111,7 @@ enum BatchRenameTexts {
                 localized: "batchRename.problem.invalidCharacter \(character == "\0" ? "NUL" : String(character))",
                 bundle: .module)
         case .tooLong: text("batchRename.problem.tooLong")
+        case .unreadable: text("batchRename.problem.unreadable")
         }
     }
 

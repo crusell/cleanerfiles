@@ -228,6 +228,39 @@ struct Unit_App_BatchRename {
         #expect(try problem(String(repeating: "å", count: 128)) == .tooLong, "256 bytes")
     }
 
+    @Test("A name that is not text may lose its unreadable bytes only if they are replaced on purpose")
+    func unreadable() throws {
+        func problem(_ old: FileName, _ rule: RenameRule) throws -> BatchRenameProblem? {
+            let preview = BatchRenamePreview.compute(
+                items: [(old, RenameItem(name: old.display))], rules: [rule], folder: [old], caseSensitive: true,
+                timeZone: Self.utc)
+            return try #require(preview).rows[0].problem
+        }
+        let latin1 = FileName(raw: Data([0x63, 0x61, 0x66, 0xE9]))
+        #expect(try problem(latin1, .addText(.init(text: "-old"))) == .unreadable)
+        #expect(try problem(latin1, .replaceText(.init(find: "\u{FFFD}", replacement: "é"))) == nil)
+        #expect(try problem(name("caf\u{FFFD}"), .addText(.init(text: "-old"))) == nil, "The name says so itself")
+    }
+
+    @Test("A regular expression that takes for ever stops when a newer rule replaces it", .timeLimit(.minutes(1)))
+    func endlessPattern() async {
+        let item = RenameItem(name: String(repeating: "a", count: 60))
+        let rule = RenameRule.replaceText(.init(find: #"(\w+\s?)*x"#, isRegularExpression: true))
+        let matching = Task.detached {
+            _ = CompiledRules([rule], timeZone: Self.utc).apply(to: item, at: 0)
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        matching.cancel()
+        await matching.value
+    }
+
+    @Test("Every match is replaced, with its own groups, also by a longer text")
+    func severalMatches() {
+        let rule = RenameRule.replaceText(
+            .init(find: #"(\d)(\w)"#, replacement: "$2--$1", isRegularExpression: true))
+        #expect(newNames(["1a é2b.txt"], [rule]) == ["a--1 éb--2.txt"])
+    }
+
     @Test("Unchanged items are left out and do not count as problems, and no change at all disables Rename")
     func unchanged() throws {
         let none = try preview(["a", "b"], [.replaceText(.init(find: "z", replacement: "y"))])

@@ -48,7 +48,11 @@ public final class BatchRenameModel: Identifiable {
     /// Of the items, in the pane's sort order.
     public let names: [FileName]
     public var rules: [RenameRule] = [.replaceText(RenameRule.ReplaceText())] {
-        didSet { if rules != oldValue { recompute() } }
+        didSet {
+            guard rules != oldValue else { return }
+            submitError = nil
+            recompute()
+        }
     }
     public private(set) var preview = BatchRenamePreview.empty {
         didSet { if preview.ruleProblems != ruleProblems { ruleProblems = preview.ruleProblems } }
@@ -61,7 +65,9 @@ public final class BatchRenameModel: Identifiable {
         didSet { failedCount = outcomes.values.count(where: \.isFailed) }
     }
     public private(set) var failedCount = 0
-    /// Why the job could not be submitted.
+    /// The engine retries the failed items of a job that has ended by itself, not of one that was stopped.
+    public private(set) var canRetry = false
+    /// Why the job could not be submitted. Gone when a rule changes.
     public private(set) var submitError: VFSError?
     /// The undo step of a rename covers the local file system only (transfers.md section 20.4).
     public let isUndoable: Bool
@@ -78,6 +84,7 @@ public final class BatchRenameModel: Identifiable {
     @ObservationIgnored private var computation: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var submitting: Task<Void, Never>?
     /// Whether the job has had a row in the queue.
     @ObservationIgnored private var hasRow = false
     /// The rows that the table shows first, computed before the others.
@@ -229,7 +236,7 @@ public final class BatchRenameModel: Identifiable {
         phase = .submitting
         submitError = nil
         let (folder, window) = (folder, window)
-        Task {
+        submitting = Task {
             do {
                 let renames = try await Self.pairs(changed, on: fileSystem)
                 let spec = JobSpec(operation: .renameBatch(directory: folder, renames: renames))
@@ -266,11 +273,10 @@ public final class BatchRenameModel: Identifiable {
         Task { await transfers.cancel([job]) }
     }
 
-    /// Retry N Failed: the same job again, never a second one.
+    /// Retry N Failed: the same job again, never a second one. The phase changes when the job runs again, which a request
+    /// that the engine refuses never brings about.
     public func retryFailed() {
-        guard case .ended(let job) = phase, let transfers else { return }
-        phase = .renaming(job)
-        outcomes = outcomes.mapValues { $0 == .renamed ? .renamed : .waiting }
+        guard case .ended(let job) = phase, canRetry, let transfers else { return }
         Task { await transfers.retryFailed(job) }
     }
 
@@ -293,7 +299,9 @@ public final class BatchRenameModel: Identifiable {
         return (counters.itemsDone + counters.itemsFailed + counters.itemsSkipped, counters.itemsTotal)
     }
 
+    /// While the job is being submitted this is Cancel too: making the new names can wait for a server.
     public func close() {
+        submitting?.cancel()
         computation?.cancel()
         following?.cancel()
         reading?.cancel()
@@ -320,11 +328,20 @@ public final class BatchRenameModel: Identifiable {
             return
         }
         hasRow = true
-        guard row.job.state.isTerminal else { return }
+        guard row.job.state.isTerminal else {
+            // Retried, here or in the transfers panel.
+            if phase == .ended(job) {
+                reading?.cancel()
+                phase = .renaming(job)
+                outcomes = outcomes.mapValues { $0 == .renamed ? .renamed : .waiting }
+            }
+            return
+        }
         if row.job.state == .completed, row.job.counters.itemsFailed == 0 {
             return close()
         }
         phase = .ended(job)
+        canRetry = row.job.state != .cancelled
         // A cancel can give files of a swap their old names back just after the end, so the items are read on
         // every later change too.
         reading?.cancel()

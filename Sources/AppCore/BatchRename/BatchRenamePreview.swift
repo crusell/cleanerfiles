@@ -15,6 +15,8 @@ public enum BatchRenameProblem: Hashable, Sendable {
     case invalidCharacter(Character)
     /// Longer than 255 bytes in UTF-8.
     case tooLong
+    /// The old name has bytes that cannot be read as text, and the new one would have U+FFFD for good in their place.
+    case unreadable
 }
 
 /// One row of the preview.
@@ -111,6 +113,8 @@ public struct BatchRenamePreview: Equatable, Sendable {
             let problem: BatchRenameProblem? =
                 if let problem = Self.problem(with: name) {
                     problem
+                } else if Self.losesBytes(of: rows[index].oldName, in: name) {
+                    .unreadable
                 } else if counts[key, default: 0] > 1 {
                     .duplicate
                 } else if taken.contains(key) {
@@ -124,6 +128,12 @@ public struct BatchRenamePreview: Equatable, Sendable {
             if problem == .duplicate { duplicateCount += 1 }
             if problem == .existsInFolder { takenCount += 1 }
         }
+    }
+
+    private static func losesBytes(of old: FileName, in new: String) -> Bool {
+        // Only then is U+FFFD in `display` not what the name itself says.
+        new.unicodeScalars.contains("\u{FFFD}") && old.display.unicodeScalars.contains("\u{FFFD}")
+            && !old.raw.elementsEqual(old.display.utf8)
     }
 
     private static func problem(with name: String) -> BatchRenameProblem? {

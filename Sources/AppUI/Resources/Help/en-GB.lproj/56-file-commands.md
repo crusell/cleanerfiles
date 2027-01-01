@@ -55,9 +55,9 @@ A name is refused if it is empty, if it contains a slash or a null character, if
 
 The extension of a file stays as it is, unless a Change Case rule is set to change it. Numbers follow the order in which the pane sorts the items.
 
-The preview shows the current and the new name of every item and says what is wrong. **Rename** is off while two items would get the same name, while a new name is already used in the folder, also by a hidden item, or while a new name is empty, too long or has a slash in it. A Replace Text rule that finds nothing in a name says so in the row.
+The preview shows the current and the new name of every item and says what is wrong. **Rename** is off while two items would get the same name, while a new name is already used in the folder, also by a hidden item, or while a new name is empty, too long or has a slash in it. It is also off for a name with characters that cannot be read, shown as �, until a rule replaces them. A Replace Text rule that finds nothing in a name says so in the row.
 
-While the items are being renamed, **Stop** ends the rename; items that already have their new names keep them. If some items cannot be renamed, the sheet stays open and marks them. **Retry Failed** tries them again. In a folder on this Mac, **Edit › Undo** gives all the items their old names back in one step. A rename on a server cannot be undone.
+While the items are being renamed, **Stop** ends the rename; items that already have their new names keep them. If some items cannot be renamed, the sheet stays open and marks them. **Retry Failed** tries them again, unless you stopped the rename. In a folder on this Mac, **Edit › Undo** gives all the items their old names back in one step. A rename on a server cannot be undone.
 
 ## New folder and new file
 

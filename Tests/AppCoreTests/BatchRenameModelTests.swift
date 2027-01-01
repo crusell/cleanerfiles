@@ -224,7 +224,58 @@ struct Unit_App_BatchRenameModel {
         try await journey.double.next(.retryFailed(job)).reply(.done)
         try await journey.double.settle()
         #expect(journey.specs.count == 1, "No second job")
-        #expect(sheet.phase == .renaming(job))
+        #expect(sheet.phase == .ended(job), "A request alone is no sign that the job runs")
+        try journey.tell(job, .running)
+        try await until { sheet.phase == .renaming(job) }
+        #expect(sheet.failedCount == 0 && sheet.outcomes[name("b")] == .waiting)
+        try journey.tell(job, .completed)
+        try await until { journey.model.batchRename == nil }
+    }
+
+    @Test("A stopped job offers no Retry, which the engine would ignore")
+    func noRetryAfterStop() async throws {
+        let journey = try await RenameJourney(["a", "b"])
+        journey.select("a", "b")
+        let sheet = try await journey.open([.addText(.init(text: "-x"))])
+        sheet.apply()
+        let job = try await journey.accept()
+        try journey.tell(job, .cancelled, failed: 1)
+        try await journey.answerItems(of: job, [("a", .failed, .connectionLost), ("b", .cancelled, nil)]) {
+            sheet.failedCount == 1
+        }
+        #expect(!sheet.canRetry)
+        sheet.retryFailed()
+        try await journey.double.settle()
+        #expect(sheet.phase == .ended(job) && !journey.double.requests.contains(.retryFailed(job)))
+    }
+
+    @Test("Cancel closes the sheet also while the job is being submitted")
+    func cancelWhileSubmitting() async throws {
+        let journey = try await RenameJourney(["a", "b"])
+        journey.select("a", "b")
+        let sheet = try await journey.open([.addText(.init(text: "-x"))])
+        sheet.apply()
+        let call = try await journey.double.nextSubmit()
+        #expect(sheet.phase == .submitting)
+        sheet.close()
+        #expect(journey.model.batchRename == nil)
+        call.fail(.cancelled)
+        try await journey.double.settle()
+        #expect(journey.model.batchRename == nil)
+    }
+
+    @Test("The reason why a rename did not start goes when a rule changes")
+    func submitError() async throws {
+        let journey = try await RenameJourney(["a", "b"])
+        journey.select("a", "b")
+        let sheet = try await journey.open([.addText(.init(text: "-x"))])
+        sheet.apply()
+        try await journey.double.nextSubmit().fail(.connectionLost)
+        try await until { sheet.phase == .editing }
+        #expect(sheet.status == .submitFailed(.connectionLost))
+        sheet.rules = [.replaceText(.init(find: ".", replacement: "c", isRegularExpression: true))]
+        await sheet.computed()
+        #expect(sheet.status == .duplicates(2))
     }
 
     @Test("Stop cancels the job, and the rows follow its items also after the end")

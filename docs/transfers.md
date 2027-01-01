@@ -922,7 +922,8 @@ The preview lists every item with its current and new name and marks problems. T
 - two items of the batch get the same new name ("Duplicate name"), compared under the directory's case rule; names that differ only in their Unicode form count as the same, because the engine refuses such pairs (section 20.2);
 - a new name equals an existing entry of the directory that is not itself being renamed away ("Name already exists in folder"), compared in the same way. Every entry of the pane's listing counts, hidden ones too, also when they are not shown; an item of the batch whose name does not change keeps its name taken. Items that swap names are no problem;
 - the new name is empty, is `.` or `..`, contains `/` or a NUL byte, or is longer than 255 bytes in UTF-8;
-- a regular expression does not compile. Its rule shows the app's own text ("Unmatched parenthesis" when the brackets do not pair up, otherwise "Not a valid regular expression"), never the system's error.
+- the old name has bytes that cannot be read as text, and the new name still has the replacement character U+FFFD in their place ("Name has unreadable characters"): the rename would lose those bytes for good;
+- a regular expression does not compile. Its rule shows the app's own text ("Unmatched parenthesis" when the brackets do not pair up, otherwise "Not a valid regular expression"), never the system's error. A pattern can take very long on an ordinary name, so a match is stopped when a newer rule replaces it or the sheet closes.
 
 When the folder's listing changes while the sheet is open, the problems are computed again against the new listing. Items whose name does not change are left out of the job. Each new name is made into a `FileName` with the file system's `makeName` before the job is submitted.
 

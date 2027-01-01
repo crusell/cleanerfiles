@@ -238,13 +238,11 @@ struct CompiledRules {
                 parts.stem = parts.stem.replacingOccurrences(
                     of: replace.find, with: replace.replacement, options: options)
             case .pattern(let expression, let template):
-                let range = NSRange(parts.stem.startIndex..., in: parts.stem)
-                guard expression.firstMatch(in: parts.stem, range: range) != nil else {
+                guard let replaced = Self.replace(expression, in: parts.stem, with: template) else {
                     if unmatched == nil { unmatched = rule }
                     continue
                 }
-                parts.stem = expression.stringByReplacingMatches(
-                    in: parts.stem, range: range, withTemplate: template)
+                parts.stem = replaced
             case .date(let date, let formatter):
                 guard let when = date.source == .modified ? item.modified : item.created else { continue }
                 parts.stem = Self.place(formatter.string(from: when), date.position, separator: "", in: parts.stem)
@@ -268,6 +266,27 @@ struct CompiledRules {
             }
         }
         return Result(name: parts.joined, unmatchedRule: unmatched)
+    }
+
+    /// nil without a match. Some patterns take for ever on an ordinary name, as `(\w+\s?)*x` does, so a cancelled task
+    /// stops in the middle of a match. Its result is never used.
+    private static func replace(
+        _ expression: NSRegularExpression, in text: String, with template: String
+    ) -> String? {
+        var matches: [NSTextCheckingResult] = []
+        expression.enumerateMatches(
+            in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)
+        ) { match, _, stop in
+            if let match { matches.append(match) } else if Task.isCancelled { stop.pointee = true }
+        }
+        guard !matches.isEmpty else { return nil }
+        let result = NSMutableString(string: text)
+        // From the end, so that the ranges before stay right.
+        for match in matches.reversed() {
+            let replacement = expression.replacementString(for: match, in: text, offset: 0, template: template)
+            result.replaceCharacters(in: match.range, with: replacement)
+        }
+        return result as String
     }
 
     private static func place(

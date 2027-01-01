@@ -31,7 +31,6 @@ struct BatchRenameSheet: View {
         }
         .padding(20)
         .frame(width: 720, height: 600)
-        .disabled(model.phase == .submitting)
     }
 }
 
@@ -279,7 +278,7 @@ private struct Footer: View {
             case .ended:
                 Button(BatchRenameTexts.text("batchRename.close"), role: .cancel, action: model.close)
                     .keyboardShortcut(.cancelAction)
-                if model.failedCount > 0 {
+                if model.failedCount > 0, model.canRetry {
                     Button(BatchRenameTexts.retry(model.failedCount), action: model.retryFailed)
                         .keyboardShortcut(.defaultAction)
                 }

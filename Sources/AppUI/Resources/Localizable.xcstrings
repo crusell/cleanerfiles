@@ -4844,6 +4844,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name too long" } }
       }
     },
+    "batchRename.problem.unreadable" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: the new name is longer than 255 bytes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name has unreadable characters" } }
+      }
+    },
     "batchRename.outcome.renamed" : {
       "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row after the rename stopped or failed: this item has its new name.",
       "extractionState" : "manual",
