@@ -43,6 +43,8 @@ public final class InspectorModel {
     /// Why the values that are not in the listing are missing.
     public private(set) var detailsError: VFSError?
     private var readTags: [String]?
+    /// The sizes were asked for before it was known what is shown.
+    private var wantsSize = false
     /// Those that run stay when something else is shown.
     private var edits: [Edit] = []
     /// Only of a single result, which can lie on another volume than the folder of its tab.
@@ -57,10 +59,8 @@ public final class InspectorModel {
     @ObservationIgnored private var wasConnected = true
     /// The entry of the shown item as the listing has it.
     @ObservationIgnored private var listed: Entry?
-    /// Where the folder of the tab is, when the tab went there through a symlink.
-    @ObservationIgnored private var realFolder: Location?
-    /// The sizes were asked for before it was known what is shown.
-    @ObservationIgnored private var wantsSize = false
+    /// Whoever has the sizes that this window waits for. It outlives the window.
+    @ObservationIgnored private var measuringSizes: FolderSizes?
     @ObservationIgnored private var reading: Task<Void, Never>?
 
     init(
@@ -77,7 +77,7 @@ public final class InspectorModel {
 
     isolated deinit {
         reading?.cancel()
-        window?.folderSizes?.cancel(for: ObjectIdentifier(self))
+        measuringSizes?.cancel(for: ObjectIdentifier(self))
     }
 
     private var tab: TabModel? { window.map { $0.pane($0.activePane).currentTab } }
@@ -96,9 +96,7 @@ public final class InspectorModel {
 
     /// The rows of a tab's folder have changed, or are about to.
     func listingChanged(in tab: TabModel) {
-        guard tab === self.tab else { return }
-        if tab.listing.isRefreshing, let realFolder { window?.folderSizes?.drop(around: realFolder) }
-        update(rowsChanged: true)
+        if tab === self.tab { update(rowsChanged: true) }
     }
 
     private func update(rowsChanged: Bool = false) {
@@ -117,7 +115,6 @@ public final class InspectorModel {
         wasConnected = isConnected
         if !isConnected { cancelMeasuring() }
         if new != subject {
-            if subject != nil { wantsSize = false }
             subject = new
             content = nil
             listed = nil
@@ -125,7 +122,6 @@ public final class InspectorModel {
             readAt = nil
             detailsError = nil
             itemCapabilities = nil
-            realFolder = nil
             edits.removeAll { $0.state != .running }
             cancelMeasuring()
         } else if content != nil, !isBack, !rowsChanged {
@@ -136,7 +132,13 @@ public final class InspectorModel {
     }
 
     /// Each batch of a long listing would start the reading anew, which then waits for the end.
-    private func isSettled(_ tab: TabModel) -> Bool { tab.listing.state == .loaded && !tab.listing.isRefreshing }
+    private func isSettled(_ tab: TabModel) -> Bool {
+        switch tab.listing.state {
+        case .idle, .loading, .partial: false
+        // The folder itself can have values although it cannot be listed.
+        case .loaded, .error, .disconnected: !tab.listing.isRefreshing
+        }
+    }
 
     private func showItem(of tab: TabModel) {
         let folder = tab.location
@@ -193,7 +195,7 @@ public final class InspectorModel {
                 // The name of the listing stays: that of a result has the way to it in it.
                 if let name = item.entry?.name { entry = entry.named(name) }
                 content = .item(InspectorItem(location: location, entry: entry, isLink: isLink))
-                if isFolderOfTab { realFolder = location }
+                if location != item.location { window?.folderSizes?.add(item.location, at: location) }
                 readTags = tags
                 readAt = .now
                 detailsError = nil
@@ -203,6 +205,7 @@ public final class InspectorModel {
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 detailsError = TransferQueueModel.vfsError(error)
+                wantsSize = false
                 dropEndedEdits()
             }
         }
@@ -214,10 +217,10 @@ public final class InspectorModel {
         if content != nil, !isSettled { return }
         reading?.cancel()
         let (rows, names, location) = (tab.listing.rows, tab.selection.names, tab.location)
-        let results = tab.showsResults
+        let results = tab.showsResults ? services.fileSystem(location.fileSystem) : nil
         isSummarising = content == nil
         reading = Task { [weak self] in
-            let summary = await InspectorSummary.of(rows, names, in: location, areResults: results)
+            let summary = await InspectorSummary.of(rows, names, in: location, results: results)
             guard !Task.isCancelled, let self else { return }
             isSummarising = false
             content = summary.map(Content.several)
@@ -388,8 +391,11 @@ public final class InspectorModel {
         let isShown = content != nil && targets.allSatisfy(edits[index].targets.contains)
         // When the user looks at something else by now, the transfer panel has the job.
         if state == .failed(.cancelled) || !isShown { edits.remove(at: index) }
-        if isShown, case .item(let item) = content {
+        guard isShown else { return }
+        if case .item(let item) = content {
             read(item, isFolderOfTab: subject?.names.isEmpty == true, after: .zero)
+        } else if let tab, tab.showsResults {
+            summarise(tab)
         }
     }
 
@@ -402,7 +408,8 @@ public final class InspectorModel {
     private var measurable: (files: UInt64?, folders: [Location])? {
         switch content {
         case .item(let item):
-            item.entry.map { $0.kind == .directory ? (nil, [item.location]) : ($0.size, []) }
+            // The engine measures a link itself and not the folder that it leads to.
+            item.entry.map { $0.kind == .directory ? (nil, item.isLink ? [] : [item.location]) : ($0.size, []) }
         case .several(let summary): (summary.fileBytes, summary.folders)
         case nil: nil
         }
@@ -420,6 +427,9 @@ public final class InspectorModel {
                 size.isCalculating = true
                 size.add(soFar)
             case .known(let total): size.add(total)
+            case .outdated(let total):
+                size.add(total)
+                size.canCalculate = true
             case .failed(let error):
                 size.error = error
                 size.canCalculate = true
@@ -432,7 +442,9 @@ public final class InspectorModel {
 
     private var canMeasure: Bool { window?.folderSizes != nil && isConnected }
 
-    public var isCalculating: Bool { window?.folderSizes?.isCalculating(for: ObjectIdentifier(self)) == true }
+    public var isCalculating: Bool {
+        wantsSize || window?.folderSizes?.isCalculating(for: ObjectIdentifier(self)) == true
+    }
 
     /// Of the folders that are shown, as far as their sizes are not known. Also right after the inspector has been opened.
     public func calculateSize() {
@@ -444,8 +456,12 @@ public final class InspectorModel {
     private func calculateIfWanted() {
         guard wantsSize, canMeasure, let measurable else { return }
         wantsSize = false
-        window?.folderSizes?.calculate(measurable.folders, for: ObjectIdentifier(self))
+        measuringSizes = window?.folderSizes
+        measuringSizes?.calculate(measurable.folders, for: ObjectIdentifier(self))
     }
 
-    func cancelMeasuring() { window?.folderSizes?.cancel(for: ObjectIdentifier(self)) }
+    func cancelMeasuring() {
+        wantsSize = false
+        measuringSizes?.cancel(for: ObjectIdentifier(self))
+    }
 }

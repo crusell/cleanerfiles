@@ -16,7 +16,11 @@ final class FolderSizes {
         /// The next one is the last.
         var waiting: [Location] = []
         var running: [Location: Task<Void, Never>] = [:]
+        /// Those of `running` in whose folder something has changed since.
+        var overtaken: Set<Location> = []
     }
+    /// Where the folders are that were opened through a symlink.
+    @ObservationIgnored private var realPlaces: [Location: Location] = [:]
     @ObservationIgnored private var walks: [ConnectionID?: Walks] = [:]
     @ObservationIgnored private let measureTree: @MainActor (Location) -> AsyncThrowingStream<TreeSize, any Error>
 
@@ -41,7 +45,7 @@ final class FolderSizes {
             switch sizes[folder] {
             case .known: continue
             case .measuring: break
-            case .failed, nil:
+            case .outdated, .failed, nil:
                 sizes[folder] = .measuring(nil)
                 new.append(folder)
             }
@@ -64,16 +68,26 @@ final class FolderSizes {
         for connection in Set(folders.map(\.fileSystem.connectionID)) {
             walks[connection]?.waiting.removeAll(where: folders.contains)
             for folder in folders { walks[connection]?.running.removeValue(forKey: folder)?.cancel() }
+            walks[connection]?.overtaken.subtract(folders)
             walkOn(connection)
         }
     }
 
+    /// Sizes are kept under the real place of a folder. Its tab, the watcher and the jobs know it by the other one.
+    func add(_ folder: Location, at realPlace: Location) { realPlaces[folder] = realPlace }
+
     /// Something in this folder has changed: drops the sizes of everything in it and of the folders that it is in. A walk
     /// that is under way goes on.
     func drop(around folder: Location) {
-        for (location, size) in sizes where location.isWithin(folder) || folder.isWithin(location) {
-            if case .measuring = size { continue }
-            sizes[location] = nil
+        for folder in [folder, realPlaces[folder]].compactMap(\.self) {
+            for (location, size) in sizes where location.isWithin(folder) || folder.isWithin(location) {
+                if case .measuring = size {
+                    let connection = location.fileSystem.connectionID
+                    if walks[connection]?.running[location] != nil { walks[connection]?.overtaken.insert(location) }
+                } else {
+                    sizes[location] = nil
+                }
+            }
         }
     }
 
@@ -90,7 +104,8 @@ final class FolderSizes {
                         last = size
                         self?.sizes[folder] = .measuring(size)
                     }
-                    end = last.map(FolderSize.known)
+                    let isOvertaken = self?.walks[connection]?.overtaken.contains(folder) == true
+                    end = last.map(isOvertaken ? FolderSize.outdated : FolderSize.known)
                 } catch {
                     end = .failed(TransferQueueModel.vfsError(error))
                 }
@@ -107,6 +122,7 @@ final class FolderSizes {
             if wanted[owner]?.isEmpty == true { wanted[owner] = nil }
         }
         walks[connection]?.running[folder] = nil
+        walks[connection]?.overtaken.remove(folder)
         walkOn(connection)
     }
 }

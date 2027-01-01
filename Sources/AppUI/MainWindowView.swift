@@ -11,10 +11,7 @@ struct MainWindowView: View {
     @State private var width: CGFloat = 0
     /// While it shows.
     @State private var sidebarWidth: CGFloat = 0
-    /// Before it has shown, its ideal width.
-    @State private var inspectorWidth = Self.idealInspectorWidth
     private static let minimumInspectorWidth: CGFloat = 220
-    private static let idealInspectorWidth: CGFloat = 252
 
     @Environment(\.openWindow) private var openWindow
     /// The windows to open beside this one.
@@ -37,13 +34,7 @@ struct MainWindowView: View {
                 .inspector(isPresented: inspector) {
                     if let model = window.model.inspector {
                         InspectorView(inspector: model)
-                            .inspectorColumnWidth(
-                                min: Self.minimumInspectorWidth, ideal: Self.idealInspectorWidth, max: 360
-                            )
-                            .onGeometryChange(for: CGFloat.self, of: \.size.width) {
-                                // Narrower while it opens or closes.
-                                if hasRoomForInspector, $0 >= Self.minimumInspectorWidth { inspectorWidth = $0 }
-                            }
+                            .inspectorColumnWidth(min: Self.minimumInspectorWidth, ideal: 252, max: 360)
                     }
                 }
                 .modifier(WindowTitle(window: window))
@@ -70,11 +61,11 @@ struct MainWindowView: View {
         width == 0 || width >= sidebarWidth + ContentSplitViewController.minimumWidth(for: window.model.layout)
     }
 
-    /// It makes way before the sidebar does.
+    /// It makes way before the sidebar does, which therefore counts also while it has no room itself.
     private var hasRoomForInspector: Bool {
-        let sidebar = window.model.sidebarVisible && hasRoomForSidebar ? sidebarWidth : 0
+        let panes = ContentSplitViewController.minimumWidth(for: window.model.layout)
         return width == 0
-            || width >= sidebar + inspectorWidth + ContentSplitViewController.minimumWidth(for: window.model.layout)
+            || width >= (window.model.sidebarVisible ? sidebarWidth : 0) + panes + Self.minimumInspectorWidth
     }
 
     private var inspector: Binding<Bool> {

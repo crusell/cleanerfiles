@@ -23,9 +23,10 @@ public struct InspectorSummary: Equatable, Sendable {
     let isLocked: Bool?
     let hasLinks: Bool
 
-    /// nil when none of them is listed: names can be selected before their rows are there.
+    /// nil when none of them is listed: names can be selected before their rows are there. Results are read from
+    /// `results`, because nothing keeps their rows fresh.
     @concurrent static func of(
-        _ rows: ListingRows, _ names: Set<FileName>, in folder: Location, areResults: Bool
+        _ rows: ListingRows, _ names: Set<FileName>, in folder: Location, results: (any FileSystem)?
     ) async -> InspectorSummary? {
         let selected = Set(names.compactMap { rows.indexByName[$0] })
         var bytes: UInt64?
@@ -35,8 +36,9 @@ public struct InspectorSummary: Equatable, Sendable {
         var hasLinks = false
         for index in rows.order where selected.contains(index) {
             if Task.isCancelled { return nil }
-            let entry = rows.entries[Int(index)]
-            guard let path = folder.path.item(entry.name, isResult: areResults) else { continue }
+            var entry = rows.entries[Int(index)]
+            guard let path = folder.path.item(entry.name, isResult: results != nil) else { continue }
+            if let now = try? await results?.stat(path, followSymlinks: false) { entry = now }
             let location = Location(fileSystem: folder.fileSystem, path: path)
             locations.append(location)
             if entry.kind == .directory {
@@ -104,6 +106,8 @@ enum FolderSize: Equatable, Sendable {
     /// The running total; nil before the first one and while the folder waits for its turn.
     case measuring(TreeSize?)
     case known(TreeSize)
+    /// Something has changed while it was measured.
+    case outdated(TreeSize)
     case failed(VFSError)
 }
 

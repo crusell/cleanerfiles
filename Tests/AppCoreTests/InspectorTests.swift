@@ -416,6 +416,34 @@ struct Unit_App_Inspector {
         #expect(modes == [0o640])
     }
 
+    /// Nothing reads the rows of results again.
+    @Test func severalResultsShowWhatTheyHaveNow() async throws {
+        let paths = ["a", "b"].map { place("left", $0) }
+        let desk = try await Desk()
+        try await desk.files.setAttributes(paths[0], AttributeChanges(permissions: 0o600))
+        try await desk.files.setAttributes(paths[1], AttributeChanges(permissions: 0o600))
+        // As the search has found them.
+        let entries = paths.map {
+            Entry(
+                name: FileName(resultAt: $0), kind: .file, size: 1, modified: nil, created: nil,
+                permissions: POSIXPermissions(mode: 0o644), symlinkTarget: nil, isHidden: false, backendSpecific: [:])
+        }
+        let rows = ListingRows(
+            entries: entries, order: [0, 1], indexByName: [entries[0].name: 0, entries[1].name: 1])
+        let summary = await InspectorSummary.of(
+            rows, Set(rows.entries.map(\.name)), in: try desk.at("left"), results: desk.files)
+        #expect(summary?.mode == 0o600 && summary?.locations == paths.map { Location(fileSystem: .local, path: $0) })
+    }
+
+    @Test func aFolderThatCannotBeListedStillHasItsValues() async throws {
+        let desk = try await Desk()
+        try await until { desk.item?.entry != nil }
+        try await desk.files.setAttributes(place("left"), AttributeChanges(permissions: 0o111))
+        await desk.files.deny(place("left"))
+        desk.window.perform(.reload)
+        try await until { desk.inspector.mode == 0o111 }
+    }
+
     // MARK: - Links
 
     /// As /tmp on a Mac. The link itself is what its folder lists.
@@ -595,6 +623,86 @@ struct Unit_App_Inspector {
         try await until { sizes.sizes[folder] == .known(size(10)) }
         sizes.drop(around: Location(fileSystem: .local, path: try VFSPath(components: changed.map(name))))
         #expect((sizes.sizes[folder] == nil) == isDropped)
+    }
+
+    @Test func aWalkStopsWithItsWindow() async throws {
+        var desk: Desk? = try await Desk()
+        let sizes = try #require(desk?.window.folderSizes)
+        let folder = try location("left", "folder")
+        try await desk?.show("folder")
+        desk?.window.perform(.calculateSize)
+        try await until { sizes.sizes[folder] != nil }
+        desk = nil
+        try await until { sizes.sizes[folder] == nil }
+    }
+
+    /// The walk may have passed the change already.
+    @Test func aChangeDuringTheWalkLeavesTheSizeOutdated() async throws {
+        let desk = try await Desk()
+        try await desk.show("folder")
+        desk.window.perform(.calculateSize)
+        let walk = try await desk.walk("left", "folder")
+        walk.yield(size(10))
+        try await until { desk.inspector.size?.bytes == 10 }
+        desk.window.folderSizes?.drop(around: try desk.at("left", "folder", "deep"))
+        walk.finish()
+        try await until { desk.inspector.size?.isCalculating == false }
+        #expect(desk.inspector.size?.bytes == 10 && desk.inspector.size?.canCalculate == true)
+        desk.window.perform(.calculateSize)
+        try await until { desk.measured.count == 2 }
+        let again = try await desk.walk("left", "folder")
+        again.yield(size(20))
+        again.finish()
+        try await until { desk.inspector.size?.bytes == 20 && desk.inspector.size?.isCalculating == false }
+        #expect(desk.inspector.size?.canCalculate == false)
+    }
+
+    @Test func theSizeBehindALinkGoesWithARefresh() async throws {
+        let desk = try await Desk()
+        try await desk.files.createSymlink(at: place("link"), target: "/left/folder")
+        let folder = try desk.at("left", "folder")
+        desk.left.navigate(to: try desk.at("link"))
+        try await until { desk.item?.location == folder }
+        desk.window.perform(.calculateSize)
+        let walk = try await desk.walk("left", "folder")
+        walk.yield(size(10))
+        walk.finish()
+        try await until { desk.inspector.size?.canCalculate == false }
+        desk.window.activePane = .second
+        try await until { desk.item?.location.path == place("right") }
+        desk.window.folderSizes?.drop(around: try desk.at("link"))
+        #expect(desk.window.folderSizes?.sizes[folder] == nil)
+    }
+
+    /// The engine would measure the link.
+    @Test func aFolderBehindALinkOnAServerIsNotMeasured() async throws {
+        let desk = try await Desk(in: server)
+        try await desk.files.createSymlink(at: place("link"), target: "/left/folder")
+        desk.left.navigate(to: try desk.at("link"))
+        try await until { desk.item?.isLink == true && desk.item?.entry?.kind == .directory }
+        #expect(desk.inspector.size?.canCalculate == false && !desk.inspector.canChange(.permissions))
+    }
+
+    /// It was asked for before the entry of the folder was known.
+    @Test(arguments: ["hide", "escape", "navigate"])
+    func aRequestThatCouldNotStartDoesNotStartLater(_ how: String) async throws {
+        let desk = try await Desk(isVisible: false)
+        desk.finderAnswers = false
+        desk.window.perform(.calculateSize)
+        try await desk.double.settle()
+        #expect(desk.inspector.isCalculating && desk.measured.isEmpty)
+        switch how {
+        case "hide": desk.window.perform(.showInspector)
+        case "escape": desk.window.perform(.cancel)
+        default: break
+        }
+        try await desk.double.settle()
+        desk.left.navigate(to: try desk.at("right"))
+        desk.window.inspectorVisible = true
+        desk.finderAnswers = true
+        try await until { desk.item?.location.path == place("right") && desk.item?.entry != nil }
+        try await desk.double.settle()
+        #expect(desk.measured.isEmpty && !desk.inspector.isCalculating)
     }
 
     @Test func aWalkThatFailsSaysWhy() async throws {

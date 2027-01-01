@@ -398,7 +398,10 @@ public final class PaneFolder {
         if let visit, isCurrent(visit) {
             visit.tab.listingChanged()
             window.fileCommands.listingChanged(in: visit.tab)
-            if update.isRefreshing { window.folderSizes?.drop(around: visit.location) }
+            // The second is a listing from the start, as after a reconnect.
+            if update.isRefreshing || visit.isRecorded && update.state == .loading {
+                window.folderSizes?.drop(around: visit.location)
+            }
             window.inspector?.listingChanged(in: visit.tab)
         }
         var summary = summary

@@ -54,9 +54,11 @@ final class ColumnListings {
             return Followed(column: column, refresh: refresh, tasks: [])
         }
         let following = Task { [updates = column.listing.changes, onRefresh, location = column.location] in
+            var wasLoaded = false
             for await update in updates {
                 refresh.follow(update)
-                if update.isRefreshing { onRefresh(location) }
+                if update.isRefreshing || wasLoaded && update.state == .loading { onRefresh(location) }
+                if update.state == .loaded { wasLoaded = true }
             }
         }
         let watching = Task { [services, sleep, location = column.location, weak column] in
