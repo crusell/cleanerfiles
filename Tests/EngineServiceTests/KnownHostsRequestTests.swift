@@ -140,9 +140,9 @@ struct Unit_Engine_KnownHosts {
     }
 
     private func ask(_ request: Request, on other: EngineSession? = nil) async -> Reply {
-        await withCheckedContinuation { continuation in
+        await cancellableWait(cancelled: .failure(.cancelled)) { waiter in
             (other ?? session).receive(RequestMessage(id: RequestID(), request: request)) {
-                continuation.resume(returning: $0)
+                waiter.resume(returning: $0)
             }
         }
     }

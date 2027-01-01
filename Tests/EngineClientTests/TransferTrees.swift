@@ -102,18 +102,15 @@ enum TransferTrees {
 actor TransferGate {
     static let shared = TransferGate()
 
-    private var isTaken = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private let turns = Turns(1)
 
     /// Runs the probe, and then checks that the engines it has reported are gone.
     func run(
         _ arguments: [String], in bundle: URL, deadline: Duration = .seconds(60),
         onEngine: @escaping @Sendable (pid_t) -> Void = { _ in }
     ) async throws -> ProbeRun {
-        if isTaken { await withCheckedContinuation { waiting.append($0) } }
-        isTaken = true
-        // The next one gets the gate while it is still taken.
-        defer { if waiting.isEmpty { isTaken = false } else { waiting.removeFirst().resume() } }
+        try await turns.take()
+        defer { Task { await turns.giveBack() } }
         let run = try await ProbeRun.run(arguments, in: bundle, deadline: deadline, onEngine: onEngine)
         try await run.waitUntilEnginesAreGone()
         return run

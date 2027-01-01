@@ -154,9 +154,9 @@ struct Unit_Engine_Routing {
 
         for _ in 0..<200 {
             let id = RequestID()
-            let reply = await withCheckedContinuation { continuation in
+            let reply = await cancellableWait(cancelled: .done) { waiter in
                 let list = Request.list(root(backend.id), cursor: nil)
-                session.receive(RequestMessage(id: id, request: list)) { continuation.resume(returning: $0) }
+                session.receive(RequestMessage(id: id, request: list)) { waiter.resume(returning: $0) }
                 session.receive(RequestMessage(id: RequestID(), request: .cancelRequest(id))) { _ in }
             }
             #expect(reply == .failure(.cancelled))
@@ -400,12 +400,12 @@ struct Unit_Engine_Routing {
         _ = await ask(.hello(hello))
     }
 
-    /// The continuation traps when the engine replies twice.
+    /// The waiter traps when the engine replies twice.
     private func ask(_ request: Request, id: RequestID = RequestID(), on other: EngineSession? = nil) async -> Reply {
-        await withCheckedContinuation { continuation in
+        await cancellableWait(cancelled: .failure(.cancelled)) { waiter in
             (other ?? session).receive(RequestMessage(id: id, request: request)) { [transport] reply in
                 transport.log.append(.reply(reply))
-                continuation.resume(returning: reply)
+                waiter.resume(returning: reply)
             }
         }
     }
