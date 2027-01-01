@@ -240,7 +240,9 @@ extension Conformance {
         let chunk = bytes(1, chunkSize)
         var mode = WriteOptions.Mode.create
         while true {
-            let sink = try await context.fileSystem.openWrite(path, options: WriteOptions(mode: mode))
+            // The size of one round, for a backend that needs it (legacy SCP); the round is given up before its end.
+            let options = WriteOptions(mode: mode, expectedSize: UInt64(256 * chunkSize))
+            let sink = try await context.fileSystem.openWrite(path, options: options)
             do {
                 // 16 MiB, then start again, so that the file does not grow for as long as the loop runs.
                 for _ in 0..<256 {

@@ -154,7 +154,8 @@ package final class SCPFileSystem: FileSystem {
         let command = try ShellCommand.upload(
             to: path, overwrite: options.mode != .create, settingPermissions: options.permissions != nil)
         let channel = try await runner.provider.openExec(Array(command.bytes))
-        return try await SCPUpload.start(header, to: path, on: channel, startMarker: command.startMarker)
+        let upload = try await SCPUpload.start(header, to: path, on: channel, startMarker: command.startMarker)
+        return SCPFileSink(upload: upload, path: path, fileSystem: self)
     }
 
     // MARK: - Changes
@@ -169,6 +170,11 @@ package final class SCPFileSystem: FileSystem {
     }
 
     package func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        // GNU `mv` refuses to move a file onto itself; there is nothing to do but to see that it exists.
+        if from == to {
+            _ = try await stat(from, followSymlinks: false)
+            return
+        }
         _ = try await runner.run(ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv")
     }
 
@@ -202,5 +208,34 @@ package final class SCPFileSystem: FileSystem {
 
     package func createSymlink(at path: VFSPath, target: String) async throws {
         _ = try await runner.run(ShellCommand.createSymlink(at: path, target: target), path: path, name: "ln")
+    }
+}
+
+/// An upload that leaves nothing behind when it is given up: legacy SCP cannot continue a partial file, and one would
+/// stop a new upload with `.create`. `scp -t` writes over a file in place, so after an abort nothing whole is left of
+/// one that was there before.
+private final class SCPFileSink: ByteSink {
+    private let upload: SCPUpload
+    private let path: VFSPath
+    private let fileSystem: SCPFileSystem
+
+    init(upload: SCPUpload, path: VFSPath, fileSystem: SCPFileSystem) {
+        self.upload = upload
+        self.path = path
+        self.fileSystem = fileSystem
+    }
+
+    func write(_ data: Data) async throws { try await upload.write(data) }
+
+    func finish() async throws { try await upload.finish() }
+
+    var leavesGap: Bool { get async { await upload.leavesGap } }
+
+    var uploadID: String? { get async { await upload.uploadID } }
+
+    /// What is left after a lost connection stays.
+    func abort() async {
+        await upload.abort()
+        try? await fileSystem.remove(path)
     }
 }

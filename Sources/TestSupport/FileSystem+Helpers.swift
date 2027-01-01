@@ -37,9 +37,13 @@ extension FileSystem {
         return result
     }
 
+    /// The size of `data` goes with the options when they give none, as the transfer engine gives that of its source:
+    /// legacy SCP cannot upload without it.
     package func writeFile(_ path: VFSPath, _ data: Data, options: WriteOptions = WriteOptions(mode: .create))
         async throws
     {
+        var options = options
+        if options.expectedSize == nil { options.expectedSize = UInt64(data.count) }
         let sink = try await openWrite(path, options: options)
         do {
             if !data.isEmpty {

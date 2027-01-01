@@ -98,10 +98,15 @@ extension ShellCommand {
         try ShellCommand("mkdir -- \(ShellOperand(path))")
     }
 
+    /// A missing path fails: `rm -f` alone would end with 0.
     package static func remove(_ path: VFSPath) throws -> ShellCommand {
         let path = try ShellOperand(path)
         return try ShellCommand(
-            "if [ -d \(path) ] && [ ! -L \(path) ]; then rmdir -- \(path); else rm -f -- \(path); fi")
+            #"""
+            if [ -d \#(path) ] && [ ! -L \#(path) ]; then rmdir -- \#(path); \#
+            elif [ -e \#(path) ] || [ -L \#(path) ]; then rm -f -- \#(path); \#
+            else echo "No such file or directory" >&2; exit 1; fi
+            """#)
     }
 
     package static func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) throws -> ShellCommand {
