@@ -86,6 +86,37 @@ struct Unit_App_MenuBar {
         }
     }
 
+    @Test("While the window has a sheet, only what is not about the window is left, and the check marks stay")
+    func sheet() throws {
+        let window = WindowModel(
+            first: PaneModel(tab: TabModel(location: try location("a"))),
+            second: PaneModel(tab: TabModel(location: try location("b"))),
+            transfers: TransferQueueModel(engine: JobEngineDouble().engine))
+        window.pane(.first).currentTab.selection.select(name("x"))
+        window.keyFocus = .fileView
+        window.hasSheet = true
+        for command in [Command.trashOrDelete, .deleteImmediately, .rename, .reload, .closeTab, .closeWindow] {
+            #expect(window.state(of: command).isEnabled, "\(command)")
+            #expect(window.menuState(of: command) == .disabled(.keyIsInUse), "\(command)")
+        }
+        for command in [Command.newWindow, .connections, .help, .keyboardShortcuts] {
+            #expect(window.menuState(of: command) == .enabled, "\(command)")
+        }
+        let list = window.menuState(of: .setViewMode(.list))
+        #expect(list.isChecked && !list.isEnabled)
+        window.hasSheet = false
+        #expect(window.menuState(of: .trashOrDelete) == .enabled)
+    }
+
+    /// They stay with the responder chain, and so with the text field of a sheet.
+    @Test("The app adds no item for an Edit action of the system")
+    func editActions() {
+        let items = MenuBar.Menu.allCases.flatMap { MenuBar.groups(in: $0).joined() }
+        for command in [Command.cut, .copy, .paste, .selectAll, .undo, .redo] {
+            #expect(!items.contains(.command(command)), "\(command)")
+        }
+    }
+
     @Test("The reason of a disabled command stays")
     func reason() throws {
         let window = try window()

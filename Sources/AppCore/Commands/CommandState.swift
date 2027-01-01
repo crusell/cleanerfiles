@@ -13,6 +13,13 @@ public struct CommandState: Equatable, Sendable {
         /// Results come from many folders, so there is none to put an item into.
         case resultsAreShown
         case nothingToUndo
+        /// Or Go is under way.
+        case nothingPrepared
+        /// A list holds copies only.
+        case moveIsPrepared
+        /// The file could not be read, or not yet, and so a new list would not be kept.
+        case listsAreNotRead
+        case noTransferLists
         /// The last undo or redo has not ended.
         case undoIsUnderWay
         case cannotUndo(UndoObstacle)

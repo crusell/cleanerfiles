@@ -72,9 +72,7 @@ import VFS
         default: break
         }
 
-        let items = tab.selectedEntries.compactMap(tab.path(of:)).map {
-            Location(fileSystem: tab.location.fileSystem, path: $0)
-        }
+        let items = tab.selectedLocations
         guard !items.isEmpty else { return }
         let sources = items.map { SourceRef(location: $0) }
         let destination = window.pane(window.activePane.other).currentTab.location

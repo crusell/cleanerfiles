@@ -12,6 +12,35 @@ For now this works between two folders on this Mac, which includes connected dis
 
 If an item with the same name is already at the destination, CleanerFiles does not replace it without asking. A sheet asks what to do, and the rest of the transfer goes on meanwhile. If you close the sheet without an answer, the row of the transfer says that it needs a decision, and **Resolve…** in that row brings the question back. The page "When an item already exists" explains the choices.
 
+## Prepare transfers to several folders
+
+You can collect files for several folders first and start everything together.
+
+1. Show the folder to copy to in the other pane, and select the files.
+2. Choose **File › Prepare Copy to Other Pane** or press ⇧F5. To move them, choose **File › Prepare Move to Other Pane** or press ⇧F6. Nothing is copied yet. The transfer panel opens and lists the items under "Prepared".
+3. Do the same for other files and folders.
+4. Press **Go** in the panel, or choose **Server › Start Prepared Transfers**. The button in the toolbar has Go too.
+
+Before you press Go, you can change a group from Copy to Move and back, choose another folder with **Change Destination…**, or select items and press ⌫ to take them off the list. That does not touch the files. **If a file exists** says what to do with an item whose name is taken. It goes back to Ask when the list is empty.
+
+Each file is copied as it is when you press Go. An item that cannot be started stays in the list and says why, for example "Not found". The others start.
+
+Some items have to wait for another one. If you copy an item and also move it, the copy starts first and the move stays in the list. Press Go again when the copy is done. With Replace and Replace if Newer, two items with the same name for the same folder both stay, because one would replace the other. Remove one of them, or make another choice. What is prepared is still there after you quit and open CleanerFiles again.
+
+For now this works between folders on this Mac, and a move only within one volume. You can undo a move that Go has started, one folder at a time.
+
+## Save a list to send the same files again
+
+If you often copy the same files to the same folders, save them as a list.
+
+1. Prepare the copies and choose what happens **If a file exists**, for example Replace.
+2. Choose **Server › Transfer Lists › Save as List…** and type a name. If a list has that name already, CleanerFiles asks before it replaces it.
+3. Later, choose the name in the same menu. Its items are added to "Prepared", and the choice for files that exist is that of the list, also for what you had prepared before. Press **Go** when you have looked at them.
+
+The list keeps where the files are, not the files themselves, so Go copies them as they are then. A list holds copies only. Opening it does not change it.
+
+To rename or delete a list, choose **Server › Transfer Lists › Manage Lists…**. Deleting a list does not touch the files. While something is prepared, the button **Lists** in the transfer panel has the same menu.
+
 ## Watch the transfers
 
 - Choose **View › Show Transfers** or press ⇧⌘J to show the transfer panel below the panes. The same again hides it and gives the focus back to the pane.

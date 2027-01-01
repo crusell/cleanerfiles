@@ -116,6 +116,7 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     var sidebarVisible: Bool                           // M1-T16
     var hasRoomForSidebar: Bool                        // set by the shell; hidden regions are skipped
     var sidebarHasFocus: Bool                          // follows the focus, and setting it moves the focus
+    var hasSheet: Bool                                 // a sheet or an alert hangs on the window (section 3.3)
     let recentFolders: RecentFolders                   // shared by all windows, the last 10, not stored
     var inspectorVisible: Bool                         // M4-T10
     func perform(_ command: Command)
@@ -522,6 +523,8 @@ The selection model is the same in every preset (section 13, question 2). In the
 Storage: `UserDefaults` key `shortcuts.preset` holds `cleaner`, `finder` or `commander`; key `shortcuts.overrides` holds a dictionary from `Command.id` to an array of chord strings (for example `"ctrl+cmd+p"`; an empty array means unbound). The effective table is the preset overlaid with the overrides, built by `KeyBindingTable` in `AppCore`. Restore Defaults deletes the overrides. Recording a chord that is already used shows the conflict inline (DS 18.1) and replaces on confirmation. Chords reserved by the system (section 3.2, left column, plus ⌘Tab, ⌘Space, ⌘Q and ⌘H) cannot be recorded.
 
 How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown` (`FileTable`), which also performs any other chord that no menu has taken. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus. ⌘ with an arrow or ⌫ also edits text, so those items are disabled while text is edited. `WindowModel.menuState(of:)` applies both rules, from `keyFocus`, which the panes keep up to date.
+
+While a sheet or an alert hangs on a main window, no command of that window can be given: the file view behind it still counts as focused, and ⌘⌫ in a password field would move files to the Trash. `WindowModel.hasSheet` comes from the window itself (`willBeginSheetNotification`, `didEndSheetNotification`), so it holds for every sheet. `menuState(of:)` then leaves only New Window, Connections… and the two Help items enabled, which open other windows. The Edit actions (Cut, Copy, Paste, Delete, Select All, Undo, Redo) are not commands of the menu: the text field of the sheet takes them, and a file view refuses them, because AppKit also looks for their target in the main window when the sheet has none. When another scene of the app has the keyboard, such as Help or the Connections window, there is no focused main window and the commands are disabled.
 
 SwiftUI brings a menu in line with the app only when the menu opens, but AppKit compares a key with the items as they are. The application delegate therefore refreshes the menus before every key that an item can have, which leaves out letters and arrow keys by themselves.
 

@@ -56,6 +56,12 @@ extension WindowModel {
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
             .deleteImmediately:
             fileCommands.perform(command)
+        case .prepareCopyToOtherPane: prepare(.copy)
+        case .prepareMoveToOtherPane: prepare(.move)
+        case .startPreparedTransfers: startPrepared()
+        case .saveTransferList: transferListSheet = .save
+        case .openTransferList(let name): openTransferList(name)
+        case .manageTransferLists: transferListSheet = .manage
         case .undo: undo.perform(.undo)
         case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
@@ -197,7 +203,7 @@ extension WindowModel {
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
-        case .copyToOtherPane, .moveToOtherPane:
+        case .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane:
             // Copies to and from servers are M3.
             let areLocal = [tab, pane(activePane.other).currentTab].allSatisfy { $0.location.fileSystem == .local }
             return areLocal ? stateForItems() : .disabled(.notAvailableYet)
@@ -207,6 +213,8 @@ extension WindowModel {
             let state = tab.showsResults ? stateForFolder() : stateForItems()
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
         case .newFolder, .newFile: return stateForFolder()
+        case .startPreparedTransfers: return stateForPrepared
+        case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
         case .undo: return stateForUndo(.undo)
         case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
