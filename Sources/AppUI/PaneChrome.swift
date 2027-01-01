@@ -4,8 +4,7 @@ import PaneUI
 import SwiftUI
 import VFS
 
-/// The state views of a pane (design-spec.md section 9.2). Those of a connection, and the banners of its states, are
-/// M3-T20.
+/// What the app puts into a pane: its state views (design-spec.md section 9.2) and the banner of its connection.
 struct PaneChrome: PaneChromeProvider {
     /// Whose questions the banner asks the user to look at. nil: no banner.
     var coordinator: PromptCoordinator?
@@ -15,7 +14,7 @@ struct PaneChrome: PaneChromeProvider {
         guard let coordinator, let connection = folder.tab.location.fileSystem.connectionID else { return nil }
         if let current = current as? PromptBannerController, current.banner.connection == connection { return current }
         return PromptBannerController(
-            PromptBanner(connection: connection, window: folder.window.id, coordinator: coordinator))
+            PromptBanner(connection: connection, window: folder.window, coordinator: coordinator))
     }
 
     func contextMenuTitle(for id: String, hasTrash: Bool) -> String {
@@ -52,6 +51,7 @@ struct PaneChrome: PaneChromeProvider {
 struct PaneStateView: View {
     enum Content: Equatable {
         case loading, emptyFolder
+        case notConnected, connecting
         case noResults(Sought)
         case accessNeeded(folder: String)
         case error(folder: String, VFSError)
@@ -79,8 +79,11 @@ struct PaneStateView: View {
                 }
             case .accessNeeded: self = .accessNeeded(folder: folder.title)
             case .error(let error): self = .error(folder: folder.title, error)
-            case .content, .loadingMore, .refreshing, .notConnected, .connecting, .reconnecting, .waitingForService,
-                .offline, .disconnected:
+            case .notConnected, .disconnected: self = .notConnected
+            case .connecting: self = .connecting
+            // The banner says why.
+            case .offline where folder.isOfflineWithoutRows: self = .notConnected
+            case .content, .loadingMore, .refreshing, .reconnecting, .waitingForService, .offline:
                 return nil
             }
         }
@@ -128,6 +131,8 @@ struct PaneStateView: View {
     @ViewBuilder private var view: some View {
         switch content {
         case .loading: SkeletonRows()
+        case .notConnected: ConnectionStateView(folder: folder, isConnecting: false, perform: perform)
+        case .connecting: ConnectionStateView(folder: folder, isConnecting: true, perform: perform)
         case .emptyFolder:
             ContentUnavailableView(String(localized: "state.empty.title", bundle: .module), systemImage: "folder")
         case .noResults(let sought):
@@ -160,6 +165,12 @@ struct PaneStateView: View {
                 switch error {
                 case .notFound: Text("state.error.notFound", bundle: .module)
                 case .permissionDenied: Text("state.error.permissionDenied", bundle: .module)
+                case .authenticationFailed: Text("state.error.authentication", bundle: .module)
+                case .hostKeyRejected: Text("state.error.hostKey", bundle: .module)
+                case .certificateRejected: Text("state.error.certificate", bundle: .module)
+                // Of one operation in a folder it says something else.
+                case .unsupported where folder.connectionState?.paneState == .error(error):
+                    Text("state.error.unsupported", bundle: .module)
                 default: Text("state.error.other", bundle: .module)
                 }
             } actions: {

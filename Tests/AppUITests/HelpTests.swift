@@ -1,4 +1,6 @@
 import AppKit
+import ConnectionStore
+import Credentials
 import SwiftUI
 import TestSupport
 import Testing
@@ -31,7 +33,7 @@ struct Unit_App_Help {
         #expect(
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
-                "quick-look", "sidebar", "transfers", "connections", "file-commands",
+                "quick-look", "sidebar", "connect-to-a-server", "transfers", "connections", "file-commands",
                 "existing-items", "passwords-and-host-keys", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
@@ -39,7 +41,7 @@ struct Unit_App_Help {
     }
 
     @Test("Every menu item that a page names is there under that name, and works")
-    func menuItems() throws {
+    func menuItems() async throws {
         let root = Location(fileSystem: .local, path: .root)
         // Without a queue the commands of the transfers are not available yet.
         let transfers = TransferQueueModel(engine: FakeEngine().engine)
@@ -47,6 +49,15 @@ struct Unit_App_Help {
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
             transfers: transfers)
         window.prepared = PreparedTransfersModel(transfers: transfers, store: nil)
+        // Without connections the commands of the servers are not available yet.
+        let directory = FileManager.default.temporaryDirectory.appending(path: "cfm-help-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try ConnectionLibrary(directory: directory)
+        window.remote = RemoteConnections(
+            coordinator: PromptCoordinator(
+                prompts: PromptQueue(clock: ManualClock()), connections: ConnectionStates(),
+                credentials: CredentialStore(keychain: InMemoryKeychain())),
+            library: Task { library })
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
@@ -61,7 +72,10 @@ struct Unit_App_Help {
                 case .command(let command): add(command, [menuTitle])
                 case .submenu(let id, let commands):
                     let parents = [menuTitle, Command.title(for: id)]
-                    if id == "go.location" || !commands.isEmpty { paths.insert(parents.joined(separator: " › ")) }
+                    // The app fills these itself.
+                    if id == "go.location" || id == "server.connect" || !commands.isEmpty {
+                        paths.insert(parents.joined(separator: " › "))
+                    }
                     for command in commands { add(command, parents) }
                 }
             }
@@ -69,6 +83,7 @@ struct Unit_App_Help {
         var named: Set<String> = []
         var ofTransfers: Set<String> = []
         var ofFileCommands: Set<String> = []
+        var ofConnecting: Set<String> = []
         var count = 0
         for topic in topics {
             for block in topic.blocks {
@@ -84,11 +99,18 @@ struct Unit_App_Help {
                     if topic.id == "search-and-filter" { named.insert(name) }
                     if topic.id == "transfers" { ofTransfers.insert(name) }
                     if topic.id == "file-commands" { ofFileCommands.insert(name) }
+                    if topic.id == "connect-to-a-server" { ofConnecting.insert(name) }
                     #expect(paths.contains(name), "\(topic.id)")
                 }
             }
         }
         #expect(count > 20)
+        #expect(!paths.contains("Server › Connect to a Server…"), "A path that does not exist is still refused")
+        #expect(
+            ofConnecting.isSuperset(of: [
+                "Server › Connect to Server…", "Server › Disconnect", "Server › Reconnect",
+                "Server › Favourite Servers",
+            ]))
         #expect(named == ["Edit › Find", "Edit › Filter in Pane", "View › Show Hidden Files"])
         #expect(
             ofTransfers.isSuperset(of: [

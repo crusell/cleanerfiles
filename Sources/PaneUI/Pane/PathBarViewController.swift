@@ -1,7 +1,16 @@
 import AppCore
 import AppKit
+import EngineProtocol
 import Observation
 import VFS
+
+/// The connection of a folder on a server, as the path bar shows it.
+struct PathBarConnection: Equatable {
+    /// nil for a connection that is not known.
+    let server: String?
+    /// nil without a session.
+    let state: ConnectionState?
+}
 
 /// The breadcrumb of the current folder, and in its place the text field of Go to Folder (design-spec.md section 2.3).
 @MainActor
@@ -38,6 +47,23 @@ final class PathBarViewController: NSViewController {
 
     let pathControl = PathControl()
     let field = NSTextField()
+    let badge = ConnectionBadgeButton()
+    /// nil for a folder on the Mac, which has no badge.
+    var connection: PathBarConnection? {
+        didSet { showBadge() }
+    }
+    /// The titles of the commands in the menu of the badge.
+    var commandTitle: (String) -> String = { $0 }
+    /// Replaced by tests.
+    var popUp: (NSMenu, NSView) -> Void = { menu, button in
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    }
+    var differentiatesWithoutColour: () -> Bool = {
+        NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
+    }
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// The end of the crumbs: before the badge, or without one the end of the bar.
+    private var crumbsEnd: (bar: NSLayoutConstraint, badge: NSLayoutConstraint)?
     /// Replaced by tests.
     var beep: () -> Void = { NSSound.beep() }
     var increasesContrast: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
@@ -98,11 +124,27 @@ final class PathBarViewController: NSViewController {
             bar.addSubview(control)
             NSLayoutConstraint.activate([
                 control.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 8),
-                control.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8),
                 control.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             ])
         }
+
+        badge.target = self
+        badge.action = #selector(showConnectionMenu)
+        badge.isHidden = true
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        // The crumbs give way first, and then the badge, before the pane is widened.
+        badge.setContentCompressionResistancePriority(.defaultLow + 10, for: .horizontal)
+        bar.addSubview(badge)
+        let toBar = pathControl.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8)
+        crumbsEnd = (toBar, pathControl.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -8))
+        NSLayoutConstraint.activate([
+            toBar,
+            field.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8),
+            badge.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8),
+            badge.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
         view = bar
+        showBadge()
     }
 
     override func viewDidLoad() {
@@ -115,6 +157,51 @@ final class PathBarViewController: NSViewController {
 
     @objc private func displayOptionsDidChange() {
         view.needsDisplay = true
+        showBadge()
+    }
+
+    // MARK: - The connection
+
+    private func showBadge() {
+        guard let (toBar, toBadge) = crumbsEnd else { return }
+        if let connection {
+            let shown = ConnectionBadge(
+                connection.state, differentiatesWithoutColour: differentiatesWithoutColour(),
+                reducesMotion: reducesMotion())
+            badge.show(shown, server: connection.server)
+        }
+        // The field takes the place of the whole bar.
+        badge.isHidden = connection == nil || edit != nil
+        // One is taken away before the other comes.
+        if connection == nil {
+            toBadge.isActive = false
+            toBar.isActive = true
+        } else {
+            toBar.isActive = false
+            toBadge.isActive = true
+        }
+    }
+
+    /// The commands act on the active pane, so this one becomes it first.
+    @objc private func showConnectionMenu() {
+        activate()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for command in [Command.disconnect, .reconnect] {
+            let item = NSMenuItem(
+                title: commandTitle(command.id), action: #selector(performConnectionItem), keyEquivalent: "")
+            item.target = self
+            item.representedObject = command
+            item.isEnabled = model.state(of: command).isEnabled
+            menu.addItem(item)
+        }
+        popUp(menu, badge)
+    }
+
+    @objc private func performConnectionItem(_ item: NSMenuItem) {
+        guard let command = item.representedObject as? Command else { return }
+        activate()
+        model.perform(command)
     }
 
     // MARK: - Following the model
@@ -189,6 +276,7 @@ final class PathBarViewController: NSViewController {
             field.stringValue = new.text
             field.isHidden = false
             pathControl.isHidden = true
+            badge.isHidden = true
         }
         field.selectText(nil)
     }
@@ -230,6 +318,7 @@ final class PathBarViewController: NSViewController {
         field.abortEditing()
         field.isHidden = true
         pathControl.isHidden = false
+        badge.isHidden = connection == nil
     }
 }
 

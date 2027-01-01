@@ -55,7 +55,7 @@ import VFS
     }
 
     /// What the pane exposes for the banner. The view of the files has nothing.
-    private var elements: [AccessibleElement] { AccessibleElement.all(in: stack.accessibilityChildren() ?? []) }
+    var elements: [AccessibleElement] { AccessibleElement.all(in: stack.accessibilityChildren() ?? []) }
     var texts: [String] { elements.texts }
     var hasReview: Bool { elements.hasButton("Review") }
     func pressReview() throws { try elements.press(button: "Review") }
@@ -204,7 +204,7 @@ struct Unit_App_PromptBanner {
         try await expectBanner(fixture, placed, "It says so")
         #expect(placed.texts.contains("The connection was lost before you answered.") && !placed.hasReview)
         fixture.report(.disconnected(.failed(.connectionLost)))
-        #expect(content(fixture).rows.map(\.kind) == [.lostQuestion])
+        #expect(content(fixture).rows.map(\.kind) == [.offline, .lostQuestion])
         try await fixture.connect(from: .window(fixture.window.model.id))
         try await wait("Gone") { placed.isAbsent }
     }
@@ -266,5 +266,116 @@ struct Unit_App_PromptBanner {
         _ = await decision.value
         // The fixture has a transfer that waits for a decision, so the dot itself stays.
         #expect(!item().value.contains("connection"))
+    }
+
+    // MARK: - The state of the connection
+
+    private func connected(_ fixture: PromptFixture) async throws {
+        try await fixture.connect(from: .window(fixture.window.model.id))
+        fixture.report(.connected)
+    }
+
+    @Test(
+        "Reconnecting, a restarted engine and a lost connection are told in one row with its buttons",
+        arguments: [
+            (ConnectionState.reconnecting(attempt: 2), "Attempt 2", ["Retry Now", "Disconnect"]),
+            (.disconnected(.engineRestarted), "was restarted", ["Reconnect"]),
+            (.disconnected(.failed(.connectionLost)), "is offline", ["Reconnect", "Show Transfers"]),
+        ])
+    func connectionStates(state: ConnectionState, text: String, buttons: [String]) async throws {
+        let fixture = await PromptFixture()
+        let placed = try place(fixture)
+        try await connected(fixture)
+        try await fixture.settle()
+        #expect(placed.isAbsent)
+        fixture.report(state)
+        try await expectBanner(fixture, placed, "It follows by itself")
+        let row = try #require(content(fixture).rows.first)
+        #expect(content(fixture).rows.count == 1 && row.text.contains(text))
+        #expect(row.text.contains("web01.example.com") || row.kind == .engineRestarted)
+        for button in buttons { #expect(placed.elements.hasButton(button), "\(button)") }
+        fixture.report(.connected)
+        try await wait("Gone") { placed.isAbsent }
+    }
+
+    @Test(
+        "Each reason of Offline has its own plain sentence",
+        arguments: [[VFSError.connectionLost, .timedOut, .serverBusy(), .hostNotFound("x"), .connectionRefused]])
+    func offlineReasons(errors: [VFSError]) async throws {
+        let fixture = await PromptFixture()
+        try await connected(fixture)
+        let texts = errors.map { error in
+            fixture.report(.disconnected(.failed(error)))
+            return content(fixture).rows.first?.text ?? ""
+        }
+        #expect(Set(texts).count == errors.count && !texts.contains(""))
+    }
+
+    @Test("A state with a centred view has no row")
+    func centredStates() async throws {
+        let fixture = await PromptFixture()
+        try await connected(fixture)
+        for reason in [
+            DisconnectReason.requested, .idle, .failed(.cancelled), .failed(.hostKeyRejected),
+        ] {
+            fixture.report(.disconnected(reason))
+            #expect(content(fixture).rows.isEmpty, "\(reason)")
+        }
+        fixture.report(.connecting)
+        #expect(content(fixture).rows.isEmpty)
+    }
+
+    @Test("Retry Now connects, and Disconnect ends the attempts")
+    func retryAndDisconnect() async throws {
+        let fixture = await PromptFixture()
+        let placed = try place(fixture)
+        try await connected(fixture)
+        fixture.report(.reconnecting(attempt: 1))
+        try await expectBanner(fixture, placed, "Reconnecting")
+        try placed.elements.press(button: "Disconnect")
+        try await wait("A disconnect") { fixture.engine.requests.contains(.disconnect(fixture.spec.id)) }
+        fixture.report(.disconnected(.failed(.connectionLost)))
+        try await wait("Offline") { placed.elements.hasButton("Reconnect") }
+        try placed.elements.press(button: "Show Transfers")
+        #expect(fixture.window.model.bottomPanel.tab == .transfers)
+        // Last, because connecting takes the row away.
+        let before = fixture.connects
+        try placed.elements.press(button: "Reconnect")
+        try await wait("A connect") { fixture.connects == before + 1 }
+    }
+
+    @Test("After the engine has stopped, Try Again allows the relaunch")
+    func stopped() async throws {
+        let fixture = await PromptFixture()
+        let placed = try place(fixture)
+        try await connected(fixture)
+        fixture.coordinator.allowRelaunch = { [engine = fixture.engine.engine, connections = fixture.connections] in
+            engine.allowRelaunch()
+            Task { @MainActor in connections.engineChanged(to: .idle) }
+        }
+        fixture.connections.engineChanged(to: .stopped)
+        fixture.report(.disconnected(.engineRestarted))
+        try await expectBanner(fixture, placed, "Stopped")
+        #expect(content(fixture).rows.map(\.kind) == [.stopped])
+        try placed.elements.press(button: "Try Again")
+        try await wait("The relaunch") { fixture.engine.relaunches == 1 }
+    }
+
+    @Test("The Transfers popover names a connection that needs attention and offers Review")
+    func popover() async throws {
+        let fixture = await PromptFixture()
+        try await fixture.connect(from: .background)
+        let decision = fixture.askHostKey()
+        try await wait("Attention") { fixture.coordinator.needsAttention }
+        let item = TransfersToolbarItem(window: fixture.window.model, coordinator: fixture.coordinator)
+        #expect(item.attention.map(\.id) == [fixture.spec.id])
+        let popover = NSWindow.neverShown(
+            TransfersPopover(
+                transfers: fixture.transfers, attention: item.attention, review: item.review, showAll: {}))
+        #expect(popover.elements.texts.contains { $0.contains("web01.example.com") })
+        try popover.elements.press(button: "Review")
+        try await wait("The sheet") { fixture.screen.sheet != nil }
+        decision.cancel()
+        _ = await decision.value
     }
 }

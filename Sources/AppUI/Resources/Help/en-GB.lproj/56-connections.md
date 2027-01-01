@@ -10,7 +10,7 @@ A connection is a server that you have saved, with the settings for it. Choose *
 
 A field is saved when you press Return or leave it. A new connection is saved once all its values are valid. If it has no name, it takes the name of the server. A value that is not valid is not saved, and a message below the field says why. **⌘Z** undoes your changes one at a time until you select another connection, but never a password or passphrase.
 
-If you use a host alias from `~/.ssh/config`, type the alias in **Server** and leave **Use ~/.ssh/config for this host** on.
+If you use a host alias from `~/.ssh/config`, type the alias in **Server** and leave **Use ~/.ssh/config for this host** on. **Server** completes the aliases as you type.
 
 ## Authentication
 
@@ -53,4 +53,4 @@ The **More** menu below the list has these commands.
 
 - **Export…** saves the selected connections, or all of them if none is selected, in a `.cfmconnections` file. The file has no passwords or passphrases.
 - **Import…** reads such a file. You choose which connections to add. The list also shows the records that were skipped, and why. A connection whose name is already used gets a number.
-- **Import from ~/.ssh/config…** is meant to add the hosts in your SSH configuration. CleanerFiles cannot read these hosts yet, and it says so. Type a host alias in **Server** instead.
+- **Import from ~/.ssh/config…** adds the hosts that your SSH configuration names. You choose which ones. It says so if there are none.

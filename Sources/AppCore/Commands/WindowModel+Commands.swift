@@ -34,8 +34,8 @@ extension WindowModel {
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
-        case .reload: for listing in tab.listings { listing.reload() }
-        case .cancel: tab.cancel()
+        case .reload: if !reconnectToReload() { for listing in tab.listings { listing.reload() } }
+        case .cancel: cancel()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
@@ -62,6 +62,7 @@ extension WindowModel {
         case .saveTransferList: transferListSheet = .save
         case .openTransferList(let name): openTransferList(name)
         case .manageTransferLists: transferListSheet = .manage
+        case .connectToServer, .connect, .disconnect, .reconnect: performOnServer(command)
         case .undo: undo.perform(.undo)
         case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
@@ -192,7 +193,7 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancel ? .enabled : .disabled(.nothingToCancel)
+            return tab.canCancel || isConnecting ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
             return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
@@ -213,6 +214,7 @@ extension WindowModel {
             let state = tab.showsResults ? stateForFolder() : stateForItems()
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
         case .newFolder, .newFile: return stateForFolder()
+        case .connectToServer, .connect, .disconnect, .reconnect: return stateOnServer(command)
         case .startPreparedTransfers: return stateForPrepared
         case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
         case .undo: return stateForUndo(.undo)
@@ -227,13 +229,13 @@ extension WindowModel {
 
     /// Of a command that changes the selected items.
     private func stateForItems() -> CommandState {
-        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        if let reason = reasonAgainstChanges ?? reasonOfServer { return .disabled(reason) }
         return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
     }
 
     /// Of a command that puts an item into the folder.
     private func stateForFolder() -> CommandState {
-        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        if let reason = reasonAgainstChanges ?? reasonOfServer { return .disabled(reason) }
         return tab.showsResults ? .disabled(.resultsAreShown) : .enabled
     }
 

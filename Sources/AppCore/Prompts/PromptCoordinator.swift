@@ -34,6 +34,8 @@ public final class PromptCoordinator: EngineRequestHandler {
     @ObservationIgnored package var send: @Sendable (Request) async throws -> Reply = { _ in
         throw VFSError.connectionLost
     }
+    /// Set by `AppEngine`. Only for what the user asks for while the engine is `stopped`.
+    @ObservationIgnored package var allowRelaunch: @Sendable () -> Void = {}
     /// The stored pins. Without it nothing is stored.
     @ObservationIgnored package var certificatePins: (any CertificatePinStore)?
 

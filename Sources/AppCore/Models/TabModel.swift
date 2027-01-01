@@ -71,6 +71,9 @@ public final class TabModel {
     /// Whether the tab comes from an earlier run of the app and has not shown since, so that nobody knows whether its
     /// folder is still there.
     @ObservationIgnored var isUnchecked = false
+    /// The last visit to a server that a pane has shown, or that began with a connect. Only the first show of a visit
+    /// connects.
+    @ObservationIgnored var shownVisit: Int?
 
     public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location

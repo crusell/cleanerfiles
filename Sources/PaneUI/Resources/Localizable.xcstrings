@@ -78,6 +78,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
       }
     },
+    "pane.connection.accessibility" : {
+      "comment" : "VoiceOver label of the connection badge of a pane: the name of the server, then the state of the connection, such as Connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$@" } }
+      }
+    },
+    "pane.connection.connected" : {
+      "comment" : "Text of the connection badge of a pane while the server is connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
+      }
+    },
     "pane.date.today" : {
       "comment" : "A date in a list column: the current day, when the time of day is not known.",
       "extractionState" : "manual",

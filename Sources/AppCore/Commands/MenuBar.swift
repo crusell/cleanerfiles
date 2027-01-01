@@ -115,6 +115,7 @@ extension WindowModel {
     public func commands(inSubmenu id: String, or fixed: [Command] = []) -> [Command] {
         switch id {
         case "go.location": recentFolders.locations.map(Command.go)
+        case "server.connect": (remote?.saved ?? []).filter(\.isFavourite).map { .connect($0.id) }
         case "server.transferLists":
             fixed.prefix(1) + (prepared?.savedLists ?? []).map { .openTransferList($0.name) } + fixed.dropFirst()
         default: fixed
