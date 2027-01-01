@@ -233,7 +233,7 @@ enum Samples {
     private static func jobSpec(_ operation: JobSpec.Operation) -> JobSpec {
         JobSpec(
             operation: operation, conflictPolicy: .overwriteIfNewer, verification: .checksum, preserveModified: false,
-            preservePermissions: true, origin: .undo, showInQueue: false)
+            preservePermissions: true, origin: .undo, showInQueue: false, destinationIsHeld: true)
     }
 }
 

@@ -269,8 +269,10 @@ extension WindowModel {
     }
 
     private func stateForPasteboard(_ command: Command) -> CommandState {
-        // Files on servers are M3.
-        guard pasteboard.pasteboard != nil, command == .copyPath || tab.location.fileSystem == .local else {
+        // To change files on servers is M3.
+        guard pasteboard.pasteboard != nil,
+            [.copy, .copyPath].contains(command) || tab.location.fileSystem == .local
+        else {
             return .disabled(.notAvailableYet)
         }
         switch command {

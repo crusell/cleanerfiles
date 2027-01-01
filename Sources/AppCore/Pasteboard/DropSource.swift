@@ -15,8 +15,10 @@ public struct DraggedLocation: Codable, Sendable {
         self.window = window
     }
 
+    private static let encoder = JSONEncoder()
+
     /// What `DropSource.init(privateData:)` reads.
-    package var pasteboardData: Data? { try? JSONEncoder().encode(self) }
+    package var pasteboardData: Data? { try? Self.encoder.encode(self) }
 }
 
 /// An item that another app or one of our windows has put on a pasteboard. Any app can write both forms, so what does

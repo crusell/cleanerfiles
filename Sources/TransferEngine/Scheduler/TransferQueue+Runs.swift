@@ -326,6 +326,9 @@ extension TransferQueue {
                 opened.append(second)
                 destination = second.fileSystem
             }
+            if let held = Self.heldPlace(of: run.job.job.job.spec) {
+                destination = destination?.withAccessHeld(at: held)
+            }
             if run.removesMany { await removeItems(of: run, on: source) }
             for item in run.items where !run.removesMany {
                 // The other items have left a run that was held.
@@ -366,6 +369,14 @@ extension TransferQueue {
         }
         for session in opened { await session.close() }
         ended(run)
+    }
+
+    /// The name under which a promised item arrives. A promise has one source.
+    private static func heldPlace(of spec: JobSpec) -> VFSPath? {
+        guard spec.destinationIsHeld == true, case .copy(let sources, let directory) = spec.operation,
+            let name = sources.first?.finalName
+        else { return nil }
+        return try? directory.path.appending(name)
     }
 
     /// Performs a run that `removesMany`. After an earlier stop there may be no session, and nothing is done.

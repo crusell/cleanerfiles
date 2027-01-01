@@ -314,6 +314,7 @@ public protocol FileSystem: Sendable {
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] // gated by Capabilities.bulkRemove (S3 DeleteObjects); returns per-path failures
     func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64?   // bytes that the interrupted write uploadID holds and that can be continued when stat cannot show them (S3 multipart); nil if none
     func createSymlink(at path: VFSPath, target: String) async throws      // gated by Capabilities.symlinks
+    func withAccessHeld(at path: VFSPath) -> any FileSystem                // LocalFS only: a job that fulfils a promise (local-files.md section 5.1)
 }
 
 public protocol ByteSource: Sendable {   // pull model, engine controls chunk size

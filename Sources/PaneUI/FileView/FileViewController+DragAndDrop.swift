@@ -13,10 +13,14 @@ enum DropPlace: Equatable {
 /// Dragging items out of the list, the icons and the columns, dropping on them, and the rows of cut items (ui.md sections
 /// 4.1 and 4.4 to 4.6).
 extension FileViewController {
-    /// Inside the app and for other apps.
-    static let dragOperations: NSDragOperation = [.copy, .move, .link]
+    /// What other apps, and the Dock with its Trash, may do with an item of a server: never move or delete it.
+    func dragOperations(for context: NSDraggingContext) -> NSDragOperation {
+        let isLocal = (draggedFileSystem ?? folder.location.fileSystem) == .local
+        return context == .withinApplication || isLocal ? [.copy, .move, .link] : .copy
+    }
 
     func connectDragAndDrop() {
+        content.actions.dragOperations = { [weak self] in self?.dragOperations(for: $0) ?? [] }
         content.registerForDraggedTypes(DropController.types)
         content.actions.onDragExited = { [weak self] in
             self?.forgetDropPlace()
@@ -39,17 +43,19 @@ extension FileViewController {
 
     /// nil for a row that cannot be dragged now: the parent row, one of a folder that was left, and every row while a name
     /// is edited.
-    private func draggedLocation(ofRow row: Int) -> Location? {
+    private func draggedEntry(ofRow row: Int) -> Entry? {
         guard !isStale, window.fileCommands.rename?.tab != ObjectIdentifier(tab), dataSource.allRows.contains(row)
         else { return nil }
-        return dataSource.listedEntry(at: row).flatMap(location)
+        return dataSource.listedEntry(at: row)
     }
 
-    func dragWriter(forRow row: Int) -> DraggedItemWriter? {
+    func dragWriter(forRow row: Int) -> (any NSPasteboardWriting)? {
         guard let drops else { return nil }
-        let location = draggedLocation(ofRow: row)
+        let entry = draggedEntry(ofRow: row)
+        let location = entry.flatMap(location)
         offered[row] = location
-        return location.map(drops.writer)
+        guard let entry, let location else { return nil }
+        return drops.writer(for: location, isFolder: entry.kind == .directory)
     }
 
     /// `rows` are those that gave a writer.
@@ -58,8 +64,9 @@ extension FileViewController {
         // Spring-loading can take the view away before the session ends.
         dragSource = self
         // There can be 100,000 of them, and their writers have just been made.
-        let locations = rows.compactMap { offered[$0] ?? draggedLocation(ofRow: $0) }
+        let locations = rows.compactMap { offered[$0] ?? draggedEntry(ofRow: $0).flatMap(location) }
         offered = [:]
+        draggedFileSystem = locations.first?.fileSystem
         drops?.began(
             locations, sequenceNumber: session.draggingSequenceNumber,
             changeCount: session.draggingPasteboard.changeCount)
@@ -68,6 +75,7 @@ extension FileViewController {
     func dragEnded(_ session: NSDraggingSession) {
         drops?.sourceEnded(sequenceNumber: session.draggingSequenceNumber)
         dragSource = nil
+        draggedFileSystem = nil
     }
 
     // MARK: - Dropping

@@ -55,11 +55,19 @@ struct FileCoordination: Sendable {
 }
 
 extension LocalFS {
+    /// Also a move to or from the held place waits for nothing: its other end is the temporary file beside it.
+    private func needsCoordination(_ access: FileCoordination.Access) -> Bool {
+        if let held = heldPlace?.components, access.paths.contains(where: { $0.components.starts(with: held) }) {
+            return false
+        }
+        return coordination.isNeeded(access.paths)
+    }
+
     /// For a change that is complete when `body` returns. Call on a worker thread, which waits for the access.
     func coordinated<T>(
         _ access: FileCoordination.Access, _ body: (FileCoordination.Access) throws -> T
     ) throws -> T {
-        guard coordination.isNeeded(access.paths) else { return try body(access) }
+        guard needsCoordination(access) else { return try body(access) }
         var result: T?
         try coordination.coordinate(access) { result = try body($0) }
         return result!  // `coordinate` has called the accessor, or has thrown
@@ -70,7 +78,7 @@ extension LocalFS {
     func holdingAccess<T>(
         _ access: FileCoordination.Access, _ open: (VFSPath, HeldAccess?) throws -> T
     ) throws -> T {
-        guard coordination.isNeeded(access.paths) else { return try open(access.paths[0], nil) }
+        guard needsCoordination(access) else { return try open(access.paths[0], nil) }
         let held = HeldAccess()
         let granted = try held.wait(for: access, from: coordination)
         do {

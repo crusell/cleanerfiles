@@ -36,11 +36,15 @@ public struct JobSpec: Codable, Sendable, Equatable {
     public var preservePermissions: Bool
     public var origin: Origin
     public var showInQueue: Bool  // false only for Quick Look fetches
+    /// The other app that waits for a promised file holds the coordinated access to the destination until the job ends,
+    /// so the engine must not wait for it there (local-files.md section 5.1). Retry clears it. Optional because the specs
+    /// in older journals lack it.
+    public var destinationIsHeld: Bool?
 
     public init(
         operation: Operation, conflictPolicy: ConflictPolicy = .ask, verification: VerificationLevel = .size,
         preserveModified: Bool = true, preservePermissions: Bool = false, origin: Origin = .user,
-        showInQueue: Bool = true
+        showInQueue: Bool = true, destinationIsHeld: Bool? = nil
     ) {
         self.operation = operation
         self.conflictPolicy = conflictPolicy
@@ -49,6 +53,7 @@ public struct JobSpec: Codable, Sendable, Equatable {
         self.preservePermissions = preservePermissions
         self.origin = origin
         self.showInQueue = showInQueue
+        self.destinationIsHeld = destinationIsHeld
     }
 }
 

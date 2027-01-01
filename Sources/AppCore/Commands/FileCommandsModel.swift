@@ -44,11 +44,11 @@ import VFS
         let change: UUID?
         /// Without this a job whose row is still to come would count as removed.
         var hadRow = false
-        /// The queue could not be read when its row was to come.
-        var isMissed = false
-        let onEnd: (@MainActor (JobState?) -> Void)?
+        let onEnd: (@MainActor (Job?) -> Void)?
     }
     @ObservationIgnored var followed: [JobID: Followed] = [:]
+    /// Those of `followed` whose row was to come when the queue could not be read.
+    @ObservationIgnored private var missed: Set<JobID> = []
 
     @ObservationIgnored weak var window: WindowModel?
     @ObservationIgnored let transfers: TransferQueueModel?
@@ -71,7 +71,7 @@ import VFS
 
     init(transfers: TransferQueueModel?) {
         self.transfers = transfers
-        transfers?.observe(self) { [weak self] _ in self?.queueChanged() }
+        transfers?.observe(self) { [weak self] in self?.queueChanged($0) }
     }
 
     // MARK: - Commands
@@ -121,20 +121,22 @@ import VFS
     /// The only way of a command to the engine. The transfer panel says more about why it does not take a job.
     ///
     /// A failure has already been shown, unless there is no engine. After some of them the engine has the job all the same.
-    /// `onEnd` is called once for a job that the engine has taken: with its state at the end, or with nil when nobody
+    /// `onEnd` is called once for a job that the engine has taken: as it is at the end, or with nil when nobody
     /// knows how it ended.
     @discardableResult func submit(
         _ operation: JobSpec.Operation, _ policy: ConflictPolicy = .ask, origin: JobSpec.Origin = .user,
-        for failure: FileCommandFailure, change: UUID? = nil, onEnd: (@MainActor (JobState?) -> Void)? = nil
+        for failure: FileCommandFailure, change: UUID? = nil, destinationIsHeld: Bool? = nil,
+        onEnd: (@MainActor (Job?) -> Void)? = nil
     ) -> Task<Result<JobID, VFSError>, Never> {
         let id = window?.id
         return Task {
             guard let transfers else { return .failure(.unsupported(operation: "submit")) }
             do {
-                let spec = JobSpec(operation: operation, conflictPolicy: policy, origin: origin)
+                let spec = JobSpec(
+                    operation: operation, conflictPolicy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
                 let job = try await transfers.submit(spec, from: id)
                 followed[job] = Followed(operation: operation, failure: failure, change: change, onEnd: onEnd)
-                queueChanged()
+                queueChanged(.jobs([job]))
                 Task { await expectRow(of: job) }
                 return .success(job)
             } catch {
@@ -156,7 +158,7 @@ import VFS
         guard transfers.job(id) == nil, let job = followed[id] else { return }
         if transfers.isOutOfReach {
             // It can still be there.
-            followed[id]?.isMissed = true
+            missed.insert(id)
             if let change = job.change { changes[change] = nil }
         } else {
             lose(id)
@@ -181,8 +183,10 @@ import VFS
         show(.confirmDelete(names: names, reason: reason), targets)
     }
 
+    /// Once until it is dismissed: the items of a drag to another app are jobs of their own, and can fail together.
     func show(_ failure: FileCommandFailure, _ error: VFSError) {
-        if error != .cancelled { show(.failed(failure, error)) }
+        let kind = FileCommandPrompt.Kind.failed(failure, error)
+        if error != .cancelled, !prompts.contains(where: { $0.kind == kind }) { show(kind) }
     }
 
     func show(_ kind: FileCommandPrompt.Kind, _ targets: [Location] = []) {
@@ -351,18 +355,27 @@ import VFS
 
     // MARK: - After a job
 
-    private func queueChanged() {
+    /// There can be thousands of jobs here after a drag out of the app, so only those of the change are looked at.
+    private func queueChanged(_ change: TransferChange) {
         guard let transfers, !followed.isEmpty else { return }
-        // What is told of an end can submit another job and so come here again.
-        for (id, job) in followed where followed[id] != nil {
+        let changed: [JobID]
+        switch change {
+        case .jobs(let ids): changed = Array(ids.union(missed))
+        case .items: return
+        case .structure, .problem: changed = Array(followed.keys)
+        }
+        for id in changed {
+            // What is told of an end can submit another job and so come here again.
+            guard let job = followed[id] else { continue }
             if let row = transfers.job(id) {
                 if row.job.state.isTerminal {
                     followed[id] = nil
+                    missed.remove(id)
                     ended(job, row.job)
                 } else {
                     followed[id]?.hadRow = true
                 }
-            } else if job.hadRow || job.isMissed && !transfers.isOutOfReach {
+            } else if job.hadRow || missed.contains(id) && !transfers.isOutOfReach {
                 lose(id)
             }
         }
@@ -371,12 +384,13 @@ import VFS
     /// The job has been removed, and nobody knows how it ended.
     private func lose(_ id: JobID) {
         guard let job = followed.removeValue(forKey: id) else { return }
+        missed.remove(id)
         if let change = job.change { changes[change] = nil }
         job.onEnd?(nil)
     }
 
     private func ended(_ followed: Followed, _ job: Job) {
-        defer { followed.onEnd?(job.state) }
+        defer { followed.onEnd?(job) }
         let hasFailed = job.state == .failed || job.state == .completedWithErrors
         if case .trash(let targets) = followed.operation, hasFailed {
             Task { await askToDelete(targets, notTrashedBy: job.id) }

@@ -45,10 +45,15 @@ public protocol FileSystem: Sendable {
     /// (S3 multipart); nil if there is none.
     func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64?
     func createSymlink(at path: VFSPath, target: String) async throws  // gated by Capabilities.symlinks
+    /// The same file system for a caller that works for somebody who has the coordinated access to `path` already: it
+    /// waits for no access to `path` and what is below it. Only for local files.
+    func withAccessHeld(at path: VFSPath) -> any FileSystem
 }
 
 /// The optional operations of a backend that does not have them, and `remove` for one that has one kind per name.
 extension FileSystem {
+    public func withAccessHeld(at path: VFSPath) -> any FileSystem { self }
+
     public func remove(_ path: VFSPath, isDirectory: Bool) async throws {
         try await remove(path)
     }
