@@ -213,8 +213,7 @@ public final class InspectorModel {
 
     /// Off the main actor, because 100,000 items can be selected.
     private func summarise(_ tab: TabModel) {
-        let isSettled = isSettled(tab)
-        if content != nil, !isSettled { return }
+        if content != nil, !isSettled(tab) { return }
         reading?.cancel()
         let (rows, names, location) = (tab.listing.rows, tab.selection.names, tab.location)
         let results = tab.showsResults ? services.fileSystem(location.fileSystem) : nil
@@ -225,7 +224,7 @@ public final class InspectorModel {
             isSummarising = false
             content = summary.map(Content.several)
             readAt = .now
-            if isSettled { dropEndedEdits() }
+            dropEndedEdits()
             calculateIfWanted()
         }
     }
