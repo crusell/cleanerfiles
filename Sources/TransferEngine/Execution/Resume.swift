@@ -86,6 +86,8 @@ extension Snapshot {
         return etag == otherTag
     }
 
-    /// Nothing but the size and the date, also if both lack one of them.
-    func hasSizeAndDate(of entry: Entry) -> Bool { size == entry.size && modified == entry.modified }
+    /// Nothing but the size and the date, also if both lack one of them. `unwritten` has neither, and is no file.
+    func hasSizeAndDate(of entry: Entry) -> Bool {
+        self != .unwritten && size == entry.size && modified == entry.modified
+    }
 }
