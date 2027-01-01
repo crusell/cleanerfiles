@@ -58,6 +58,10 @@ final class PromptBroker: Sendable {
         try await ask(.confirmCertificate(request))
     }
 
+    func certificatePinIsStale(_ connection: ConnectionID) {
+        queue.async { [transport] in transport.send(.event(.certificatePinIsStale(connection))) }
+    }
+
     private func ask<Answer: Codable & Sendable>(_ request: EngineRequest) async throws -> Answer {
         let id = RequestID()
         return try await withTaskCancellationHandler {

@@ -28,7 +28,9 @@ final class FTPSTransferServer: Sendable {
         var answersBeforeHandshakeEnds: TimeAmount? = nil
         /// Holds the server's part of the handshake until this is set, and sends `last` right after it.
         var answersWithCertificate: Flag? = nil
-        /// Ends that time at once when it is set.
+        /// Sends `last` when this is set, whatever the handshake does.
+        var answersWhen: Flag? = nil
+        /// Ends the time of `answersBeforeHandshakeEnds` at once when it is set.
         var endsHandshake: Flag? = nil
         /// Then sends a fatal alert in place of the end.
         var endsHandshakeWithAlert = false
@@ -349,6 +351,7 @@ final class FTPSTransferServer: Sendable {
                 (delay, answer.endsHandshake, answer.endsHandshakeWithAlert, { end.answerLast() })
             }
             handler.withCertificate = answer.answersWithCertificate.map { ($0, { end.answerLast() }) }
+            if let flag = answer.answersWhen { end.answerLast(when: flag, on: channel.eventLoop) }
             handler.open(answer.handshake, answer.usesOtherCertificate ? server.otherContext : tls, gate)
         }
 
@@ -601,6 +604,12 @@ final class FTPSTransferServer: Sendable {
                 server.state.withLock { $0.uploads.append(Upload(bytes: bytes, endedInOrder: inOrder)) }
             }
             channel.closeFuture.assumeIsolated().whenComplete { _ in self.answerLast() }
+        }
+
+        func answerLast(when flag: Flag, on loop: any EventLoop) {
+            guard !isAnswered else { return }
+            if flag.isSet { return answerLast() }
+            loop.assumeIsolated().scheduleTask(in: .milliseconds(1)) { self.answerLast(when: flag, on: loop) }
         }
 
         func answerLast() {
