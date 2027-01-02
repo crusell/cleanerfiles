@@ -1,6 +1,7 @@
 import AppCore
 import AppKit
 import QuickLookUI
+import Synchronization
 
 /// What the Quick Look panel shows for a pane, for as long as the pane controls the panel (ui.md section 6).
 @MainActor
@@ -18,6 +19,8 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
     private(set) lazy var placeholder = PreviewPlaceholderView { [weak self] in self?.perform($0) }
     private var texts = PreviewTexts()
     private var isClosed = false
+    /// Of the items that the panel has asked for since the list changed. It keeps an item when its file comes.
+    private var files: [QuickLookCache.Item: PreviewFile] = [:]
     /// Of the item that the panel shows. It has to be asked: that the property can be observed is not documented.
     private let currentIndex: () -> Int
     /// The file of the item that is shown has come.
@@ -69,6 +72,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
         let earlier = self.list
         guard list != earlier else { return }
         self.list = list
+        files = [:]
         onChange(earlier, list)
         currentItemMayHaveChanged()
     }
@@ -92,6 +96,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
     }
 
     private func updatePlaceholder() {
+        if let previews, let item = list.item(at: currentIndex()) { files[item]?.url = previews.url(of: item) }
         guard list.isRemote, list.count > 0, let previews else {
             placeholder.content = nil
             return
@@ -123,6 +128,17 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
         }
     }
 
+    private func file(of item: QuickLookCache.Item) -> PreviewFile {
+        let url = previews?.url(of: item)
+        if let file = files[item] {
+            file.url = url
+            return file
+        }
+        let file = PreviewFile(url)
+        files[item] = file
+        return file
+    }
+
     // MARK: - The panel
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { list.count }
@@ -131,10 +147,8 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
         guard list.isRemote else { return list.url(at: index) as NSURL? }
         // The panel asks when it goes to another item. It can be there only after this call.
         Task { [weak self] in self?.currentItemMayHaveChanged() }
-        let item = list.item(at: index)
-        return RemotePreviewItem(title: list.entry(at: index)?.name.display ?? folderName) { [weak previews] in
-            item.flatMap { previews?.url(of: $0) }
-        }
+        let file = list.item(at: index).map(file(of:))
+        return RemotePreviewItem(title: list.entry(at: index)?.name.display ?? folderName, file: file)
     }
 
     /// ↑ and ↓ select in the file view, as ← and → do for a single item in icon view, and the keys of Quick Look close the panel, which itself knows only Space. It
@@ -161,16 +175,28 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
     }
 }
 
-/// An item of a server. Without a URL as long as its file is not here.
-@MainActor
-private final class RemotePreviewItem: NSObject, @preconcurrency QLPreviewItem {
+/// An item of a server. Without a URL as long as its file is not here. Quick Look asks for both on any thread, also while
+/// it loads the file, so neither may belong to the main actor.
+private final class RemotePreviewItem: NSObject, QLPreviewItem {
     let previewItemTitle: String!
-    private let url: () -> URL?
+    private let file: PreviewFile?
 
-    init(title: String?, url: @escaping () -> URL?) {
+    init(title: String?, file: PreviewFile?) {
         previewItemTitle = title
-        self.url = url
+        self.file = file
     }
 
-    var previewItemURL: URL! { url() }
+    var previewItemURL: URL! { file?.url }
+}
+
+/// Where the file of an item is, for every thread.
+private final class PreviewFile: Sendable {
+    private let value: Mutex<URL?>
+
+    init(_ url: URL?) { value = Mutex(url) }
+
+    var url: URL? {
+        get { value.withLock(\.self) }
+        set { value.withLock { $0 = newValue } }
+    }
 }

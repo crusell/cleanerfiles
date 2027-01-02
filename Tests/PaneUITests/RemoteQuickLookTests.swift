@@ -114,6 +114,24 @@ final class Unit_App_QuickLookPlaceholder {
         }
     }
 
+    /// As macOS does while it loads the file. A getter of the main actor ends the app there.
+    @Test("The panel can ask for the title and the file of an item on any thread, also before the file is here")
+    func otherThreads() async throws {
+        select("photo.jpg")
+        let items = items()
+        nonisolated(unsafe) let item = try #require(items.previewPanel(nil, previewItemAt: 0) as? NSObject)
+        @concurrent nonisolated func ask(_ item: sending NSObject) async -> (title: String?, path: String?) {
+            (
+                item.value(forKey: "previewItemTitle") as? String,
+                (item.value(forKey: "previewItemURL") as? URL)?.path(percentEncoded: false)
+            )
+        }
+        #expect(await ask(item) == ("photo.jpg", nil))
+        results.append(.success("/cache/photo.jpg"))
+        try await eventually { self.files == 1 }
+        #expect(await ask(item) == ("photo.jpg", "/cache/photo.jpg"))
+    }
+
     @Test("A large file is fetched after the button or Return")
     func large() async throws {
         select("large.zip")
