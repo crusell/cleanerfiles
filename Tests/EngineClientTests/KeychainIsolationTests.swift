@@ -17,20 +17,24 @@ struct XPC_Engine_KeychainIsolation {
         let bundle = try #require(DebugBundle.url)
         let (status, accounts, answers) = try await onDedicatedThread {
             let input = Pipe()
-            let deadline = ContinuousClock.now + .seconds(40)
+            let start = ContinuousClock.now
             var accounts: [String] = []
             var answers: [String?] = []
             // The app adds, reads and updates the item before it prints the line, and deletes it afterwards.
             let app = try ProbeProcess.run(
-                ["--keychain-check"], in: bundle, executable: "CleanerFiles", until: deadline, input: input
+                ["--keychain-check"], in: bundle, executable: "CleanerFiles", until: start + .seconds(50), input: input
             ) { line in
-                // Also after a failure, so that the app deletes its item.
-                defer { try? input.fileHandleForWriting.close() }
                 let account = String(decoding: line, as: UTF8.self)
                 accounts.append(account)
-                _ = try ProbeProcess.run(["keychain", "--account", account], in: bundle, until: deadline) {
-                    answers.append(try JSONDecoder().decode(ProbeRun.Line.self, from: $0).message)
+                // An error thrown from here would end the app before it has deleted its item.
+                do {
+                    _ = try ProbeProcess.run(
+                        ["keychain", "--account", account], in: bundle, until: start + .seconds(30)
+                    ) { answers.append(try JSONDecoder().decode(ProbeRun.Line.self, from: $0).message) }
+                } catch {
+                    answers.append("\(error)")
                 }
+                try? input.fileHandleForWriting.close()
             }
             return (app.status, accounts, answers)
         }
