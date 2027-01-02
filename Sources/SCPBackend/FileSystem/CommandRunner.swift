@@ -20,12 +20,14 @@ struct CommandRunner: Sendable {
     }
 
     let provider: any SSHChannelProvider
+    var limits = SCPTimeLimits()
 
     /// All output between the markers. Throws the error of the status, and `protocolViolation` when the end marker is
-    /// missing although the command succeeded. `name` is the program, for `unsupported`.
-    func run(_ command: ShellCommand, path: VFSPath, name: String) async throws -> Data {
+    /// missing although the command succeeded. `name` is the program, for `unsupported`. `limit` as
+    /// in `stream`.
+    func run(_ command: ShellCommand, path: VFSPath, name: String, limit: Duration? = nil) async throws -> Data {
         var output = Data()
-        let ending = try await stream(command, path: path) { bytes in
+        let ending = try await stream(command, path: path, limit: limit) { bytes in
             output += bytes
             guard output.count <= Self.outputLimit else { throw VFSError.protocolViolation(detail: "output too long") }
         }
@@ -45,16 +47,18 @@ struct CommandRunner: Sendable {
     /// Gives `consume` the output between the markers in pieces, and returns how the command ended. When `consume`
     /// throws, the channel is closed and the error of standard error is thrown in its place if it has one: a folder
     /// that cannot be read gives lines that a parser refuses. Any other error is thrown as it is, because standard
-    /// error may then hold only what start-up files printed.
+    /// error may then hold only what start-up files printed. `limit` is for each wait for more output, that of a reply if
+    /// there is none.
     func stream(
-        _ command: ShellCommand, path: VFSPath, consume: (Data) throws -> Void
+        _ command: ShellCommand, path: VFSPath, limit: Duration? = nil, consume: (Data) throws -> Void
     ) async throws -> Ending {
         guard let endMarker = command.endMarker else { throw SCPFailure.misuse("A command without an end marker") }
         let channel = try await provider.openExec(Array(command.bytes))
         var marked = MarkedOutput(start: command.startMarker, end: endMarker)
         var status: Int32?
+        let limit = limit ?? limits.reply
         do {
-            while let bytes = try await channel.read(upTo: 64 << 10) {
+            while let bytes = try await within(limit, { try await channel.read(upTo: 64 << 10) }) {
                 let body = try marked.append(bytes)
                 if !body.isEmpty {
                     do { try consume(body) } catch { throw Refused(error: error) }

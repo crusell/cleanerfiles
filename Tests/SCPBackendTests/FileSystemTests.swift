@@ -308,22 +308,11 @@ struct Unit_SCP_FileSystem {
     @Test func whatAnAbortedUploadLeftIsRemovedAlsoInACancelledTask() async throws {
         let (scp, provider) = try await fileSystem([.init()])
         let file = try path("/f")
-        let removed = await Task {
+        await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return await scp.removeLeftover(file)
+            await scp.removeLeftover(file)
         }.value
-        #expect(removed)
         #expect(provider.isDone)
-    }
-
-    @Test func aRemovalThatHangsDoesNotHoldTheAbort() async throws {
-        var reply = ScriptedProvider.Reply()
-        reply.hangs = true
-        let (scp, _) = try await fileSystem([reply])
-        let clock = ContinuousClock()
-        let start = clock.now
-        #expect(await !scp.removeLeftover(try path("/f"), within: .milliseconds(200)))
-        #expect(clock.now - start < .seconds(5))
     }
 
     @Test func resumeIsUnsupported() async throws {

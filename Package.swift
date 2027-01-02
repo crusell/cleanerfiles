@@ -71,7 +71,7 @@ var targets: [Target] = [
     module(
         "SFTPBackend", ["SSHTransport"],
         tests: ["FTPBackend", "S3Backend", "WebDAVBackend", "TransferEngine", "LocalFS", "SyncEngine"]),
-    module("SCPBackend", ["SSHTransport"]),
+    module("SCPBackend", ["SSHTransport"], tests: ["TransferEngine"]),
     module("FTPBackend", ["VFS"] + nio, tests: ["TransferEngine"]),
     module("HTTPTransport", ["VFS"]),
     module("S3Backend", ["HTTPTransport"], tests: ["TransferEngine"]),

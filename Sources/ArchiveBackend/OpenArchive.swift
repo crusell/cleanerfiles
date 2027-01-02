@@ -121,8 +121,10 @@ final class OpenArchive: Sendable {
                 if let found = try look(archive.index) { return found }
             }
             if Task.isCancelled { throw VFSError.cancelled }
-            if case .failed(let error) = archive.state.withLock({ $0.phase }) { throw error }
-            return try look(archive.index)
+            // Also after a failure, for what came after the last batch.
+            let found = try look(archive.index)
+            if found == nil, case .failed(let error) = archive.state.withLock({ $0.phase }) { throw error }
+            return found
         }
 
         /// Waits for the complete index.
