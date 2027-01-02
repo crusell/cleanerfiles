@@ -45,6 +45,8 @@ D: close
 S: 226 Transfer complete.
 
 # A download, and its rest from byte 2.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: EPSV
 S: 229 Entering Extended Passive Mode (|||{dataport}|)
 C: RETR /pub/notes.txt
@@ -63,8 +65,6 @@ S: 125 Data connection already open; Transfer starting.
 D: llo
 D: close
 S: 226 Transfer complete.
-C: SIZE /pub/notes.txt
-S: 213 7
 
 # A new file, first 5 bytes and then 2 more.
 C: SIZE /pub/new.txt

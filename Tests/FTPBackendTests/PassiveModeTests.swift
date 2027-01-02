@@ -209,10 +209,18 @@ struct Transcript_FTP_PassiveMode {
             try await waitUntil { await !session.isWaitingForReply }
             await #expect(throws: VFSError.other(domain: "ftp", code: 451, message: "Disk error")) {
                 // Two looks at most, each after 10 s. A data stall needs 60 s.
-                let reading = Task { try await source.read(upTo: 100) }
-                for _ in 1...3 {
-                    try await Task.sleep(for: .milliseconds(50))
-                    clock.advance(by: .seconds(10))
+                let ended = Recorder<Void>()
+                let reading = Task {
+                    defer { ended.append(()) }
+                    return try await source.read(upTo: 100)
+                }
+                var looks = 0
+                while ended.values.isEmpty, looks < 5 {
+                    if clock.sleeps.contains(.seconds(10)) {
+                        clock.advance(by: .seconds(10))
+                        looks += 1
+                    }
+                    try await Task.sleep(for: .milliseconds(10))
                 }
                 _ = try await reading.value
             }

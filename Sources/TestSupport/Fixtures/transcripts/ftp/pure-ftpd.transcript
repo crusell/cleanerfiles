@@ -53,6 +53,10 @@ D: close
 S: 226 4 matches total
 
 # A download, and its rest from byte 2.
+C: MLST /pub/notes.txt
+S: 250-Begin
+S:  type=file;size=7;modify=20200101000000;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=1000;unique=801g2a; /pub/notes.txt
+S: 250 End.
 C: EPSV
 S: 229 Extended Passive mode OK (|||{dataport}|)
 C: RETR /pub/notes.txt
@@ -73,10 +77,6 @@ S: 150 Accepted data connection
 D: llo
 D: close
 S: 226 File successfully transferred
-C: MLST /pub/notes.txt
-S: 250-Begin
-S:  type=file;size=7;modify=20200101000000;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=1000;unique=801g2a; /pub/notes.txt
-S: 250 End.
 
 # A new file, first 5 bytes and then 2 more.
 C: MLST /pub/new.txt

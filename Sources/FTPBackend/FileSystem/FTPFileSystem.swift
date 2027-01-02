@@ -313,18 +313,19 @@ final class FTPFileSystem: FileSystem {
     func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
         guard offset == 0 || hasREST else { throw VFSError.unsupported(operation: "resume") }
         return try await reporting(.read, path) {
+            // `226` does not prove that all of the file has come: anyone on the way can have closed the data connection. With
+            // TLS the end of the data does. Asked before, because a log can grow while it is read.
+            let tellsSize = hasMLST || session.features.supports("SIZE")
+            let expected = session.isSecure || !tellsSize ? nil : try await remoteSize(path)
             do {
                 let content = try await session.download(
                     "RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
                 return FTPDownload(content, failure: { [self] in await failure($0, .read, at: path) }) {
                     [self] received in
-                    // `226` does not prove that all of the file has come: anyone on the way can have closed the data
-                    // connection. With TLS the end of the data does. Without a byte it can have been another connection.
-                    let tellsSize = hasMLST || session.features.supports("SIZE")
-                    guard received == 0 || !session.isSecure && tellsSize else { return }
-                    if let size = try await remoteSize(path), size > offset + received {
-                        throw VFSError.connectionLost
-                    }
+                    var size = expected
+                    // Without a byte it can have been another data connection.
+                    if size == nil, received == 0 { size = try await remoteSize(path) }
+                    if let size, size > offset + received { throw VFSError.connectionLost }
                 }
             } catch VFSError.other("ftp", 554, _) where offset > 0 {
                 // ProFTPD refuses to start at the end.
