@@ -10,7 +10,7 @@ You can type commands on a server that is connected with SFTP or SCP. The termin
 - To open another session, click **+**. Choose between sessions in the menu beside it, or press ⌃⇥ and ⌃⇧⇥ in the terminal. The bin ends the session that shows.
 - ⌘C copies the selected text and ⌘V pastes. ⌘K clears what has scrolled out of view.
 - ⌘F finds text, also in what has scrolled out of view. Esc ends the search.
-- While you type in the terminal it gets all keys without ⌘, also F5 and Tab. Press ⌃` to hide the panel.
+- While you type in the terminal it gets all keys without ⌘, also F5 and Tab. Press ⌃` to leave it.
 - Hold ⌘ and click a web address to open it.
 
 Before you paste text of more than one line, CleanerFiles asks, because the shell can run each line as a command at once. You can turn the question off in **CleanerFiles › Settings…**, under **Terminal**.

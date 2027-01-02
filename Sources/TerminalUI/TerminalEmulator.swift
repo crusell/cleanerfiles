@@ -20,7 +20,8 @@ import VFS
     public var onPrompt: (@MainActor (Bool) -> Void)?
 
     /// Asks the user about a text of more than one line, over the window, and calls back if it may be pasted.
-    public typealias ConfirmPaste = @MainActor (_ text: String, NSWindow, _ paste: @escaping @MainActor () -> Void) -> Void
+    public typealias ConfirmPaste =
+        @MainActor (_ text: String, NSWindow, _ paste: @escaping @MainActor () -> Void) -> Void
 
     public var view: NSView { terminal }
     public var onFocusChange: (@MainActor (Bool) -> Void)? {

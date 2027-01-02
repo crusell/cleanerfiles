@@ -64,9 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults: .standard, settings: settings, transfers: engine.transfers, prompts: engine.prompts,
         conflicts: engine.conflicts, coordinator: engine.coordinator, previews: engine.previews,
         remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system,
-        applications: .workspace(), makeTerminal: { [settings] in
-            TerminalEmulator(settings: settings, pasteboard: .general, confirmPaste: PastePrompt.ask)
-        }
+        applications: .workspace(), makeTerminal: makeTerminal
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
@@ -75,6 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var pasteboard = PasteboardModel(SystemPasteboard(.general))
     private lazy var quitGate: QuitGate = QuitGate(
         transfers: engine.transfers, engine: engine.jobs, edits: engine.remoteEdits)
+    private lazy var makeTerminal: @MainActor () -> any TerminalScreen = { [settings] in
+        TerminalEmulator(settings: settings, pasteboard: .general, confirmPaste: PastePrompt.ask)
+    }
     private var quitPrompt: QuitPrompt?
     private var remoteEditPrompt: RemoteEditPrompt?
     private var dockProgress: DockProgress?
