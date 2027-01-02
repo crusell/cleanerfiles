@@ -1,6 +1,7 @@
 import Diagnostics
 import EngineProtocol
 import Foundation
+import HTTPTransport
 import InMemoryFS
 import Synchronization
 import TestSupport
@@ -37,7 +38,7 @@ struct Unit_Engine_HTTPLink {
                 }
                 logins.add(1, ordering: .relaxed)
                 guard Self.text(secret) == accepted else { throw VFSError.authenticationFailed(reason: "refused") }
-                return HTTPLink.Connection(
+                return HTTPConnection(
                     fileSystem: files,
                     close: { [self] in closes.add(1, ordering: .relaxed) })
             }
@@ -58,7 +59,7 @@ struct Unit_Engine_HTTPLink {
     }
 
     private func link(_ spec: ConnectionSpec, _ backend: Backend) throws -> HTTPLink {
-        try #require(try HTTPLinks(openS3: backend.open, openWebDAV: backend.open).makeLink(spec, BackendContext()) as? HTTPLink)
+        try #require(try HTTPLinks(open: backend.open).makeLink(spec, BackendContext()) as? HTTPLink)
     }
 
     private func prompts(_ spec: ConnectionSpec, reconnection: Bool = false) -> ConnectionPrompts {
@@ -163,7 +164,7 @@ struct Unit_Engine_HTTPLink {
         let token = "FwoGZXIvYXdzEXAMPLE-session-token"
         let journal = FileManager.default.temporaryDirectory.appending(path: "http-link-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: journal) }
-        try await withHTTPPool(spec, links: HTTPLinks(openS3: backend.open, openWebDAV: backend.open)) { pool in
+        try await withHTTPPool(spec, links: HTTPLinks(open: backend.open)) { pool in
             try await pool.local.writeFile(.named("up"), Data("content".utf8))
             try await pool.connect(answers: ["right", token])
             try await pool.withQueue(journal: journal) { queue in

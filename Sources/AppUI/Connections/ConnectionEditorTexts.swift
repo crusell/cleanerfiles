@@ -71,7 +71,7 @@ enum ConnectionEditorTexts {
         case .region where s3 != nil: return text("connections.editor.placeholder.needed")
         case .bucket: return text("connections.editor.placeholder.bucket")
         case .url: return text("connections.editor.placeholder.url")
-        case .user where connection.protocol == .s3 || connection.protocol == .webdav:
+        case .user where connection.protocol.isAddressedByURL:
             return text("connections.editor.placeholder.needed")
         default: return placeholder(field, of: connection.protocol)
         }

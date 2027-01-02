@@ -10,21 +10,16 @@ import VFS
 /// `waitForLoss` is that of the protocol: HTTP has no lasting connection, and the pool notices a loss with the next
 /// request.
 final class HTTPLink: BackendLink {
-    struct Connection: Sendable {
-        let fileSystem: any FileSystem
-        let close: @Sendable () -> Void
-    }
-
-    typealias Open = @Sendable (
-        ConnectionSpec, HTTPTransport.ServerTrustHook?,
-        _ needCredential: @escaping @Sendable (CredentialRequest) async throws -> Secret
-    ) async throws -> Connection
+    typealias NeedCredential = @Sendable (CredentialRequest) async throws -> Secret
+    typealias Open =
+        @Sendable (ConnectionSpec, HTTPTransport.ServerTrustHook?, @escaping NeedCredential) async throws
+        -> HTTPConnection
 
     private struct State {
         var isClosed = false
         var secrets: [CredentialKind: Secret] = [:]
-        var connection: Connection?
-        var login: Task<Connection, any Error>?
+        var connection: HTTPConnection?
+        var login: Task<HTTPConnection, any Error>?
         /// Those of the attempt that runs. A later handshake or challenge has nobody to ask.
         var prompts: ConnectionPrompts?
     }
@@ -109,31 +104,25 @@ final class HTTPLink: BackendLink {
         let login = try state.withLock { state in
             guard !state.isClosed else { throw VFSError.connectionLost }
             state.prompts = prompts
-            let login = Task { try await self.open(self.spec, self.checkServer, { try await self.secret(for: $0, notes) }) }
+            let login = Task {
+                try await self.open(self.spec, self.checkServer) { try await self.secret(for: $0, notes) }
+            }
             state.login = login
             return login
         }
-        let connection: Connection
-        do {
-            connection = try await withTaskCancellationHandler {
-                try await login.value
-            } onCancel: {
-                login.cancel()
-            }
-        } catch {
-            state.withLock { state in
-                state.login = nil
-                state.prompts = nil
-            }
-            throw error
+        let result = await withTaskCancellationHandler {
+            await login.result
+        } onCancel: {
+            login.cancel()
         }
         let isWanted = state.withLock { state in
             state.login = nil
             state.prompts = nil
-            guard !state.isClosed, !Task.isCancelled else { return false }
+            guard case .success(let connection) = result, !state.isClosed, !Task.isCancelled else { return false }
             state.connection = connection
             return true
         }
+        let connection = try result.get()
         guard isWanted else {
             connection.close()
             throw VFSError.cancelled

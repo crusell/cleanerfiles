@@ -9,30 +9,28 @@ public struct S3Preset: Sendable, Equatable {
     /// Empty where it is required and has no default.
     public let region: String
     public let pathStyle: Bool
-    public let sendACLHeaders: Bool
 
     public static func preset(for provider: S3Options.Provider) -> S3Preset {
         switch provider {
         case .aws:
             S3Preset(
-                provider: provider, endpointTemplate: "https://s3.<region>.amazonaws.com", region: "us-east-1",
-                pathStyle: false, sendACLHeaders: false)
+                provider: provider, endpointTemplate: S3Options.amazonEndpointTemplate, region: "us-east-1",
+                pathStyle: false)
         case .cloudflareR2:
             S3Preset(
                 provider: provider, endpointTemplate: "https://<account id>.r2.cloudflarestorage.com",
-                region: "auto", pathStyle: true, sendACLHeaders: false)
+                region: "auto", pathStyle: true)
         case .backblazeB2:
             S3Preset(
                 provider: provider, endpointTemplate: "https://s3.<region>.backblazeb2.com", region: "",
-                pathStyle: true, sendACLHeaders: false)
+                pathStyle: true)
         case .wasabi:
             S3Preset(
                 provider: provider, endpointTemplate: "https://s3.<region>.wasabisys.com", region: "us-east-1",
-                pathStyle: true, sendACLHeaders: false)
+                pathStyle: true)
         case .generic:
             S3Preset(
-                provider: provider, endpointTemplate: nil, region: "us-east-1", pathStyle: true,
-                sendACLHeaders: false)
+                provider: provider, endpointTemplate: nil, region: "us-east-1", pathStyle: true)
         }
     }
 
@@ -43,7 +41,8 @@ public struct S3Preset: Sendable, Equatable {
         return endpoint.contains("<") ? nil : endpoint
     }
 
-    /// `options` as this preset has them: provider, endpoint, region, addressing and ACL headers. The bucket and the
+    /// `options` as this preset has them: provider, endpoint, region, addressing, and no ACL headers, which no preset
+    /// sends. The bucket and the
     /// session token stay.
     public func apply(to options: S3Options) -> S3Options {
         var options = options
@@ -52,7 +51,7 @@ public struct S3Preset: Sendable, Equatable {
         // Amazon's follows the region (`S3Options.effectiveEndpoint`).
         options.endpoint = provider == .aws ? "" : endpoint(region: region) ?? ""
         options.pathStyle = pathStyle
-        options.sendACLHeaders = sendACLHeaders
+        options.sendACLHeaders = false
         return options
     }
 }

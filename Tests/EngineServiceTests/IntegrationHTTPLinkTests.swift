@@ -57,7 +57,8 @@ struct Integration_Engine_HTTPLink {
         let address = try #require(TestEndpoints.current.value(for: TestServer.s3Main.key))
         let port = try #require(address.split(separator: ":").last)
         var spec = ConnectionSpec(name: "S3", protocol: .s3, host: "127.0.0.1")
-        spec.user = try #require(TestEndpoints.s3AccessKey)
+        let user = try #require(TestEndpoints.s3AccessKey)
+        spec.user = user
         var s3 = S3Options()
         (s3.provider, s3.endpoint, s3.pathStyle) = (.generic, "http://127.0.0.1:\(port)", true)
         spec.options = .s3(s3)
@@ -67,7 +68,8 @@ struct Integration_Engine_HTTPLink {
     static func webDAVSpec(_ server: TestServer, scheme: String) throws -> ConnectionSpec {
         let address = try #require(TestEndpoints.current.value(for: server.key))
         var spec = ConnectionSpec(name: "DAV", protocol: .webdav, host: "127.0.0.1")
-        spec.user = try #require(TestEndpoints.user)
+        let user = try #require(TestEndpoints.user)
+        spec.user = user
         var webDAV = WebDAVOptions()
         webDAV.url = "\(scheme)://\(address)/"
         spec.options = .webdav(webDAV)

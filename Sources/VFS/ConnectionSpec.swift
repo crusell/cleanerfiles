@@ -42,15 +42,17 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
     /// Everything travels in clear text (security.md 7.4).
     public var isUnencrypted: Bool { `protocol` == .ftp || addressURL?.scheme?.lowercased() == "http" }
 
-    /// What S3 and WebDAV connect to: the effective endpoint or the URL. nil for the other protocols, and for text that
-    /// is no URL.
-    public var addressURL: URL? {
+    /// What S3 and WebDAV connect to, as typed: the effective endpoint or the URL. nil for the other protocols.
+    public var addressText: String? {
         switch options {
-        case .s3(let s3): URL(string: s3.effectiveEndpoint)
-        case .webdav(let webdav): URL(string: webdav.url)
+        case .s3(let s3): s3.effectiveEndpoint
+        case .webdav(let webdav): webdav.url
         case .sftp, .scp, .smb, .ftp: nil
         }
     }
+
+    /// `addressText` as a URL; nil also for text that is no URL.
+    public var addressURL: URL? { addressText.flatMap { URL(string: $0) } }
 
     /// The host and port that the connection talks to: those of `addressURL` for S3 and WebDAV, with the default port
     /// of its scheme.
@@ -60,7 +62,8 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         return (urlHost, port)
     }
 
-    /// The same, and a password too: false for an anonymous login.
+    /// The same, and a secret is used over it: false for an anonymous login. S3 signs with its secret key and does not
+    /// send it, but its requests can be repeated, so it is warned about as well (security.md section 7.4).
     public var sendsPasswordUnencrypted: Bool { isUnencrypted && options.ftp?.anonymous != true }
 
     /// A copy with another identity, every other field equal.

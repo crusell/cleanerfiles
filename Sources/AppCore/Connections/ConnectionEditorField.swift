@@ -76,16 +76,17 @@ public enum ConnectionEditorField: String, CaseIterable, Sendable, Identifiable 
         let authentication = connection.options.ssh?.authentication
         let ftp = connection.options.ftp
         let (s3, webdav) = (connection.options.s3 != nil, connection.options.webdav != nil)
+        let byURL = connection.protocol.isAddressedByURL
         return allCases.filter { field in
             switch field {
             case .name, .protocol, .group, .initialPath, .localFolder, .reconnectAutomatically, .maxTransferSessions:
                 true
-            case .host, .port: !s3 && !webdav
+            case .host, .port: !byURL
             case .user: ftp?.anonymous != true
             case .anonymous, .mode, .encoding, .serverTimeZone, .listCommand, .keepAliveDuringTransfers: ftp != nil
             case .authentication, .useUserConfig, .agentSocketPath, .jumpHost: authentication != nil
             case .privateKeyPath, .passphrase: authentication == .key
-            case .password: authentication == .password || ftp?.anonymous == false || s3 || webdav
+            case .password: authentication == .password || ftp?.anonymous == false || byURL
             case .fallBackToSCP, .fsyncAfterUpload: connection.protocol == .sftp
             case .provider, .endpoint, .region, .bucket, .pathStyle, .sendACLHeaders, .useSessionToken: s3
             case .url, .httpAuthentication, .profile: webdav

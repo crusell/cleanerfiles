@@ -27,7 +27,7 @@ extension ConnectionSpec {
             name.isDisplayName
         case .host:
             // S3 and WebDAV carry a URL instead.
-            host.isEmpty ? `protocol` == .s3 || `protocol` == .webdav : host.isHostName || host.isIPv6Literal
+            host.isEmpty ? `protocol`.isAddressedByURL : host.isHostName || host.isIPv6Literal
         case .port:
             port != 0
         case .user:

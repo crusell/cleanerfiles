@@ -33,7 +33,7 @@ extension ConnectionSpec {
 
     /// With the host of its URL, and no port of its own, for S3 and WebDAV: lists and searches show the host.
     var derivingHost: ConnectionSpec {
-        guard options.s3 != nil || options.webdav != nil else { return self }
+        guard `protocol`.isAddressedByURL else { return self }
         var copy = self
         copy.host = addressURL?.host() ?? ""
         copy.port = nil

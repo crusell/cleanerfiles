@@ -309,23 +309,14 @@ extension ConnectionSpec {
             && normalAddress == other.normalAddress
     }
 
-    /// `addressURL` with scheme and host in lower case, the default port filled in and no last slash; the text as it is
-    /// if it is no URL.
+    /// `addressURL` with scheme and host in lower case, the port of `endpoint` and no last slash; the text as it is if
+    /// it is no URL.
     private var normalAddress: String? {
-        let text: String? =
-            switch options {
-            case .s3(let s3): s3.effectiveEndpoint
-            case .webdav(let webdav): webdav.url
-            case .sftp, .scp, .smb, .ftp: nil
-            }
-        guard let text, var parts = URLComponents(string: text), let scheme = parts.scheme?.lowercased() else {
-            return text
-        }
-        parts.scheme = scheme
-        parts.host = parts.host?.lowercased()
-        parts.port = parts.port ?? (scheme == "https" ? 443 : scheme == "http" ? 80 : nil)
-        while parts.percentEncodedPath.hasSuffix("/") { parts.percentEncodedPath.removeLast() }
-        return parts.string ?? text
+        guard let url = addressURL, let scheme = url.scheme?.lowercased() else { return addressText }
+        let (host, port) = endpoint
+        var path = url.path(percentEncoded: true)
+        while path.hasSuffix("/") { path.removeLast() }
+        return "\(scheme)://\(host.lowercased()):\(port.map(String.init) ?? "")\(path)"
     }
 
     /// Without its place in the library, which validation does not concern.

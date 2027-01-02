@@ -91,7 +91,9 @@ private let tree: [TreeNode] = {
         file("same.txt", size: 100),
         folder("shared", [file("same", size: 10), folder("deeper", [file("same", size: 4096)]), folder("empty", [])]),
         folder("common", TreeBuilder.random(seed: 7)),
-        folder("only-source", [file("nothing", size: 0), file("large", size: (3 << 20) + 1), file("smörgås-é.txt", size: 9)]),
+        folder(
+            "only-source",
+            [file("nothing", size: 0), file("large", size: (3 << 20) + 1), file("smörgås-é.txt", size: 9)]),
     ]
 }()
 

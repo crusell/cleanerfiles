@@ -9,7 +9,6 @@ extension ConnectionEditorModel {
     }
 }
 
-
 extension ConnectionOptions {
     mutating func changeFTP(_ body: (inout FTPOptions) -> Void) {
         guard var options = ftp else { return }

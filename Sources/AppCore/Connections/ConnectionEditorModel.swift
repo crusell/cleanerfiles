@@ -145,9 +145,10 @@ public final class ConnectionEditorModel {
         for (field, text) in typed where fields.contains(field) {
             guard Self.put(text, in: field, of: &new) else { return false }
         }
+        new = new.derivingHost
         // As `commit` does.
-        if !isSaved, draft.name.isEmpty, new.name.isEmpty { new.name = new.derivingHost.host }
-        return new.derivingHost.invalidFields().isEmpty && !new.lacksValue
+        if !isSaved, draft.name.isEmpty, new.name.isEmpty { new.name = new.host }
+        return new.invalidFields().isEmpty && !new.lacksValue
     }
 
     private static func invalidFields(of spec: ConnectionSpec) -> Set<ConnectionEditorField> {

@@ -14,6 +14,9 @@ public enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// S3 and WebDAV: an endpoint or URL takes the place of host and port.
+    public var isAddressedByURL: Bool { self == .s3 || self == .webdav }
+
     /// macOS mounts the share, and there is no backend (ADR 0020).
     public var isMountedBySystem: Bool { self == .smb }
 

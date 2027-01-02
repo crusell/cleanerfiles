@@ -133,9 +133,11 @@ extension Unit_App_ConnectionEditor {
         #expect(await fixture.stored(model.draft.id)?.options.s3?.endpoint == "")
     }
 
-    @Test("Each option of S3 and WebDAV is stored, and undo takes it back", arguments: [
-        Field.bucket, .pathStyle, .sendACLHeaders, .useSessionToken, .httpAuthentication, .profile, .url, .endpoint,
-    ])
+    @Test(
+        "Each option of S3 and WebDAV is stored, and undo takes it back",
+        arguments: [
+            Field.bucket, .pathStyle, .sendACLHeaders, .useSessionToken, .httpAuthentication, .profile, .url, .endpoint,
+        ])
     func httpOption(_ field: ConnectionEditorField) async throws {
         let undo = editorUndoManager()
         let isWebDAV = [Field.httpAuthentication, .profile, .url].contains(field)
