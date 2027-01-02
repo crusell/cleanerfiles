@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import TestSupport
 import Testing
 import VFS
@@ -12,14 +11,18 @@ import VFS
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_PalettePanel {
     private let fixture: ConnectionsFixture
-    private let parent = NSWindow.neverShown(Text(verbatim: "A window"))
+    /// Without a hosting view, which would give it the size of its content later.
+    private let parent = NSWindow(
+        contentRect: NSRect(x: 100, y: 100, width: 900, height: 700), styleMask: .titled, backing: .buffered,
+        defer: true)
     private let presenter: PalettePresenter
 
     private var window: WindowModel { fixture.window.model }
 
     init() async throws {
         fixture = try await ConnectionsFixture()
-        parent.setFrame(NSRect(x: 100, y: 100, width: 900, height: 700), display: false)
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        parent.isReleasedWhenClosed = false
         presenter = PalettePresenter(window: fixture.window, parent: { [parent] in parent }, show: { _, _ in })
     }
 
