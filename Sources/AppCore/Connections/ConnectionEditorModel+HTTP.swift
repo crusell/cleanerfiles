@@ -35,7 +35,7 @@ extension ConnectionSpec {
     var derivingHost: ConnectionSpec {
         guard `protocol`.isAddressedByURL else { return self }
         var copy = self
-        copy.host = addressURL?.host() ?? ""
+        copy.host = addressHost ?? ""
         copy.port = nil
         return copy
     }

@@ -54,10 +54,19 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
     /// `addressText` as a URL; nil also for text that is no URL.
     public var addressURL: URL? { addressText.flatMap { URL(string: $0) } }
 
-    /// The host and port that the connection talks to: those of `addressURL` for S3 and WebDAV, with the default port
-    /// of its scheme.
+    /// The host of `addressURL` as it goes over the network: an international name in its ASCII form (`xn--`), an IPv6
+    /// address without brackets. nil without one.
+    public var addressHost: String? {
+        guard let text = addressText, let host = URLComponents(string: text)?.encodedHost, !host.isEmpty else {
+            return nil
+        }
+        return host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+    }
+
+    /// The host and port that the connection talks to: for S3 and WebDAV `addressHost` and the port of `addressURL`,
+    /// or the default port of its scheme.
     public var endpoint: (host: String, port: UInt16?) {
-        guard let url = addressURL, let urlHost = url.host(), !urlHost.isEmpty else { return (host, port) }
+        guard let url = addressURL, let urlHost = addressHost else { return (host, port) }
         let port = url.port.flatMap(UInt16.init(exactly:)) ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
         return (urlHost, port)
     }

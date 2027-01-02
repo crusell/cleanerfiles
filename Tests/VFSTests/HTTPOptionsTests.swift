@@ -129,6 +129,11 @@ struct Unit_VFS_HTTPOptions {
         webDAV.url = "http://[::1]:8080/files"
         spec.options = .webdav(webDAV)
         #expect(spec.endpoint == ("::1", 8080))
+        // As the host goes over the network, not percent-encoded.
+        webDAV.url = "https://räksmörgås.example/dav"
+        spec.options = .webdav(webDAV)
+        #expect(spec.endpoint == ("xn--rksmrgs-5wao1o.example", 443))
+        #expect(spec.addressHost == "xn--rksmrgs-5wao1o.example")
         var sftp = ConnectionSpec(protocol: .sftp, host: "h")
         sftp.port = 2222
         #expect(sftp.endpoint == ("h", 2222))
