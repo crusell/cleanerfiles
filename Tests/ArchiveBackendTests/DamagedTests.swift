@@ -166,7 +166,8 @@ private let small: [(name: String, bytes: [UInt8])] = {
         }
     }
 
-    @Test(arguments: formats + small.map(\.name)) func aWrongBitIsNoCrash(name: String) async throws {
+    /// One archive after the other, because each takes every core.
+    @Test(.serialized, arguments: formats + small.map(\.name)) func aWrongBitIsNoCrash(name: String) async throws {
         let fixture = try small.first { $0.name == name }?.bytes ?? fixture(name)
         let original = work.appending(path: "original")
         try Data(fixture).write(to: original)
