@@ -89,8 +89,9 @@ struct Unit_App_QuickConnect {
         #expect(connection.user == "AKIDEXAMPLE")
         #expect(connection.host == "s3.us-east-1.amazonaws.com" && connection.port == nil)
         #expect(connection.name == "my-bucket")
-        #expect(connection.initialPath == "/some/prefix")
-        #expect(try parsed("s3://my-bucket").initialPath == nil)
+        #expect(connection.initialPath == "/my-bucket/some/prefix")
+        #expect(try parsed("s3://my-bucket").initialPath == "/my-bucket")
+        #expect(try parsed("s3://my-bucket/").initialPath == "/my-bucket")
     }
 
     @Test(arguments: [

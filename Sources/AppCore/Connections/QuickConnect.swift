@@ -140,12 +140,17 @@ public enum QuickConnect: Equatable, Sendable {
         connection.port = port
         connection.user = user
         switch connection.options {
-        // The host is the bucket of Amazon S3, and the path a prefix in it.
+        // The host is the bucket of Amazon S3, and the path a prefix in it. Paths begin with the bucket
+        // (protocols.md section 7.3), so the pane opens in it.
         case .s3(var s3):
-            guard port == nil else { return .invalidURL }
+            guard port == nil, let prefix = String(path).removingPercentEncoding else { return .invalidURL }
             s3.bucket = String(host)
             connection.options = .s3(s3)
             connection.name = String(host)
+            connection.initialPath = "/" + host + (prefix == "/" ? "" : prefix)
+            connection = connection.derivingHost
+            guard connection.invalidFields().isEmpty, (try? connection.initialFolder) != nil else { return .invalidURL }
+            return .connection(connection)
         // The whole address is the URL, with the path of the root folder as typed.
         case .webdav(var webdav):
             guard String(path).removingPercentEncoding != nil else { return .invalidURL }
