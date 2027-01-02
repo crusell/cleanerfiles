@@ -70,7 +70,7 @@ struct Unit_Security_BundleScript {
         #expect(
             result.resources == [
                 "AppIcon.icns", "CleanerFiles_AppUI.bundle", "CleanerFiles_PaneUI.bundle",
-                "swift-nio-ssl_NIOSSL.bundle", "swift-nio_NIOPosix.bundle",
+                "SwiftTerm-LICENCE.txt", "swift-nio-ssl_NIOSSL.bundle", "swift-nio_NIOPosix.bundle",
             ])
     }
 
