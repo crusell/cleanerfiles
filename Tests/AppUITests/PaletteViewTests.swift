@@ -62,6 +62,16 @@ struct Unit_App_PalettePanel {
         #expect(presenter.open == nil && !window.hasPalette)
     }
 
+    @Test("A sheet on its window closes it")
+    func sheet() throws {
+        let (panel, _) = try opened("hid")
+        NotificationCenter.default.post(name: NSWindow.willBeginSheetNotification, object: NSWindow())
+        #expect(presenter.open?.panel === panel)
+        NotificationCenter.default.post(name: NSWindow.willBeginSheetNotification, object: parent)
+        #expect(presenter.open == nil)
+        #expect(!window.hasPalette)
+    }
+
     @Test("↓ and ↑ move, ⌘2 runs the second result, and other keys are for the field")
     func keys() throws {
         let (panel, model) = try opened("show")
