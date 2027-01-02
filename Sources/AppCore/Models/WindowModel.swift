@@ -114,6 +114,8 @@ public final class WindowModel {
     public var transferListSheet: TransferListSheet?
     /// Those of the app. nil where nothing connects.
     public internal(set) var remote: RemoteConnections?
+    /// The sessions of the terminal panel. Shared by all windows. nil where nothing connects.
+    public internal(set) var terminals: TerminalSessionModel?
     /// The Connect to Server sheet, to be shown over the window.
     public var connectSheet: QuickConnectModel?
     /// Rename Items…, while its sheet is open.

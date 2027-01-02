@@ -87,6 +87,8 @@ extension WindowModel {
             bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
             // The panel that a key opens takes the focus (ui.md section 3.4).
             bottomPanelHasFocus = bottomPanel.tab != nil
+        case .showTerminal: showTerminal()
+        case .openTerminalHere: openTerminal()
         case .newWindow, .connections, .settings, .help, .keyboardShortcuts, .hide, .hideOthers, .quit, .minimise,
             .zoom,
             .enterFullScreen, .customiseToolbar:
@@ -238,6 +240,10 @@ extension WindowModel {
             return inspector.isConnected ? .enabled : .disabled(.notConnected)
         case .showTransfers:
             return CommandState(isChecked: bottomPanel.tab == .transfers)
+        case .showTerminal:
+            guard terminals != nil else { return .disabled(.notAvailableYet) }
+            return CommandState(isChecked: bottomPanel.tab == .terminal)
+        case .openTerminalHere: return stateForTerminal
         case .back:
             return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
         case .forward:

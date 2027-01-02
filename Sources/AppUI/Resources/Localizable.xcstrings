@@ -4039,6 +4039,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The window is too narrow" } }
       }
     },
+    "palette.reason.noShell" : {
+      "comment" : "Command palette: why Open Terminal Here is disabled on a server that is not reached over SSH.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No shell on this server" } }
+      }
+    },
     "palette.reason.noTransferLists" : {
       "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
       "extractionState" : "manual",
@@ -4177,6 +4184,20 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "An undo is still running" } }
+      }
+    },
+    "panel.close" : {
+      "comment" : "Label of the button that closes the panel below the panes, while its Terminal tab shows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close Panel" } }
+      }
+    },
+    "panel.tabs" : {
+      "comment" : "Accessibility label of the control with the tabs Transfers and Terminal of the panel below the panes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Panel" } }
       }
     },
     "prepared.changeDestination" : {
@@ -5738,6 +5759,111 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This connection is not saved, so it cannot be connected again." } }
+      }
+    },
+    "terminal.close" : {
+      "comment" : "Label of the button that ends the terminal session that shows and removes it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close Terminal Session" } }
+      }
+    },
+    "terminal.empty.text" : {
+      "comment" : "Terminal tab without a session, below the title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open a folder on an SSH server, then choose Open Terminal Here." } }
+      }
+    },
+    "terminal.empty.title" : {
+      "comment" : "Terminal tab without a session.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Terminal Session" } }
+      }
+    },
+    "terminal.ended.connectionLost" : {
+      "comment" : "Banner above a terminal that has ended.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The connection was lost, and the session ended with it." } }
+      }
+    },
+    "terminal.ended.exited" : {
+      "comment" : "Banner above a terminal that has ended because its shell did.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The session has ended." } }
+      }
+    },
+    "terminal.ended.failed" : {
+      "comment" : "Banner above a terminal that could not open, or that ended without the shell ending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server didn’t open the session, or the connection was lost." } }
+      }
+    },
+    "terminal.new" : {
+      "comment" : "Label of the button that opens another terminal session in the folder of the active pane.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Terminal Session" } }
+      }
+    },
+    "terminal.noShell.text" : {
+      "comment" : "Terminal tab while the active pane is on a server without a shell, below the title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The built-in terminal needs an SSH connection. S3, WebDAV and FTP servers don’t offer a shell." } }
+      }
+    },
+    "terminal.noShell.title %@" : {
+      "comment" : "Terminal tab while the active pane is on a server without a shell. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Terminal for “%@”" } }
+      }
+    },
+    "terminal.reconnect" : {
+      "comment" : "Button in the banner above a terminal that has ended. It opens a new session in the same folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect" } }
+      }
+    },
+    "terminal.sessions" : {
+      "comment" : "Accessibility label of the pop-up with the terminal sessions of the window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Terminal Sessions" } }
+      }
+    },
+    "terminal.state.ended" : {
+      "comment" : "Accessibility label of the status mark of a terminal session.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ended" } }
+      }
+    },
+    "terminal.state.opening" : {
+      "comment" : "Accessibility label of the status mark of a terminal session.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
+      }
+    },
+    "terminal.state.running" : {
+      "comment" : "Accessibility label of the status mark of a terminal session.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
+      }
+    },
+    "terminal.title" : {
+      "comment" : "Tab of the panel below the panes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Terminal" } }
       }
     },
     "toolbar.connect" : {

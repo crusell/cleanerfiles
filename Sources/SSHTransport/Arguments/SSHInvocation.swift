@@ -140,11 +140,14 @@ public struct SSHInvocation: Sendable {
         try exec(Array(command.utf8)).map { String(decoding: $0, as: UTF8.self) }
     }
 
+    /// A login shell. A command for the remote shell can be added as one more argument, because nothing of the user's
+    /// config is in its place.
     public func terminal() -> [String] {
         [
             "/usr/bin/ssh", "-tt", "-F", paths.configFile, "-o", "ControlPath=\(paths.controlPath)",
             "-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no",
+            "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "SessionType=default",
         ] + port + user + ["--", host]
     }
 

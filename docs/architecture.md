@@ -185,7 +185,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 | apple/swift-nio, with its own dependencies apple/swift-atomics, swift-collections and swift-system | Apache-2.0 | `FTPBackend` | SwiftPM, swift-nio pinned with `exact:` |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
-| migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
+| migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM, pinned with `exact:`, without its default trait, declared only when the manifest is evaluated on macOS. SwiftPM also fetches apple/swift-argument-parser (Apache-2.0) for a tool of its own, which is neither built nor shipped ([ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md)) |
 | sparkle-project/Sparkle 2 | MIT (bundled bsdiff: BSD-2; bundled ed25519: zlib) | the `CleanerFiles` executable target only; no library module imports it ([ADR 0019](adr/0019-auto-update-sparkle.md)) | SwiftPM binary package (prebuilt framework with a checksum) in the root `Package.swift`, pinned with `exact:`, declared only when the manifest is evaluated on macOS; `scripts/bundle.sh` embeds the framework |
 | System OpenSSH (`/usr/bin/ssh`) | n/a, ships with macOS | `SSHTransport`, `TerminalUI` | executed, not linked |
 
@@ -548,7 +548,7 @@ The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<Con
 
 ### 7.5 Terminal
 
-`TerminalUI` runs `/usr/bin/ssh -tt -o ControlPath=<path from engine> -o ControlMaster=no -o ProxyCommand=/usr/bin/false -o BatchMode=yes -o StrictHostKeyChecking=yes <host>` on a pty in the app process; the engine supplies the full argument list ([protocols.md](protocols.md) section 3.5). The pty must be the child's controlling terminal (`forkpty`), or window-size changes do not arrive. Because it reuses the engine's ControlMaster it needs no second authentication. If the master is gone or refuses the session, `ssh` would otherwise open a connection of its own, also with `BatchMode`; `ProxyCommand=/usr/bin/false` makes that connection fail ([security.md](security.md)). If the connection is not SSH the terminal command is disabled. See [ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md).
+`TerminalUI` runs `/usr/bin/ssh -tt -o ControlPath=<path from engine> -o ControlMaster=no -o ProxyCommand=/usr/bin/false -o BatchMode=yes -o StrictHostKeyChecking=yes … <host>` on a pty in the app process; the engine supplies the full argument list ([protocols.md](protocols.md) section 3.5). The pty must be the child's controlling terminal (`forkpty`), or window-size changes do not arrive. Because it reuses the engine's ControlMaster it needs no second authentication. If the master is gone or refuses the session, `ssh` would otherwise open a connection of its own, also with `BatchMode`; `ProxyCommand=/usr/bin/false` makes that connection fail ([security.md](security.md)). If the connection is not SSH the terminal command is disabled. See [ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md).
 
 ## 8. Persistence
 

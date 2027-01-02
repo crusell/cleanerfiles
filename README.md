@@ -36,8 +36,9 @@ It will need macOS 27 and a Mac with Apple silicon.
 | File commands on this Mac and on servers: copy and move to the other pane (F5, F6; a move within one volume or one server), rename in place, duplicate, new folder, new file, Move to Trash, Delete Immediately after a confirmation, and the context menu | Done |
 | Drag and drop of local items between panes, windows, tabs, the path bar, favourites and other apps, and Copy, Cut, Paste, Move Item Here and Copy Path (a move within one volume); dragging items of a server to other apps, and Copy there | Done; checks at the screen open |
 | Command palette (⇧⌘P): find commands, servers, favourites, recent folders and open tabs by typing, or go to a path | Done; check at the screen open |
-| Settings (⌘,): the window with what can be set so far, in seven tabs, with three presets of shortcuts and shortcuts of your own, the app for editing files on servers, and the list of trusted host keys; terminal comes with that feature | Done; check at the screen open |
+| Settings (⌘,): the window with what can be set so far, in seven tabs, with three presets of shortcuts and shortcuts of your own, the app for editing files on servers, and the list of trusted host keys; terminal comes later | Done; check at the screen open |
 | Edit a file on a server in an app on this Mac (F4): every save is uploaded, and CleanerFiles asks first when the file has changed on the server | Done; check at the screen open |
+| Terminal on a server with SFTP or SCP: Open Terminal Here starts a shell in the folder of the pane over the open connection, without signing in again | Done; check at the screen open |
 | Undo and redo of a move, a rename and Move to Trash on this Mac, 20 steps for each window | Done |
 | Rename Items…: new names for many items of a folder from rules (replace, add, number, change case, date, remove), with a preview that shows conflicts, and one Undo for all on this Mac | Done; check at the screen open |
 | Inspector: the details of the selected items, folder sizes on request, and changes of permissions, tags and the locked flag as jobs of the queue | Done; permissions on a server wait for remote folders in the app |
@@ -90,4 +91,4 @@ open -n build/CleanerFiles.app --args -leftFolder ~/Documents -rightFolder ~/Dow
 
 [MIT](LICENSE) © 2026 Cristoffer Crusell
 
-The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt). It also includes [SwiftNIO](https://github.com/apple/swift-nio) and [our fork of swift-nio-ssl](https://github.com/crusell/swift-nio-ssl), which contains BoringSSL; their licences are in those repositories.
+The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt). It also includes [SwiftNIO](https://github.com/apple/swift-nio) and [our fork of swift-nio-ssl](https://github.com/crusell/swift-nio-ssl), which contains BoringSSL, and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm); their licences are in those repositories.

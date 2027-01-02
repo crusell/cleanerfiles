@@ -40,5 +40,7 @@ final class SSHLink: BackendLink {
 
     func waitForLoss() async -> VFSError { await transport.waitForLoss() }
 
+    func terminalInvocation() async throws -> [String] { try await transport.terminalInvocation() }
+
     func close() async { await transport.disconnect() }
 }

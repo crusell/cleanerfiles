@@ -35,6 +35,8 @@ public struct CommandState: Equatable, Sendable {
         case connectionUnknown
         /// No address that Connect to Server reads says how to connect.
         case noAddress
+        /// Open Terminal Here, on a server that is not reached over SSH.
+        case noShell
         /// The window is too narrow.
         case noRoomForInspector
         /// Open With and Share…, for an item on a server or in an archive.

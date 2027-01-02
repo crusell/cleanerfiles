@@ -55,7 +55,7 @@ Bad:
 - The app process starts `/usr/bin/ssh` itself, so the app, and not only the engine, must be able to reach the ControlPath socket. Both run as the same user without sandbox, so this holds for v1; it would not hold in a sandboxed build.
 - No terminal for FTP, S3 or WebDAV connections, and no local shell in v1.
 - SwiftTerm becomes a dependency to track: it had 111 open issues and pull requests when checked. Its performance comparison with Ghostty is self-reported.
-- The design requires the emulator to implement the accessibility text protocols ([design/design-spec.md](../design/design-spec.md)); SwiftTerm's coverage of them is **unverified** and must be checked when `TerminalUI` is built.
+- SwiftTerm 1.99.6 tells assistive apps nothing (checked in its source, 2027-01-02). `TerminalUI` adds a text area with the text, the selection and their lengths; VoiceOver has not been tried.
 
 ## Spikes
 
@@ -72,6 +72,21 @@ Details: [protocols.md](../protocols.md) section 13.
 
 Not tested: a Developer ID build, sleep and wake. The rest is in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md), "Spike result".
 
+## Dependency check
+
+2027-01-02, SwiftTerm 1.99.6, commit `2ac12e98beadedc67cd56e622285a38f369075b8`:
+
+| Package in its manifest | Licence | With us |
+|---|---|---|
+| SwiftTerm | MIT | Linked into the app |
+| apple/swift-argument-parser 1.8.2 | Apache-2.0 | In `Package.resolved`, for SwiftTerm's own `termcast` tool; not linked |
+| tayloraswift/swift-png | not checked | Not fetched: only for the trait `PortableGraphics`, which we turn off |
+| swiftlang/swift-docc-plugin | not checked | Not fetched: no target uses it |
+
+A build plugin of SwiftTerm runs a small generator at each build, which writes its version and terminal description as source code.
+
+The view calls its delegate on the main actor, also for output that is fed from another thread. Clipboard access has two ways in: OSC 52, which asks the delegate, and the Kitty protocol (OSC 5522), which uses the general pasteboard unless the delegate says that it has no such capability. Ours refuses both.
+
 ## Sources
 
 All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) (section 11).
@@ -82,4 +97,4 @@ All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) (section 11).
 - Ghostty repository and libghostty packaging notes: https://github.com/ghostty-org/ghostty , https://github.com/ghostty-org/ghostty/blob/main/PACKAGING-LIBGHOSTTY.md
 - `libghostty-vt` (latest tag vt-1.1.0): https://lib.ghostty.org/vt/
 - Third-party libghostty SwiftPM package: https://github.com/Lakr233/libghostty-spm
-- **Unverified**: a versioned, stable API for the full libghostty; SwiftTerm's benchmark figures (self-reported); SwiftTerm's accessibility coverage.
+- **Unverified**: a versioned, stable API for the full libghostty; SwiftTerm's benchmark figures (self-reported).

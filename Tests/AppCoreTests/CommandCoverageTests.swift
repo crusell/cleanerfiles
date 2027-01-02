@@ -20,7 +20,7 @@ private enum Effect {
 }
 
 /// Who has to bring the command.
-private enum Owner { case archives, terminal, sync }
+private enum Owner { case archives, sync }
 
 private enum Row {
     case does(Effect)
@@ -32,7 +32,6 @@ private enum Row {
 private func row(_ command: Command) -> Row {
     switch command {
     case .extractHere, .extractToOtherPane: .later(.archives)
-    case .openTerminalHere, .showTerminal: .later(.terminal)
     case .synchroniseFolders, .runSyncPreset: .later(.sync)
 
     case .settings, .hide, .hideOthers, .quit, .newWindow, .connections, .customiseToolbar, .enterFullScreen, .minimise,
@@ -65,7 +64,7 @@ private func row(_ command: Command) -> Row {
     case .bigger, .smaller: .does(.size)
     case .showSidebar: .does(.sidebar)
     case .showInspector, .getInfo: .does(.inspector)
-    case .showTransfers: .does(.panel)
+    case .showTransfers, .showTerminal, .openTerminalHere: .does(.panel)
     case .showTabBar: .does(.tabBar)
     case .equalisePanes: .does(.split)
     case .setViewMode: .does(.viewMode)
@@ -96,6 +95,11 @@ private let all: [Command] = {
         (CommandRow.commands.sorted { $0.key < $1.key }.flatMap(\.value) + menus + Command.contextCommands
         + Command.ofSystem + [.openTransferList("List")]).filter { seen.insert($0).inserted }
 }()
+
+private final class NoScreen: TerminalScreen {
+    func run(_ arguments: [[UInt8]], onEnd: @escaping @MainActor (Int32) -> Void) {}
+    func end() {}
+}
 
 /// A window on /left, where "a" is selected, and /right, with one tab more in the first pane, as the app builds it.
 @MainActor private final class Desk {
@@ -146,7 +150,7 @@ private let all: [Command] = {
                 [CommandRow.someApp]
             } open: { [commands] _, app in
                 commands.append(app.name)
-            }
+            }, makeTerminal: NoScreen.init
         ) { [calls] in calls.append("open \($0.lastPathComponent)") }
         main = windows.window(windows.nextWindow())
         main.didOpen()
@@ -243,7 +247,7 @@ private let all: [Command] = {
         case .sortBy(let key): tab.sort.key = key == .name ? .size : .name
         case .setDensity(let density): window.density = Density.allCases.first { $0 != density }!
         case .setLayout(let layout): window.layout = layout == .single ? .sideBySide : .single
-        case .editInExternalEditor, .disconnect: try await showServer(.connecting, .connected)
+        case .editInExternalEditor, .disconnect, .openTerminalHere: try await showServer(.connecting, .connected)
         case .reconnect: try await showServer(.connecting, .connected, .disconnected(.requested))
         case .startPreparedTransfers, .saveTransferList, .manageTransferLists, .openTransferList:
             let prepared = try #require(window.prepared)

@@ -16,6 +16,8 @@ public final class ConnectionStates {
     /// for `add`.
     @ObservationIgnored
     var onStateChange: ((_ connection: ConnectionID, _ old: ConnectionState, _ new: ConnectionState) -> Void)?
+    /// Called when a connection was `connected` and is not any more, after `onStateChange`.
+    @ObservationIgnored var onLoss: ((ConnectionID) -> Void)?
     @ObservationIgnored var onEngineChange: ((EngineStatus) -> Void)?
 
     /// "Waiting for the background service".
@@ -50,6 +52,7 @@ public final class ConnectionStates {
         states[connection] = state
         if state != old { notices[connection] = nil }
         onStateChange?(connection, old, state)
+        if old == .connected, state != .connected { onLoss?(connection) }
         return true
     }
 
