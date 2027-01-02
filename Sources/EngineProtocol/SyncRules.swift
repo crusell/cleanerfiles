@@ -20,6 +20,8 @@ package enum SkipReason: String, Sendable, CaseIterable {
     case excludedItemAppeared
     /// The user has chosen an action that could lose something, or that is not possible.
     case overrideRefused
+    /// The synced folder has a Trash, and the disk of this item in it has none. The user was told that it goes to the Trash.
+    case noTrash
 }
 
 extension SyncPlanEntry {

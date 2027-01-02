@@ -26,6 +26,18 @@ struct ComparedItem: Sendable {
         exclusions = Exclusions(patterns: sync.exclude, includeHidden: sync.includeHidden)
     }
 
+    private func hasTrash(_ folder: VFSPath) async throws -> Bool {
+        try await fileSystem.capabilities(at: folder).trash
+    }
+
+    /// Whether it goes to the Trash. The app tells the user by the disk of the synced folder, so an item on another disk
+    /// in it is not deleted for good when that one has a Trash.
+    func goesToTrash() async throws -> Bool {
+        if try await hasTrash(location.path.parent ?? location.path) { return true }
+        if try await hasTrash(side.location.path) { throw ConflictOutcome.skipped(.noTrash) }
+        return false
+    }
+
     /// Nil if it is not there. Does not follow a link.
     func look() async throws -> Entry? {
         do {

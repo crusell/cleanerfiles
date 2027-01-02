@@ -161,6 +161,17 @@ struct Unit_App_SyncPreview {
         #expect(shown(preview).count == 7)
     }
 
+    @Test func reviewingDeletionsAgainShowsThoseThatHaveComeSince() throws {
+        let preview = try preview()
+        preview.setAction(.deleteRight, for: [3])
+        preview.onlyDeletions = true
+        preview.setAction(.deleteRight, for: [7])
+        preview.nameFilter = "extra"
+        #expect(shown(preview) == ["extra"])
+        preview.reviewDeletions()
+        #expect(shown(preview) == ["docs", "  same", "extra"] && preview.nameFilter.isEmpty)
+    }
+
     @Test func aReplacementOfAnotherKindIsADeletionToReview() throws {
         let preview = try preview(
             [syncEntry(0, "a", .typeMismatch, left: .file, right: .file, .copyToRight)], .mirror)
@@ -259,8 +270,10 @@ struct Unit_App_SyncPreview {
                 syncEntry(2, "kept/b", .rightOnly, right: .file, .deleteRight),
             ], .mirror)
         preview.setAction(.copyToLeft, for: [1])
+        #expect(preview.overrides.isEmpty, "The left side has no folder for it")
+        preview.setIncluded(false, for: [1])
         preview.setAction(.copyToLeft, for: [0])
-        #expect(preview.counts.copy == 1, "The row that the user has changed is not copied a second time")
+        #expect(preview.counts.copy == 1)
         #expect(
             preview.overrides == [0, 1, 2].map { SyncOverride(entryIndex: $0, action: $0 == 0 ? .copyToLeft : .skip) })
         for id in [1, 2] {
@@ -270,7 +283,7 @@ struct Unit_App_SyncPreview {
             #expect(preview.entry(id).action == .skip)
         }
         preview.setIncluded(true, for: [0])
-        #expect(!preview.isCopiedWithFolder(2) && preview.allowedActions(2) == [.copyToLeft, .deleteRight, .skip])
+        #expect(!preview.isCopiedWithFolder(2) && preview.allowedActions(2) == [.deleteRight, .skip])
         #expect(preview.entry(2).action == .deleteRight)
     }
 

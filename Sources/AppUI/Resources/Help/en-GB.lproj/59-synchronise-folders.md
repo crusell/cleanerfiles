@@ -32,6 +32,7 @@ Each row shows the item on both sides, what will be done and why. The list start
 - Choose another action for a row from its menu: **Copy →**, **Copy ←**, **Delete Left**, **Delete Right** or **Skip**. Only actions that are possible and safe are there.
 - Clear the box of a row to skip it. A conflict starts cleared and is not synchronised until you give it an action.
 - An action on a folder applies to what is in it too, except rows that you have changed yourself. Copy leaves out files that are the same on both sides. Delete does not: it deletes those too, even when the list does not show them. A folder that both sides have stays, without the files.
+- If Mirror keeps a folder that only the destination has, you can copy back the whole folder, but not single items in it.
 - With the keyboard, the Up and Down Arrow keys move, Left and Right close and open a folder, Space checks or clears a row, and Return offers the actions.
 
 A banner says that the folders may have changed if the comparison is more than 10 minutes old, or a connection was lost. Press **Compare Again** to be sure. **Back** returns to the options. The button at the bottom right starts the sync. It says how many items it will copy and replace, or, if something is deleted, how many it will delete. The numbers below the list say the rest.
@@ -39,6 +40,8 @@ A banner says that the folders may have changed if the comparison is more than 1
 ## Deletions and the Trash
 
 What is deleted on this Mac goes to the Trash if **Move deleted items to Trash where possible** is ticked and the disk has one. What is deleted on a server is gone for good.
+
+If another disk without a Trash is mounted inside the folder, what is on it is not deleted. To delete it for good, clear the box and compare again.
 
 Before a sync deletes something for good, and before every Mirror that deletes, CleanerFiles asks. It says how many items are deleted on which side. **Review Deletions** shows only those rows. Return and Esc cancel.
 
@@ -57,6 +60,7 @@ CleanerFiles looks at each item again just before it acts. An item can be skippe
 - It has changed, appeared or disappeared since the folders were compared.
 - A folder now contains an item that the sync leaves alone.
 - The action that you chose is not possible, or could lose something.
+- Its disk has no Trash.
 
 Compare again to deal with what was skipped.
 

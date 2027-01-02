@@ -70,6 +70,8 @@ private struct SyncReview: View {
     let context: SyncWindowContext
 
     @State private var sheet: Sheet?
+    /// Return then belongs to the field, and does not run the sync.
+    @FocusState private var isFiltering: Bool
 
     private func text(_ key: String.LocalizationValue) -> String { SyncWindowTexts.text(key) }
 
@@ -108,7 +110,7 @@ private struct SyncReview: View {
                     confirmation: confirmation,
                     review: {
                         self.sheet = nil
-                        preview.onlyDeletions = true
+                        preview.reviewDeletions()
                     }, cancel: { self.sheet = nil },
                     run: {
                         self.sheet = nil
@@ -150,6 +152,7 @@ private struct SyncReview: View {
             Spacer()
             TextField(text("sync.nameFilter"), text: $preview.nameFilter)
                 .textFieldStyle(.roundedBorder).frame(width: 180).autocorrectionDisabled()
+                .focused($isFiltering)
         }
     }
 
@@ -167,7 +170,7 @@ private struct SyncReview: View {
                     session.run()
                 }
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(isFiltering ? nil : .defaultAction)
             .disabled(!session.canRun)
         }
     }

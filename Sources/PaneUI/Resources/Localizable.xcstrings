@@ -2004,6 +2004,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Look for the item in its folder under a temporary name that begins with .cfm-rename-." } }
       }
     },
+    "transfer.warning.noTrash" : {
+      "comment" : "Transfer panel: warning of an item (noTrash).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not deleted because the disk of the item has no Trash. Turn off moving deleted items to the Trash to delete it for good." } }
+      }
+    },
     "transfer.warning.overrideRefused" : {
       "comment" : "Transfer panel: warning of an item (overrideRefused).",
       "extractionState" : "manual",

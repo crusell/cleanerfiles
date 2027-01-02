@@ -240,6 +240,30 @@ struct Unit_App_SyncWindow {
         try await wait("The job") { fixture.engine.submits.count == 1 }
     }
 
+    @Test("Return in the name filter runs nothing, and outside it runs the sync")
+    func returnInTheFilter() async throws {
+        let fixture = try await SyncFixture()
+        try await fixture.showPreview([SyncSamples.newFile(0), SyncSamples.newFile(1)])
+        let panel = fixture.panel()
+        panel.layoutIfNeeded()
+        func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(field).first
+        }
+        let filter = try #require(panel.contentView.flatMap(field))
+        #expect(panel.makeFirstResponder(filter))
+        // SwiftUI moves the shortcut in a later turn.
+        for _ in 0..<50 { await Task {}.value }
+        panel.pressReturn()
+        for _ in 0..<50 { await Task {}.value }
+        #expect(fixture.engine.submits.isEmpty)
+
+        panel.makeFirstResponder(nil)
+        for _ in 0..<50 { await Task {}.value }
+        panel.pressReturn()
+        try await wait("The job") { fixture.engine.submits.count == 1 }
+    }
+
     @Test("Folders without a difference are in sync, and there is only Done")
     func inSync() async throws {
         let fixture = try await SyncFixture()
@@ -465,7 +489,9 @@ struct Unit_App_SyncWindow {
     func menu() async throws {
         let fixture = try SyncWindowsFixture()
         _ = try await fixture.savePreset("Back\u{202E}up")
-        let menu = NSHostingMenu(rootView: MenuItems(menu: .server, window: fixture.window.model) { _ in })
+        let window = fixture.window.model
+        let menu = NSHostingMenu(
+            rootView: MenuItems(menu: .server, window: window, settings: window.settings) { _ in })
         menu.update()
         let presets = try #require(menu.items.first { $0.title == "Sync Presets" }?.submenu)
         #expect(presets.items.map(\.title) == [VisibleName.isolated("Back\u{202E}up")])

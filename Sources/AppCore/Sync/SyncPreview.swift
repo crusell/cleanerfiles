@@ -157,7 +157,7 @@ import VFS
                         new = .skip
                     } else if isIdentical, action?.isCopy == true {
                         new = planned
-                    } else if let action, tree.entries[index].allows(action) {
+                    } else if let action, tree.allows(action, index) {
                         new = action
                     } else if action == nil || isFolder {
                         new = planned
@@ -188,6 +188,13 @@ import VFS
     }
 
     // MARK: - Rows
+
+    /// Shows everything that Run would delete now, also when deletions show already.
+    public func reviewDeletions() {
+        nameFilter = ""
+        onlyDeletions = false
+        onlyDeletions = true
+    }
 
     public func setExpanded(_ isExpanded: Bool, _ id: Int) {
         if isExpanded { collapsed.remove(id) } else { collapsed.insert(id) }
@@ -242,8 +249,8 @@ struct SyncTree: Sendable {
 
         init(rawValue: UInt8) { self.rawValue = rawValue }
 
-        init(_ entry: SyncPlanEntry) {
-            rawValue = Self.all.indices.reduce(0) { $0 | (entry.allows(Self.all[$1]) ? 1 << $1 : 0) }
+        init(where isAllowed: (SyncPlanEntry.Action) -> Bool) {
+            rawValue = Self.all.indices.reduce(0) { $0 | (isAllowed(Self.all[$1]) ? 1 << $1 : 0) }
         }
 
         var actions: [SyncPlanEntry.Action] { Self.all.indices.filter { rawValue & 1 << $0 != 0 }.map { Self.all[$0] } }
@@ -309,7 +316,9 @@ struct SyncTree: Sendable {
             if let inside = children[index] { next += inside.sorted(by: precedes).reversed() }
         }
 
-        var allowed = entries.map { Allowed($0) }
+        var allowed = entries.indices.map { index in
+            Allowed { Self.allows($0, entries[index], in: parents[index].map { entries[$0] }) }
+        }
         var ends = Array(1..<(order.count + 1))
         for index in order.reversed() {
             guard let parent = parents[index] else { continue }
@@ -333,6 +342,23 @@ struct SyncTree: Sendable {
         tally = SyncTally(entries)
         hasLeft = entries.contains { $0.left != nil }
         hasRight = entries.contains { $0.right != nil }
+    }
+
+    func allows(_ action: SyncPlanEntry.Action, _ index: Int) -> Bool {
+        Self.allows(action, entries[index], in: parents[index].map { entries[$0] })
+    }
+
+    /// What is in a folder that only one side has, because Mirror keeps it, cannot be copied without the folder.
+    private static func allows(
+        _ action: SyncPlanEntry.Action, _ entry: SyncPlanEntry, in folder: SyncPlanEntry?
+    ) -> Bool {
+        guard entry.allows(action) else { return false }
+        guard let folder else { return true }
+        return switch action {
+        case .copyToLeft: folder.left?.kind == .directory
+        case .copyToRight: folder.right?.kind == .directory
+        case .deleteLeft, .deleteRight, .skip: true
+        }
     }
 
     /// Those that match, with the folders above them.

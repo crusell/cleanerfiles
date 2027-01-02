@@ -211,6 +211,8 @@ private struct Attempt {
         } else {
             items = try await target.check(seen)
         }
+        // Before anything is saved.
+        let goesToTrash = toTrash ? try await target.goesToTrash() : false
         let isDirectory = seen.kind == .directory
         if isDirectory {
             // Somebody is changing it.
@@ -226,7 +228,7 @@ private struct Attempt {
         }
         try work.control.throwIfStopped()
         let path = target.location.path
-        guard toTrash, try await target.fileSystem.capabilities(at: path.parent ?? path).trash else {
+        guard goesToTrash else {
             try await target.remove(items, isDirectory: isDirectory)
             return nil
         }

@@ -451,6 +451,24 @@ struct Unit_Sync_Execution {
         #expect(sides.left.hooks.calls.values.allSatisfy { !$0.isPermanentRemoval })
     }
 
+    /// The app has said that it goes to the Trash, because the synced folder has one.
+    @Test(arguments: [true, false]) func whatIsOnAnotherDiskWithoutATrashIsNotDeletedForGood(
+        _ trashes: Bool
+    ) async throws {
+        var sides = try await Synced(
+            [folder("disk", [file("gone"), file("kind")]), file("old")],
+            [folder("disk", [folder("kind", [file("y")])])], .mirror, .rightToLeft, trashes: trashes)
+        sides.left.diskWithoutTrash = "disk"
+        let outcome = try await sides.execute(sides.compared())
+        let noTrash = [SkipReason.noTrash.rawValue]
+        #expect(outcome.skipped == (trashes ? ["disk/gone": noTrash, "disk/kind": noTrash] : [:]))
+        let held = try await sides.left.held()
+        #expect((held["disk/gone"] != nil) == trashes)
+        #expect((held["disk/kind"] == .folder) != trashes)
+        #expect(held["old"] == nil)
+        #expect(sides.left.hooks.calls.values.contains { $0.isPermanentRemoval } != trashes)
+    }
+
     @Test func withoutATrashALocalDeletionIsForGood() async throws {
         let sides = try await Synced(
             [folder("old", [file("x")])], [], .mirror, .rightToLeft, leftCapabilities: Synced.server)

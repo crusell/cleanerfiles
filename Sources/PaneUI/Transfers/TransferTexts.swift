@@ -163,6 +163,11 @@ public enum TransferWarningText {
             text(
                 "transfer.warning.overrideRefused",
                 "Skipped because the chosen action is not possible, or could lose something.")
+        case "noTrash":
+            text(
+                "transfer.warning.noTrash",
+                "Not deleted because the disk of the item has no Trash. Turn off moving deleted items to the Trash to delete it for good."
+            )
         default: nil
         }
     }

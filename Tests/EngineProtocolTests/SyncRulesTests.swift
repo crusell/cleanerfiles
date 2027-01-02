@@ -114,7 +114,7 @@ struct Unit_Sync_Rules {
             ])
         #expect(
             SkipReason.allCases.map(\.rawValue) == [
-                "changedSinceComparison", "excludedItemAppeared", "overrideRefused",
+                "changedSinceComparison", "excludedItemAppeared", "overrideRefused", "noTrash",
             ])
     }
 }

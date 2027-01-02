@@ -85,6 +85,8 @@ struct SyncedSide: FileSystem {
     let hooks = SideHooks()
     /// What the server makes of a listing.
     var listed: @Sendable ([Entry]) -> [Entry] = { $0 }
+    /// A folder that is another disk, one without a Trash.
+    var diskWithoutTrash: String?
 
     init(_ id: FileSystemID, _ nodes: [TreeNode], _ capabilities: Capabilities) async throws {
         tree = InMemoryFileSystem(id: id)
@@ -108,7 +110,13 @@ struct SyncedSide: FileSystem {
         path.components.dropFirst(Self.root.components.count).map(\.display).joined(separator: "/")
     }
 
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await view.capabilities(at: path) }
+    func capabilities(at path: VFSPath) async throws -> Capabilities {
+        var capabilities = try await view.capabilities(at: path)
+        if let disk = diskWithoutTrash, name(path) == disk || name(path).hasPrefix(disk + "/") {
+            capabilities.trash = false
+        }
+        return capabilities
+    }
     func makeName(_ display: String) async throws -> FileName { try await view.makeName(display) }
     func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
         let (batches, call) = (view.list(directory), SideCall.list(name(directory)))
