@@ -45,8 +45,7 @@ struct TypedLine {
     mutating func read(_ mark: PromptReader.Mark) -> Bool {
         switch mark {
         case .commandStart:
-            // Without a Return that we know, some other key entered the line.
-            if !isEntered { line = .empty }
+            // What is typed since Return stays: it is for the next prompt.
             (isEntered, isRunning, reportsCommands) = (false, true, true)
             return false
         case .commandEnd:
@@ -60,11 +59,9 @@ struct TypedLine {
         }
     }
 
-    /// A key that ends a line, in the other ways in which it can be sent: `ESC [ 99 ; 5 u` is ^C in the keyboard protocol
-    /// of Kitty, and `ESC O M` is Enter on the keypad. The key can have a second and a third code, the last that of the
-    /// same key on a US keyboard.
+    /// A key that ends a line, in the keyboard protocol of Kitty: `ESC [ 99 ; 5 u` is ^C. The key can have a second and a
+    /// third code, the last that of the same key on a US keyboard.
     private static func key(_ bytes: ArraySlice<UInt8>) -> UInt8? {
-        if bytes.elementsEqual([0x1B, 0x4F, 0x4D]) { return 0x0D }
         guard bytes.starts(with: [0x1B, 0x5B]), bytes.last == UInt8(ascii: "u") else { return nil }
         let fields = bytes.dropFirst(2).dropLast().split(separator: UInt8(ascii: ";"), omittingEmptySubsequences: false)
             .map { $0.split(separator: UInt8(ascii: ":")).map { Int(String(decoding: $0, as: UTF8.self)) } }

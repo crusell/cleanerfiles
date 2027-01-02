@@ -397,10 +397,22 @@ struct Unit_App_TerminalPolicy {
         // It can also have been a shell inside this one that reported its commands.
         #expect(comesBack(after: "ls\r"))
 
-        // A command that was entered with a key that we do not know.
+        // ^O runs the line and puts the next one of the history at the prompt.
         type("ls\u{F}")
         test.show(Self.start + Self.end + Self.prompt)
+        #expect(!isAtPrompt)
+        type("\r")
+        test.show(Self.start + Self.end + Self.prompt)
         #expect(isAtPrompt)
+
+        // A line and a half, typed while a command runs.
+        type("sleep 5\r")
+        test.show(Self.start)
+        type("pwd\rgi")
+        test.show(Self.end + Self.prompt)
+        #expect(!isAtPrompt)
+        test.show(Self.start + Self.end + Self.prompt)
+        #expect(!isAtPrompt)
 
         // Typed between Return and the report that the command runs.
         type("ls\rgi")
@@ -430,8 +442,8 @@ struct Unit_App_TerminalPolicy {
         #expect(!comesBack(after: "\u{1B}[99;3u"))
         #expect(comesBack(after: "\u{3}"))
         #expect(!comesBack(after: "\u{1B}[97;5u"))
-        // Return with caps lock, and Enter of the keypad in both ways.
-        for key in ["\u{1B}[13;65u", "\u{1B}[57414u", "\u{1B}OM"] {
+        // Return with caps lock, and Enter of the keypad.
+        for key in ["\u{1B}[13;65u", "\u{1B}[57414u"] {
             #expect(comesBack(after: "ls", key), "\(key.debugDescription)")
         }
     }

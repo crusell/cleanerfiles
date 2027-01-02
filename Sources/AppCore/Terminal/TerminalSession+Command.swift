@@ -43,7 +43,8 @@ extension TerminalSession {
     /// itself (OSC 133), unless it does already. bash before 4.4 cannot report commands.
     ///
     /// A login file that sets PROMPT_COMMAND anew takes this away, and then bash starts as it would without it, except that
-    /// the new value stays in the environment. One that adds to it keeps what it added. One that the server itself has in
+    /// the new value stays in the environment. One that adds to it keeps what it added, which finds the
+    /// exit status of the last command, unless it stands in one command with this. One that the server itself has in
     /// the environment comes after this, and the number then has an `x`. Another bash that a login file starts only
     /// forgets all this. `__cfm_prompt` stays in PROMPT_COMMAND only if something else there can set PS1 anew, no
     /// DEBUG trap would hear of it, and it does not go on to other shells in the environment.
@@ -63,9 +64,13 @@ extension TerminalSession {
             if [[ $flags != *r* ]]; then
             export -n PROMPT_COMMAND;
             if [[ $PROMPT_COMMAND == *': cfm-begin;'* ]]; then
-            local rest=${PROMPT_COMMAND##*': cfm-end'};
+            local before=${PROMPT_COMMAND%%': cfm-begin;'*} rest=${PROMPT_COMMAND##*': cfm-end'};
+            while [[ $before == *[$' \t'] ]]; do before=${before%?}; done;
+            while [[ $rest == [$' \t']* ]]; do rest=${rest#?}; done;
+            if [[ ( -z $before || $before == *[$'\n;'] ) && ( -z $rest || $rest == [$'\n;']* ) ]]; then
             while [[ $rest == [$' \t\n;']* ]]; do rest=${rest#?}; done;
-            PROMPT_COMMAND=${PROMPT_COMMAND%%': cfm-begin;'*}$rest;
+            PROMPT_COMMAND=$before$rest;
+            else PROMPT_COMMAND="$before : $rest"; fi;
             fi;
             if [[ $1 == *x ]]; then export PROMPT_COMMAND;
             elif [[ -z $PROMPT_COMMAND && $flags != *a* ]]; then unset PROMPT_COMMAND; fi;

@@ -22,6 +22,8 @@ struct Unit_App_TerminalShells {
             "PS1='\\[\\e]133;A;user=1\\a\\]$ '",
             "set -u",
             "KEEP=$PROMPT_COMMAND; pre() { eval \"$KEEP\"; echo x >> ~/hook; }; PROMPT_COMMAND=pre",
+            "PROMPT_COMMAND=\"{ $PROMPT_COMMAND; } 2>/dev/null; echo x >> ~/hook\"",
+            "PROMPT_COMMAND=\"$PROMPT_COMMAND && echo x >> ~/hook\"",
             "foo2() { echo $? >> ~/hook; }; PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND; }foo2\"",
         ])
     func bash(_ line: String) async throws {
@@ -39,6 +41,7 @@ struct Unit_App_TerminalShells {
         // Three commands so far, and this one.
         #expect(try await test.answer("history | grep -c .") == "4")
         if line.contains("hook"), !line.contains("+=") { #expect(test.hasFile("hook")) }
+        #expect(!test.text.contains("syntax error"))
         if line.contains("echo $?") {
             _ = try await test.answer("false")
             test.type("false\r")
