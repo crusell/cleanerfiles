@@ -11,15 +11,26 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
-    /// Only SwiftUI can open a window, and the app delegate has no environment.
-    private func connectNewWindow() {
+    /// Only SwiftUI can open a window, and neither the app delegate nor a window model has the environment.
+    private func connectWindows() {
         windows.onNewWindow = { [openWindow, weak windows] in
             if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
+        }
+        windows.onAppCommand = { [help, openWindow, openSettings] command in
+            switch command {
+            case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
+            case .help, .keyboardShortcuts:
+                help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
+                openWindow(id: HelpWindow.sceneID)
+            case .connections: openWindow(id: ConnectionsWindow.sceneID)
+            case .settings: openSettings()
+            default: break
+            }
         }
     }
 
     var body: some Commands {
-        let _ = connectNewWindow()
+        let _ = connectWindows()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.
@@ -46,20 +57,10 @@ struct AppCommands: Commands {
 
     private func perform(_ command: Command) {
         switch command {
-        case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
-        case .help, .keyboardShortcuts:
-            help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
-            openWindow(id: HelpWindow.sceneID)
-        case .connections: openWindow(id: ConnectionsWindow.sceneID)
-        case .settings: openSettings()
+        case _ where window != nil: window?.perform(command)
         // Another window, such as the About panel, has no model.
-        case .closeTab where window == nil, .closeWindow where window == nil:
-            NSApplication.shared.keyWindow?.performClose(nil)
-        case .showTransfers:
-            window?.perform(command)
-            // The panel that a key opens takes the focus (ui.md section 3.4).
-            if window?.bottomPanel.tab != nil { window?.bottomPanelHasFocus = true }
-        default: window?.perform(command)
+        case .closeTab, .closeWindow: NSApplication.shared.keyWindow?.performClose(nil)
+        default: windows.onAppCommand?(command)
         }
     }
 }

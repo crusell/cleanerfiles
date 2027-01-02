@@ -208,6 +208,8 @@ public final class MainWindows {
     }
     /// Opens another window, or the first one if that is not there yet.
     public var onNewWindow: (() -> Void)?
+    /// Carries out a command that is for the app and not for one window. Set as `onNewWindow` is.
+    public var onAppCommand: ((Command) -> Void)?
     private var hasOpenedWindow = false
     /// An app that has just been launched opens a window by itself. Whether SwiftUI does so for a service too is not
     /// documented.
@@ -300,6 +302,7 @@ public final class MainWindows {
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }
         window.model.folderSizes = folderSizes
+        window.model.onAppCommand = { [weak self] in self?.onAppCommand?($0) }
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)

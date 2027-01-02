@@ -59,4 +59,5 @@ Prepared transfers have a choice of their own. Files that you drag to another ap
 - Click a shortcut and press the new one. Esc ends this without a change. The plus button adds one more shortcut, and the cross beside a shortcut removes it. A menu shows the first one. The others work while the keyboard is in the list of files.
 - If another command has the shortcut, CleanerFiles says which. **Replace** takes it from that command.
 - Some shortcuts cannot be used: those that macOS needs, letters without **Command** or **Control**, and the arrow keys by themselves. Shortcuts that macOS gives every app, such as the one of Copy, cannot be changed here.
+- This Help names the shortcuts of the preset **CleanerFiles**. Those that count now are in **Help › Keyboard Shortcuts**.
 - **Restore Defaults** brings back the preset **CleanerFiles** and removes all your changes.

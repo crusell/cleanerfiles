@@ -272,9 +272,9 @@ struct Unit_App_WindowModel {
         #expect(window.bottomPanel.tab == .transfers)
         #expect(window.state(of: .showTransfers) == CommandState(isChecked: true))
         #expect(focused == 0)
+        #expect(window.bottomPanelHasFocus, "The panel that opens takes the focus")
 
         window.bottomPanel.height = 300
-        window.bottomPanelHasFocus = true
         window.perform(.showTransfers)
         #expect(window.bottomPanel == BottomPanelState(height: 300))
         #expect(!window.bottomPanelHasFocus)
@@ -303,7 +303,7 @@ struct Unit_App_WindowModel {
             if window.bottomPanelHasFocus { return "panel" }
             return window.activePane == .first ? "first" : "second"
         }
-        window.perform(.showTransfers)
+        window.bottomPanel.tab = .transfers
         #expect(
             (1...5).map { _ in move(.focusNextRegion) } == ["second", "panel", nil, "first", "second"])
         #expect((1...4).map { _ in move(.focusPreviousRegion) } == ["first", nil, "panel", "second"])

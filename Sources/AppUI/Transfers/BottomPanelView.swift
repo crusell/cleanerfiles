@@ -280,13 +280,20 @@ struct TransfersBannerView: View {
 
 struct TransfersEmptyState: View {
     static var title: String { String(localized: "transfers.empty.title", bundle: .module) }
-    static var text: String { String(localized: "transfers.empty.text", bundle: .module) }
+    static func text(_ shortcuts: KeyBindingTable) -> String {
+        guard let keys = shortcuts.chords(for: .copyToOtherPane).first?.symbols else {
+            return String(localized: "transfers.empty.text", bundle: .module)
+        }
+        return String(localized: "transfers.empty.textWithKeys \(keys)", bundle: .module)
+    }
+
+    let shortcuts: KeyBindingTable
 
     var body: some View {
         ContentUnavailableView {
             Label(Self.title, systemImage: "arrow.up.arrow.down")
         } description: {
-            Text(Self.text)
+            Text(Self.text(shortcuts))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -301,7 +308,8 @@ private struct TransfersContent: View {
             TransfersTable(model: model, filter: model.filter, hasFocus: model.window.model.bottomPanelHasFocus)
             // Nothing before the queue has been read.
             if model.transfers.hasLoaded, model.transfers.count(.all) == 0 {
-                TransfersEmptyState().background(Color(nsColor: .controlBackgroundColor))
+                TransfersEmptyState(shortcuts: model.window.model.settings.shortcuts)
+                    .background(Color(nsColor: .controlBackgroundColor))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

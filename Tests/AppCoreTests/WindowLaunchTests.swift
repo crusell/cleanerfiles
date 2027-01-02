@@ -203,4 +203,15 @@ struct Unit_App_WindowLaunch {
         #expect(window.model.panes.first.tabs.count == 1)
         #expect(window.model.panes.first.currentTab.search == nil)
     }
+
+    @Test("A window hands a command that is for the app to the app, also one that is set after the window was made")
+    func appCommands() throws {
+        let windows = MainWindows(arguments: [], services: testServices(files, home: try path("home"))) { _ in }
+        let window = windows.window(UUID())
+        let performed = Recorder<Command>()
+        windows.onAppCommand = { performed.append($0) }
+        let commands: [Command] = [.newWindow, .connections, .settings, .help, .keyboardShortcuts]
+        commands.forEach(window.model.perform)
+        #expect(performed.values == commands)
+    }
 }

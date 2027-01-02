@@ -142,10 +142,7 @@ struct PromptBanner: View {
             Button(Command.reconnect.title, action: reconnect)
         case .offline:
             Button(Command.reconnect.title, action: reconnect)
-            Button(Command.showTransfers.title) {
-                window.perform(.showTransfers)
-                if window.bottomPanel.tab != nil { window.bottomPanelHasFocus = true }
-            }
+            Button(Command.showTransfers.title) { window.perform(.showTransfers) }
         case .stopped:
             Button(String(localized: "state.error.tryAgain", bundle: .module), action: reconnect)
         case .attention:

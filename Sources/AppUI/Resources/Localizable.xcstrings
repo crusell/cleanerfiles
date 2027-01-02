@@ -5391,10 +5391,17 @@
       }
     },
     "transfers.empty.text" : {
-      "comment" : "Empty transfers panel.",
+      "comment" : "Text of the transfer panel without transfers, when Copy to Other Pane has no shortcut.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5, or drag them across." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane, or drag them across." } }
+      }
+    },
+    "transfers.empty.textWithKeys %@" : {
+      "comment" : "Text of the transfer panel without transfers. The argument is the shortcut of Copy to Other Pane, such as F5.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with %@, or drag them across." } }
       }
     },
     "transfers.empty.title" : {
