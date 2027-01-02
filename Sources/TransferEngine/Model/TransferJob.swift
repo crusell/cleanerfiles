@@ -80,6 +80,7 @@ package struct TransferItem: Sendable, Equatable {
         step = details.step
         sourceSnapshot = details.sourceSnapshot
         item.resultPath = details.resultPath
+        item.resultSnapshot = details.resultSnapshot
         item.wasServerSide = details.wasServerSide
         item.previousAttributes = details.previousAttributes
         item.warnings = details.warnings

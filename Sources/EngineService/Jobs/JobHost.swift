@@ -64,14 +64,19 @@ final class JobHost: Sendable {
     let submittedPlans = SubmittedPlans()
     private let sessions: any SessionProvider
     private let clock: EngineClock
+    private let cache: @Sendable () -> FileCache?
     private let activeFileSystemsChanged: @Sendable () -> Void
     private let state = Mutex(State())
 
     /// `activeFileSystemsChanged` is called when `fileSystemsOfActiveJobs()` has another answer, from any thread. The
     /// lock of `EngineSession` or `IdleExit` can be held then, so it must return at once.
-    init(sessions: any SessionProvider, clock: EngineClock, activeFileSystemsChanged: @escaping @Sendable () -> Void) {
+    init(
+        sessions: any SessionProvider, clock: EngineClock, cache: @escaping @Sendable () -> FileCache?,
+        activeFileSystemsChanged: @escaping @Sendable () -> Void
+    ) {
         self.sessions = sessions
         self.clock = clock
+        self.cache = cache
         self.activeFileSystemsChanged = activeFileSystemsChanged
     }
 
@@ -119,7 +124,7 @@ final class JobHost: Sendable {
                 directory: directory,
                 engineBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                 systemBootedAt: SystemBoot.date(), sessions: sessions,
-                settings: state.withLock { $0.settings }, clock: clock, performer: SyncPerformer(),
+                settings: state.withLock { $0.settings }, clock: clock, performer: CachePerformer(cache: cache),
                 // The queue must not keep the host.
                 onConflict: { [weak self] in self?.send(.conflictRaised($0)) },
                 onEvent: { [weak self] event in

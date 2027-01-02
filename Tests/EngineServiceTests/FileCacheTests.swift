@@ -213,6 +213,28 @@ final class Unit_Engine_Cache: Sendable {
         #expect(FileManager.default.fileExists(atPath: file.path) == !hasMoved, "Only the edit is unsent")
     }
 
+    @Test func aSaveDuringTheUploadStaysUnsent() async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", purpose: .edit, from: cache)
+        let url = URL(filePath: file.path)
+        func stamp(_ date: Int64, _ text: String) throws -> Snapshot {
+            try Data(text.utf8).write(to: url)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: TimeInterval(date))], ofItemAtPath: file.path)
+            return Snapshot(
+                size: UInt64(text.utf8.count),
+                modified: Timestamp(seconds: date, nanoseconds: 0, precision: .nanosecond, zoneKnown: true), etag: nil)
+        }
+        let first = try stamp(1000, "first")
+        let second = try stamp(2000, "other")
+        try await cache.noteUpload(of: try location("a"), sent: first, snapshot: first)
+        try await cache.remove(try location("a"), for: .edit)
+        #expect(isThere(file))
+        try await cache.noteUpload(of: try location("a"), sent: second, snapshot: second)
+        try await cache.remove(try location("a"), for: .edit)
+        #expect(!isThere(file))
+    }
+
     @Test func whatIsPreviewedAndEditedIsNotEvicted() async throws {
         let cache = makeCache()
         let file = try await fetch("a", size: 60, from: cache)

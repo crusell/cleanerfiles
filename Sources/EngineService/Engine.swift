@@ -50,7 +50,8 @@ final class Engine: Sendable {
                 return try backends.makeLink(for: spec, context)
             })
         jobs = JobHost(
-            sessions: pools, clock: clock, activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })
+            sessions: pools, clock: clock, cache: { [greeting] in greeting.cache.withLock { $0 } },
+            activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })
         // `jobs` holds the pools.
         pools.observe(
             statusChanged: { [weak jobs] in jobs?.sessionsChanged() },

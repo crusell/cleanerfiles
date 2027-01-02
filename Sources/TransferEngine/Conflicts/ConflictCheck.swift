@@ -23,6 +23,8 @@ struct ConflictCheck: Sendable {
     /// What to do with `existing`, which has the name that the item is to get. `conflict` is the item's, as it is now:
     /// a decision counts only for the kind that it was made for.
     func resolution(onto existing: Entry, _ conflict: JobItem.ItemConflict?) async throws -> Resolution {
+        // `ItemCopy` has judged it already.
+        if work.edit != nil { return .replace(ifNewer: false) }
         // Keep both was decided before, and somebody else has taken the name since.
         if work.item.item.resultPath != nil { throw try await Self.keepBoth(work, on: destination) }
 
@@ -48,7 +50,7 @@ struct ConflictCheck: Sendable {
     func canContinue(_ existing: Entry, _ details: ItemDetails) async throws -> Bool {
         let item = work.item
         // After a crash its end can be missing or wrong.
-        guard !details.distrustsPartialData,
+        guard !details.distrustsPartialData, work.edit == nil,
             action(for: .fileExists, details.conflict?.decision(for: .fileExists), .undetermined) == .resume,
             item.item.action == .copy,
             !item.removeSourceAfter, item.item.resultPath == nil, source.kind == .file, existing.kind == .file,

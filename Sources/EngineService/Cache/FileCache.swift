@@ -43,6 +43,13 @@ actor FileCache {
         var size: UInt64
         var modified: Date
 
+        /// Nil without a size or a date.
+        init?(_ snapshot: Snapshot) {
+            guard let size = snapshot.size, let modified = snapshot.modified else { return nil }
+            self.size = size
+            self.modified = Self.date(Int(modified.seconds), Int(modified.nanoseconds))
+        }
+
         /// Nil if no regular file is there.
         init?(_ file: URL) {
             var status = stat()
@@ -50,9 +57,11 @@ actor FileCache {
                 return nil
             }
             size = UInt64(clamping: status.st_size)
-            modified = Date(
-                timeIntervalSince1970: Double(status.st_mtimespec.tv_sec)
-                    + Double(status.st_mtimespec.tv_nsec) / 1_000_000_000)
+            modified = Self.date(status.st_mtimespec.tv_sec, status.st_mtimespec.tv_nsec)
+        }
+
+        private static func date(_ seconds: Int, _ nanoseconds: Int) -> Date {
+            Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1_000_000_000)
         }
     }
 
@@ -167,6 +176,18 @@ actor FileCache {
             if copy.size != size { _ = evict(for: 0, cap: cap) }
             return CachedFile(path: file.path(percentEncoded: false), snapshot: snapshot)
         }
+    }
+
+    /// Notes that the edit copy of `location` has been uploaded. `sent` is the copy from before it was read, so that a later
+    /// save stays unsent, and `snapshot` what the server has now.
+    ///
+    /// Does not wait for its turn: a fetch that has it can wait for the slot of the upload.
+    func noteUpload(of location: Location, sent: Snapshot, snapshot: Snapshot) throws {
+        guard let sent = Copy(sent), var entry = entry(in: try place(of: location).folder), entry.isEdited else {
+            return
+        }
+        (entry.record.snapshot, entry.record.copy) = (snapshot, sent)
+        try write(entry.record, in: entry.folder)
     }
 
     /// Takes the purpose away, and the file when none is left. Nothing is an error: what is not there is what was wanted.
