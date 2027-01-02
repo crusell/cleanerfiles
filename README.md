@@ -88,6 +88,7 @@ open -n build/CleanerFiles.app --args -leftFolder ~/Documents -rightFolder ~/Dow
 | `scripts/test-fault` | Runs the fault tests against those servers and repeats a failed test once |
 | `scripts/test-cloud` | Runs the S3 tests against your own test bucket at AWS or Backblaze B2 |
 | `scripts/lint` | Checks the formatting |
+| `scripts/release.sh --no-notarize` | Rehearses a release: a zip and a disk image in `build/release/`. Real releases are described in [Releasing](docs/RELEASING.md) |
 
 `bundle.sh` signs with the identity `Apple Development`. Set `CODESIGN_IDENTITY` to use another one, or to `-` to sign ad hoc. All commands are in [Testing](docs/testing.md).
 
