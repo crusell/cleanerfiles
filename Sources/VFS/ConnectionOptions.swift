@@ -14,6 +14,9 @@ public enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// S3 and WebDAV: an endpoint or URL takes the place of host and port.
+    public var isAddressedByURL: Bool { self == .s3 || self == .webdav }
+
     /// macOS mounts the share, and there is no backend (ADR 0020).
     public var isMountedBySystem: Bool { self == .smb }
 
@@ -115,8 +118,8 @@ public enum ConnectionOptions: Hashable, Sendable {
     case smb(SMBOptions)
     /// For `ftp`, `ftpsExplicit` and `ftpsImplicit`.
     case ftp(FTPOptions)
-    /// S3 and WebDAV, until M6-T14 adds their records.
-    case none
+    case s3(S3Options)
+    case webdav(WebDAVOptions)
 
     public static func defaults(for protocol: ConnectionProtocol) -> ConnectionOptions {
         switch `protocol` {
@@ -124,7 +127,8 @@ public enum ConnectionOptions: Hashable, Sendable {
         case .scp: .scp(SSHOptions())
         case .smb: .smb(SMBOptions())
         case .ftp, .ftpsExplicit, .ftpsImplicit: .ftp(FTPOptions())
-        case .s3, .webdav: .none
+        case .s3: .s3(S3Options())
+        case .webdav: .webdav(WebDAVOptions())
         }
     }
 
@@ -133,12 +137,22 @@ public enum ConnectionOptions: Hashable, Sendable {
         switch self {
         case .sftp(let options): options.ssh
         case .scp(let options): options
-        case .smb, .ftp, .none: nil
+        case .smb, .ftp, .s3, .webdav: nil
         }
     }
 
     /// nil for a protocol that is not FTP.
     public var ftp: FTPOptions? {
         if case .ftp(let options) = self { options } else { nil }
+    }
+
+    /// nil for a protocol that is not S3.
+    public var s3: S3Options? {
+        if case .s3(let options) = self { options } else { nil }
+    }
+
+    /// nil for a protocol that is not WebDAV.
+    public var webdav: WebDAVOptions? {
+        if case .webdav(let options) = self { options } else { nil }
     }
 }

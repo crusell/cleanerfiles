@@ -33,7 +33,7 @@ Select items and choose **Edit › Copy** or **Edit › Cut**. Show the folder t
 - Items that you copy on a server can be pasted in CleanerFiles, but not in the Finder. Drag them there instead.
 - **Edit › Move Item Here** always moves what is on the pasteboard.
 - **Edit › Copy Path** puts the paths of the selected items on the pasteboard as text.
-- **Edit › Copy URL** does the same with their addresses. The address of an item on a server works in **Server › Connect to Server…** and never holds a password.
+- **Edit › Copy URL** does the same with their addresses. The address of an item on a server works in **Server › Connect to Server…** and never holds a password. Of S3 stores only Amazon S3 has such addresses, and only inside a bucket.
 - Press Esc to end a cut. Anything else that is copied, in any app, ends it too.
 
 Cut, Paste and Move Item Here work in folders on a server too. A move between two volumes, two servers, or this Mac and a server is refused, because CleanerFiles would have to copy and then delete, and folders would lose their tags, extended attributes, access control lists and creation dates on the way.

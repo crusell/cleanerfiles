@@ -139,7 +139,7 @@ extension VFSPath {
     }
 }
 
-private func connectToS3(_ id: FileSystemID) async throws -> S3FileSystem {
+func connectToS3(_ id: FileSystemID) async throws -> S3FileSystem {
     let address = try #require(TestEndpoints.current.value(for: TestServer.s3Main.key))
     let port = try #require(address.split(separator: ":").last)
     var configuration = S3Configuration(
@@ -152,7 +152,7 @@ private func connectToS3(_ id: FileSystemID) async throws -> S3FileSystem {
 
 /// By key, as `removeObjects` of the S3 tests: SeaweedFS goes on listing a folder without objects, so that a walk
 /// through the folders fails.
-private func removeKeys(_ client: S3Client, in folder: VFSPath) async throws {
+func removeKeys(_ client: S3Client, in folder: VFSPath) async throws {
     let place = try #require(Place(folder))
     var keys: [Data] = []
     var token: String?

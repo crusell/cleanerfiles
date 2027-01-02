@@ -4,18 +4,26 @@ When CleanerFiles logs in to a server, it may ask you for a secret, or ask wheth
 
 ## Before a password goes unencrypted
 
-Plain FTP sends your password as it is. Before the first time, before CleanerFiles reads it from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
+Plain FTP, and WebDAV with a URL that begins with `http://`, send your password as it is. S3 with an `http://` endpoint sends no secret key, but your files and requests travel unencrypted. Before the first time, before CleanerFiles reads the password or secret key from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
 
 - **Cancel** does not connect. **Return** and **Esc** choose it.
 - **Connect Anyway** goes on with the login.
 
-For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about. You can turn this warning off in **CleanerFiles › Settings…**.
+For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, or the URL or endpoint, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about. You can turn this warning off in **CleanerFiles › Settings…**.
 
 ## Passwords and key passphrases
 
 Type the password of your account, or the passphrase that protects your key file, and choose **Connect**. **Cancel** ends the attempt. If the server does not accept what you typed, you are asked again.
 
 The server may also ask a question of its own, for example for a one-time code. The sheet shows the server's words in quotation marks. Type the answer and choose **Continue**. A code is never kept: you type it each time.
+
+## S3 keys
+
+An S3 connection asks for its **Secret Key**. The sheet shows the **Access Key ID** that it belongs to. With **Ask for a session token** on, it also asks for the **Session Token** of temporary keys. The secret key can be remembered in the Keychain, the session token never: it is asked for each time you connect. When temporary keys expire while you work, the connection ends, and the next connect asks for new keys.
+
+## WebDAV servers that ask later
+
+Some WebDAV servers let everybody read, and ask for a password only when you change something. CleanerFiles then asks once, when you first make a change, unless the Keychain has the password. The question waits for **Review**, and it offers no **Remember in Keychain**, because a password is remembered only when it has led to a connection. If the server refuses the password, connect again to be asked once more.
 
 ## Remember in Keychain
 

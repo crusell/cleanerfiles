@@ -70,9 +70,8 @@ struct Unit_VFS_ConnectionSpec {
         for ftp in [ConnectionProtocol.ftp, .ftpsExplicit, .ftpsImplicit] {
             #expect(ConnectionSpec(protocol: ftp, host: "h").options == .ftp(FTPOptions()))
         }
-        for other in [ConnectionProtocol.s3, .webdav] {
-            #expect(ConnectionSpec(protocol: other, host: "h").options == .none)
-        }
+        #expect(ConnectionSpec(protocol: .s3, host: "h").options == .s3(S3Options()))
+        #expect(ConnectionSpec(protocol: .webdav, host: "h").options == .webdav(WebDAVOptions()))
     }
 
     @Test("The FTP options have the names and defaults of protocols.md section 6.9")
@@ -116,7 +115,7 @@ struct Unit_VFS_ConnectionSpec {
     }
 
     @Test(
-        "Only plain FTP is unencrypted, and an anonymous login sends no password",
+        "Of the protocols only plain FTP is unencrypted by itself, and an anonymous login sends no password",
         arguments: ConnectionProtocol.allCases)
     func unencrypted(proto: ConnectionProtocol) {
         var spec = ConnectionSpec(protocol: proto, host: "h")

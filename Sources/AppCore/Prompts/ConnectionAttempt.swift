@@ -34,6 +34,8 @@ final class ConnectionAttempt {
     var remembered: Remembered?
     /// The connection whose password may be sent unencrypted in this attempt.
     var acceptedUnencrypted: ConnectionSpec?
+    /// Typed with the secret key, for the request that follows it. Never stored.
+    var sessionToken: Secret?
     /// The requests for passwords and passphrases so far. It never goes back.
     private(set) var secretRequests = 0
     private var counts: [Subject: Int] = [:]
@@ -48,6 +50,7 @@ final class ConnectionAttempt {
     func beginAnew() {
         remembered = nil
         acceptedUnencrypted = nil
+        sessionToken = nil
         counts = [:]
         answeredByKeychain = []
     }
@@ -88,7 +91,8 @@ extension ConnectionSpec {
         switch request.kind {
         case .password: passwordReference
         case .keyPassphrase: request.keyPath.flatMap(passphraseReference)
-        case .oneTimeCode, .s3SecretKey, .s3SessionToken, .archivePassword: nil
+        case .s3SecretKey: `protocol` == .s3 ? accountReference : nil
+        case .oneTimeCode, .s3SessionToken, .archivePassword: nil
         }
     }
 
@@ -98,10 +102,12 @@ extension ConnectionSpec {
         return accountReference
     }
 
-    /// What a password is bound to, whatever the login is now: it may become one with a password again.
+    /// What a password or the secret key of S3 is bound to, whatever the login is now: it may become one with a password
+    /// again. For S3 the user is the access key ID (security.md section 9).
     var accountReference: CredentialReference? {
-        CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
-            .connection(id, protocol: $0, host: host, port: port, user: user)
+        let endpoint = endpoint
+        return CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
+            .connection(id, protocol: $0, host: endpoint.host, port: endpoint.port, user: user)
         }
     }
 

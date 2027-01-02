@@ -1624,6 +1624,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Plain FTP sends passwords unencrypted." } }
       }
     },
+    "connections.editor.banner.unencryptedEndpoint" : {
+      "comment" : "Connection editor: banner for an S3 endpoint without TLS",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This endpoint begins with http://, so all files travel unencrypted." } }
+      }
+    },
+    "connections.editor.banner.unencryptedWebDAV" : {
+      "comment" : "Connection editor: banner for a WebDAV URL without TLS",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This URL begins with http://, so the password and all files travel unencrypted." } }
+      }
+    },
     "connections.editor.cancel" : {
       "comment" : "Connection editor.",
       "extractionState" : "manual",
@@ -1680,6 +1694,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encrypted" } }
       }
     },
+    "connections.editor.field.accessKeyID" : {
+      "comment" : "Connection editor: label of the access key ID of S3",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Access Key ID" } }
+      }
+    },
     "connections.editor.field.agentSocketPath" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
@@ -1701,11 +1722,25 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
       }
     },
+    "connections.editor.field.bucket" : {
+      "comment" : "Connection editor: label of the S3 bucket to open",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Bucket" } }
+      }
+    },
     "connections.editor.field.encoding" : {
       "comment" : "A field of the connection editor: the character encoding of file names.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encoding" } }
+      }
+    },
+    "connections.editor.field.endpoint" : {
+      "comment" : "Connection editor: label of the address of an S3 service",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Endpoint" } }
       }
     },
     "connections.editor.field.fallBackToSCP" : {
@@ -1734,6 +1769,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "connections.editor.field.httpAuthentication" : {
+      "comment" : "Connection editor: label of the pop-up with the WebDAV authentication scheme",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
       }
     },
     "connections.editor.field.initialPath" : {
@@ -1806,6 +1848,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
       }
     },
+    "connections.editor.field.pathStyle" : {
+      "comment" : "Connection editor: switch for S3 path-style addressing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path-style addressing" } }
+      }
+    },
     "connections.editor.field.port" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
@@ -1820,11 +1869,25 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key" } }
       }
     },
+    "connections.editor.field.profile" : {
+      "comment" : "Connection editor: label of the pop-up with the kind of WebDAV server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
     "connections.editor.field.protocol" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Protocol" } }
+      }
+    },
+    "connections.editor.field.provider" : {
+      "comment" : "Connection editor: label of the pop-up with the S3 provider presets",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Provider" } }
       }
     },
     "connections.editor.field.reconnectAutomatically" : {
@@ -1834,11 +1897,46 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect automatically" } }
       }
     },
+    "connections.editor.field.region" : {
+      "comment" : "Connection editor: label of the S3 region",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Region" } }
+      }
+    },
+    "connections.editor.field.secretKey" : {
+      "comment" : "Connection editor: label of the secret access key of S3",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Secret Key" } }
+      }
+    },
+    "connections.editor.field.sendACLHeaders" : {
+      "comment" : "Connection editor: switch that sends x-amz-acl on S3 uploads",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Send ACL headers" } }
+      }
+    },
     "connections.editor.field.serverTimeZone" : {
       "comment" : "A field of the connection editor: the time zone of the times that the server lists.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone" } }
+      }
+    },
+    "connections.editor.field.url" : {
+      "comment" : "Connection editor: label of the address of a WebDAV server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "URL" } }
+      }
+    },
+    "connections.editor.field.useSessionToken" : {
+      "comment" : "Connection editor: switch for temporary S3 keys, whose session token is asked for at each connect",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ask for a session token" } }
       }
     },
     "connections.editor.field.useUserConfig" : {
@@ -1911,6 +2009,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show…" } }
       }
     },
+    "connections.editor.httpAuthentication.automatic" : {
+      "comment" : "Connection editor: WebDAV authentication as the server asks",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
+      }
+    },
     "connections.editor.incomplete" : {
       "comment" : "Help of the disabled Test Connection and Connect buttons, when a field is missing or not valid.",
       "extractionState" : "manual",
@@ -1923,6 +2028,20 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.bucket" : {
+      "comment" : "Connection editor: the S3 bucket is not valid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A bucket name can’t contain “/”." } }
+      }
+    },
+    "connections.editor.invalid.endpoint" : {
+      "comment" : "Connection editor: the S3 endpoint is not valid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter an address that begins with https:// or http://, without a path." } }
       }
     },
     "connections.editor.invalid.host" : {
@@ -1981,11 +2100,25 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key must be a path that begins with “/” or “~/”" } }
       }
     },
+    "connections.editor.invalid.region" : {
+      "comment" : "Connection editor: the S3 region is not valid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A region has only lower-case letters, digits and hyphens." } }
+      }
+    },
     "connections.editor.invalid.serverTimeZone" : {
       "comment" : "Below the field Server time zone.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone must be the identifier of a time zone, such as Europe/Stockholm or UTC" } }
+      }
+    },
+    "connections.editor.invalid.url" : {
+      "comment" : "Connection editor: the WebDAV URL is not valid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter an address that begins with https:// or http://." } }
       }
     },
     "connections.editor.invalid.user" : {
@@ -2030,6 +2163,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or SSH_AUTH_SOCK" } }
       }
     },
+    "connections.editor.placeholder.bucket" : {
+      "comment" : "Connection editor: placeholder of the empty bucket field of S3",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "All buckets" } }
+      }
+    },
+    "connections.editor.placeholder.endpoint" : {
+      "comment" : "Connection editor: example in the empty endpoint field of S3",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "https://s3.example.com" } }
+      }
+    },
     "connections.editor.placeholder.initialPath" : {
       "comment" : "Connection editor: an empty Initial Folder field.",
       "extractionState" : "manual",
@@ -2044,6 +2191,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "None ([user@]host[:port])" } }
       }
     },
+    "connections.editor.placeholder.needed" : {
+      "comment" : "Connection editor: placeholder of a field that a connect needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needed" } }
+      }
+    },
+    "connections.editor.placeholder.url" : {
+      "comment" : "Connection editor: example in the empty URL field of WebDAV",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "https://example.com/dav" } }
+      }
+    },
     "connections.editor.placeholder.user" : {
       "comment" : "Connection editor: an empty User field.",
       "extractionState" : "manual",
@@ -2056,6 +2217,20 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needed unless Anonymous is on" } }
+      }
+    },
+    "connections.editor.profile.automatic" : {
+      "comment" : "Connection editor: the kind of WebDAV server is found when connecting",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
+      }
+    },
+    "connections.editor.profile.generic" : {
+      "comment" : "Connection editor: a WebDAV server without quirks",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Generic" } }
       }
     },
     "connections.editor.protocol.ftpsExplicit" : {
@@ -2084,6 +2259,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SFTP (SSH File Transfer)" } }
+      }
+    },
+    "connections.editor.provider.generic" : {
+      "comment" : "Connection editor: the S3 preset for a service with an endpoint of its own",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Other S3-Compatible" } }
       }
     },
     "connections.editor.range %@ %@" : {
@@ -2119,6 +2301,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The account may not open the initial folder." } }
+      }
+    },
+    "connections.editor.reason.permissionDeniedKeys" : {
+      "comment" : "Connection editor: S3 refused the connection, which also happens for wrong keys",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The access key ID or the secret key may be wrong, or the keys may not open this bucket." } }
       }
     },
     "connections.editor.reason.portRefused" : {
@@ -2749,6 +2938,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remember in Keychain" } }
+      }
+    },
+    "credential.s3.accessKeyID" : {
+      "comment" : "Credential sheet for S3: label of the access key ID",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Access Key ID" } }
+      }
+    },
+    "credential.s3.endpointChanged" : {
+      "comment" : "Credential sheet for S3: a secret key is stored for another endpoint or access key ID",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The endpoint or access key ID of this connection has changed since this secret key was saved." } }
+      }
+    },
+    "credential.s3.rejected" : {
+      "comment" : "Credential sheet for S3: the keys were asked for again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Those keys weren’t accepted." } }
+      }
+    },
+    "credential.s3.secret" : {
+      "comment" : "Credential sheet for S3: label of the field for the secret access key",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Secret Key" } }
+      }
+    },
+    "credential.s3.title %@" : {
+      "comment" : "Credential sheet for S3: title; the name of the connection, or the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Access Keys for “%@”" } }
+      }
+    },
+    "credential.s3.token" : {
+      "comment" : "Credential sheet for S3: label of the field for the session token of temporary keys",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Session Token" } }
+      }
+    },
+    "credential.s3.tokenTitle" : {
+      "comment" : "Credential sheet for S3: title when only the session token is asked for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Session Token" } }
       }
     },
     "credential.subtitle %@ %@" : {
@@ -6193,6 +6431,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password and all files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them." } }
+      }
+    },
+    "unencrypted.body.s3" : {
+      "comment" : "Warning before the keys of an unencrypted S3 connection are used: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "All files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them and repeat its requests. The secret key itself is not sent." } }
       }
     },
     "unencrypted.cancel" : {

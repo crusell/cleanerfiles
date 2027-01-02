@@ -61,6 +61,7 @@ public final class ConnectionEditorModel {
 
     /// Only keeps the text. It is validated by `commit`.
     public func type(_ text: String, in field: ConnectionEditorField) {
+        guard !field.isReadOnly(in: draft) else { return }
         switch field.control {
         case .toggle, .popUp, .secret: return
         case .text, .integer, .file, .folder, .remotePath: break
@@ -79,7 +80,7 @@ public final class ConnectionEditorModel {
         }
         typed[field] = nil
         invalid.remove(field)
-        if field == .host, !isSaved, new.name.isEmpty { new.name = new.host }
+        if [.host, .url, .endpoint].contains(field), !isSaved, new.name.isEmpty { new.name = new.derivingHost.host }
         change(to: new)
     }
 
@@ -96,8 +97,13 @@ public final class ConnectionEditorModel {
         case .agentSocketPath: spec.options.ssh?.agentSocketPath ?? ""
         case .jumpHost: spec.options.ssh?.jumpHost ?? ""
         case .serverTimeZone: spec.options.ftp?.serverTimeZone ?? ""
+        case .url: spec.options.webdav?.url ?? ""
+        case .endpoint: spec.options.s3?.effectiveEndpoint ?? ""
+        case .region: spec.options.s3?.region ?? ""
+        case .bucket: spec.options.s3?.bucket ?? ""
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
-            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers:
+            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers,
+            .provider, .httpAuthentication, .pathStyle, .sendACLHeaders, .useSessionToken, .profile:
             ""
         }
     }
@@ -121,8 +127,13 @@ public final class ConnectionEditorModel {
         case .agentSocketPath: spec.options.changeSSH { $0.agentSocketPath = text }
         case .jumpHost: spec.options.changeSSH { $0.jumpHost = text }
         case .serverTimeZone: spec.options.changeFTP { $0.serverTimeZone = text }
+        case .url: spec.options.changeWebDAV { $0.url = text }
+        case .endpoint: spec.options.changeS3 { $0.endpoint = text }
+        case .region: spec.options.changeS3 { $0.change(region: text) }
+        case .bucket: spec.options.changeS3 { $0.bucket = text }
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
-            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers:
+            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers,
+            .provider, .httpAuthentication, .pathStyle, .sendACLHeaders, .useSessionToken, .profile:
             break
         }
         return true
@@ -134,9 +145,10 @@ public final class ConnectionEditorModel {
         for (field, text) in typed where fields.contains(field) {
             guard Self.put(text, in: field, of: &new) else { return false }
         }
+        new = new.derivingHost
         // As `commit` does.
         if !isSaved, draft.name.isEmpty, new.name.isEmpty { new.name = new.host }
-        return new.invalidFields().isEmpty && !new.lacksUser
+        return new.invalidFields().isEmpty && !new.lacksValue
     }
 
     private static func invalidFields(of spec: ConnectionSpec) -> Set<ConnectionEditorField> {
@@ -153,6 +165,9 @@ public final class ConnectionEditorModel {
         case .fsyncAfterUpload: draft.options.sftp?.fsyncAfterUpload ?? false
         case .anonymous: draft.options.ftp?.anonymous ?? false
         case .keepAliveDuringTransfers: draft.options.ftp?.keepAliveDuringTransfers ?? false
+        case .pathStyle: draft.options.s3?.pathStyle ?? false
+        case .sendACLHeaders: draft.options.s3?.sendACLHeaders ?? false
+        case .useSessionToken: draft.options.s3?.useSessionToken ?? false
         default: false
         }
     }
@@ -166,6 +181,9 @@ public final class ConnectionEditorModel {
         case .fsyncAfterUpload: new.options.changeSFTP { $0.fsyncAfterUpload = isOn }
         case .anonymous: new.options.changeFTP { $0.anonymous = isOn }
         case .keepAliveDuringTransfers: new.options.changeFTP { $0.keepAliveDuringTransfers = isOn }
+        case .pathStyle: new.options.changeS3 { $0.pathStyle = isOn }
+        case .sendACLHeaders: new.options.changeS3 { $0.sendACLHeaders = isOn }
+        case .useSessionToken: new.options.changeS3 { $0.useSessionToken = isOn }
         default: return
         }
         change(to: new)
@@ -176,6 +194,8 @@ public final class ConnectionEditorModel {
         guard `protocol` != draft.protocol else { return }
         var new = draft
         new.protocol = `protocol`
+        // The access key ID of S3 is no user name of another protocol.
+        if `protocol` == .s3 || draft.protocol == .s3 { new.user = nil }
         switch (`protocol`, draft.options.ssh) {
         case (.sftp, let ssh?):
             var options = SFTPOptions()
@@ -212,7 +232,7 @@ public final class ConnectionEditorModel {
 
     func change(to values: ConnectionSpec) {
         let old = draft
-        let new = values.abbreviatingHome(NSHomeDirectory())
+        let new = values.abbreviatingHome(NSHomeDirectory()).derivingHost
         guard new != old else { return }
         draft = new
 
@@ -463,7 +483,7 @@ extension ConnectionOptions {
         case .scp(var ssh):
             body(&ssh)
             self = .scp(ssh)
-        case .smb, .ftp, .none: break
+        case .smb, .ftp, .s3, .webdav: break
         }
     }
 }

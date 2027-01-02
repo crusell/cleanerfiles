@@ -719,6 +719,25 @@ struct Transcript_S3_Operations {
         (418, nil, .other(domain: "s3", code: 418, message: "")),
     ]
 
+    /// The connection then ends as after a refused login (protocols.md section 7.2). A signature can be refused for one
+    /// request alone, and access for one object.
+    @Test(arguments: [
+        ("ExpiredToken", true), ("InvalidToken", true), ("InvalidAccessKeyId", true), ("SignatureDoesNotMatch", false),
+        ("AccessDenied", false),
+    ])
+    func refusedKeysEndTheLogin(code: String, ends: Bool) async throws {
+        try await play([
+            Exchange("GET /b/f?response-content-encoding=identity", refusal(code == "ExpiredToken" ? 400 : 403, code))
+        ]) {
+            files async throws in
+            await #expect(throws: VFSError.self) { _ = try await files.readAll(path("b/f")) }
+            let refused = Task { await files.client.loginRefusal.wait() }
+            try await Task.sleep(for: .milliseconds(50))
+            refused.cancel()
+            #expect(await refused.value == (ends ? .authenticationFailed(reason: code) : .cancelled))
+        }
+    }
+
     @Test(arguments: errors)
     func eachRefusalHasItsError(status: Int, code: String?, expected: VFSError) {
         #expect(vfsError(S3Refusal(status: status, code: code), at: .root, "x") == expected)

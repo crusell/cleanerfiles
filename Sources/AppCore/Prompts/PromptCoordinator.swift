@@ -48,9 +48,10 @@ public final class PromptCoordinator: EngineRequestHandler {
     @ObservationIgnored private var attempts: [ConnectionID: ConnectionAttempt] = [:]
     /// Connections with a background request that nobody has reviewed in time.
     private var unanswered: Set<ConnectionID> = []
-    /// The leaf that the user accepted last, for the address in `targets`. The engine makes a new link with the pin that
-    /// it was given first, for example after an idle disconnect, and then asks again.
-    @ObservationIgnored private var acceptedLeaves: [ConnectionID: Data] = [:]
+    /// The leaves that the user accepted last, for the address in `targets`: that of its endpoint, and for S3 and WebDAV
+    /// those of hosts below it, each of which counts for its own host only. The engine makes a new link with the pin
+    /// that it was given first, for example after an idle disconnect, and then asks again.
+    @ObservationIgnored private var acceptedLeaves: [ConnectionID: [CertificatePlace: Data]] = [:]
     private var lost: Set<ConnectionID> = []
     /// Connections whose session with the engine was given up. The next session must connect them again.
     @ObservationIgnored private var toRenew: Set<ConnectionID> = []
@@ -86,7 +87,7 @@ public final class PromptCoordinator: EngineRequestHandler {
         if pin == current.certificatePin { return true }
         let id = current.spec.id
         guard attempts[id]?.followsOtherValues == false else { return false }
-        return pin == nil ? current.isPinStale : pin == acceptedLeaves[id]
+        return pin == nil ? current.isPinStale : pin == acceptedLeaves[id]?[.endpoint]
     }
 
     public func disconnect(_ connection: ConnectionID) async throws {
@@ -295,15 +296,22 @@ public final class PromptCoordinator: EngineRequestHandler {
             }
         }
         switch request.kind {
-        case .password, .keyPassphrase: return await secret(for: request, of: target, during: attempt)
+        case .password, .keyPassphrase, .s3SecretKey: return await secret(for: request, of: target, during: attempt)
+        case .s3SessionToken:
+            // Typed with the secret key; asked for alone when the Keychain had the key.
+            if let token = attempt.sessionToken {
+                attempt.sessionToken = nil
+                return .secret(token)
+            }
+            fallthrough
         case .oneTimeCode:
             let question = CredentialQuestion(
                 request: request, connection: target.spec, offersRemember: false, note: nil)
             guard case .credential(let code, _) = await ask(.credential(question), of: connection, during: attempt)
             else { return .cancelled }
             return .secret(code)
-        // Their sheets come with M6-T14 and M7-T05.
-        case .s3SecretKey, .s3SessionToken, .archivePassword: return .cancelled
+        // Its sheet comes with M7-T05.
+        case .archivePassword: return .cancelled
         }
     }
 
@@ -358,14 +366,21 @@ public final class PromptCoordinator: EngineRequestHandler {
             }
         }
 
-        // ssh asks three times and may then log in in another way, so a wrong third answer could look right.
+        // ssh asks three times and may then log in in another way, so a wrong third answer could look right. A secret
+        // is stored once it has led to a connection, so one asked for after that, by a WebDAV server that wants a login
+        // only for changes, never is.
         let question = CredentialQuestion(
-            request: request, connection: target.spec, offersRemember: reference != nil && count < 3,
-            note: note)
-        guard
-            case .credential(let secret, let remember) = await ask(
-                .credential(question), of: connection, during: attempt)
-        else { return .cancelled }
+            request: request, connection: target.spec,
+            offersRemember: reference != nil && count < 3 && connections.states[connection] != .connected, note: note)
+        let secret: Secret
+        let remember: Bool
+        switch await ask(.credential(question), of: connection, during: attempt) {
+        case .credential(let typed, let tick) where !question.asksSessionToken: (secret, remember) = (typed, tick)
+        case .keys(let typed, let token, let tick) where question.asksSessionToken:
+            (secret, remember) = (typed, tick)
+            if isCurrent(attempt, of: connection) { attempt.sessionToken = token }
+        default: return .cancelled
+        }
         if remember, question.offersRemember, let reference, isCurrent(attempt, of: connection),
             attempt.secretRequests == number
         {
@@ -393,18 +408,19 @@ public final class PromptCoordinator: EngineRequestHandler {
     public func confirmCertificate(_ request: CertificateRequest) async -> CertificateDecision {
         let connection = request.connection
         guard isOpen(connection), let asked = targets[connection]?.spec, let attempt = attempts[connection],
-            !attempt.followsOtherValues, request.host == asked.host, request.port == asked.port ?? request.port,
+            !attempt.followsOtherValues, let place = CertificatePlace(of: request, for: asked),
             let leaf = request.chain.first?.sha256, leaf.count == 32, !Task.isCancelled
         else { return .cancel }
-        if acceptedLeaves[connection] == leaf { return .accept }
+        if acceptedLeaves[connection]?[place] == leaf { return .accept }
         guard case .certificate(.accept) = await ask(.certificate(request), of: connection, during: attempt),
             // Otherwise the app has given this login up, and the engine has yet to hear of it.
             isCurrent(attempt, of: connection), !attempt.followsOtherValues,
             let target = targets[connection], target.spec.hasAddress(of: asked)
         else { return .cancel }
         // Before the pin is stored, so that a `connect` with it is known.
-        acceptedLeaves[connection] = leaf
-        if target.isSaved, let certificatePins {
+        acceptedLeaves[connection, default: [:]][place] = leaf
+        // The pin holds for the endpoint's own host only.
+        if place == .endpoint, target.isSaved, let certificatePins {
             do {
                 try await certificatePins.storeCertificatePin(leaf, acceptedFor: target.spec)
             } catch {
@@ -422,6 +438,7 @@ public final class PromptCoordinator: EngineRequestHandler {
         let answer = await prompts.ask(request, origin: attempt.origin)
         if Task.isCancelled {
             attempt.remembered = nil
+            attempt.sessionToken = nil
             unanswered.remove(connection)
             if case .cancel = answer, !prompts.isOver, connections.states[connection] != .disconnected(.requested),
                 !prompts.waiting.contains(where: { $0.connection == connection })
@@ -433,9 +450,12 @@ public final class PromptCoordinator: EngineRequestHandler {
         switch answer {
         case .timedOut:
             attempt.remembered = nil
+            attempt.sessionToken = nil
             unanswered.insert(connection)
-        case .cancel: attempt.remembered = nil
-        case .credential, .hostKey, .certificate, .connectAnyway: break
+        case .cancel:
+            attempt.remembered = nil
+            attempt.sessionToken = nil
+        case .credential, .keys, .hostKey, .certificate, .connectAnyway: break
         }
         return answer
     }
@@ -470,6 +490,32 @@ extension Prompt {
         case .request(.certificate(let request)): request.connection
         case .request(.unencrypted(let connection, _)): connection.id
         case .conflict: nil
+        }
+    }
+}
+
+/// Where a certificate was accepted (security.md section 7.2).
+private enum CertificatePlace: Hashable {
+    /// The host and port of the connection.
+    case endpoint
+    /// For S3 and WebDAV a host below that of the endpoint, on its port: S3 with virtual-hosted addressing sends
+    /// requests to `<bucket>.<host>`.
+    case below(host: String)
+
+    /// nil for a question about another server, which is refused.
+    init?(of request: CertificateRequest, for spec: ConnectionSpec) {
+        let endpoint = spec.endpoint
+        // Lower case, without the dot of a fully qualified name, as the engine takes them.
+        func normal(_ host: String) -> String { (host.hasSuffix(".") ? String(host.dropLast()) : host).lowercased() }
+        let host = normal(request.host)
+        let own = normal(endpoint.host)
+        guard request.port == endpoint.port ?? request.port else { return nil }
+        if host == own {
+            self = .endpoint
+        } else if spec.protocol.isAddressedByURL, !own.isEmpty, host.hasSuffix("." + own) {
+            self = .below(host: host)
+        } else {
+            return nil
         }
     }
 }

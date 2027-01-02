@@ -72,6 +72,26 @@ struct Unit_App_UnencryptedSheet {
             content(plain(name: "")).title == "Connect to “\u{2068}ftp.example.com\u{2069}” Without Encryption?")
     }
 
+    @Test("For S3 and WebDAV the address comes from the URL, and S3 says that its keys are not sent")
+    func httpAddress() {
+        var s3 = S3Options()
+        s3.provider = .generic
+        s3.endpoint = "http://127.0.0.1:9001"
+        var spec = ConnectionSpec(name: "", protocol: .s3, host: "")
+        spec.options = .s3(s3)
+        let bucket = content(spec)
+        #expect(bucket.address == "\u{2068}127.0.0.1\u{2069}, port 9001")
+        #expect(bucket.title == "Connect to “\u{2068}127.0.0.1\u{2069}” Without Encryption?")
+        #expect(bucket.body.contains("files") && !bucket.body.contains("password"))
+
+        var webDAV = WebDAVOptions()
+        webDAV.url = "http://dav.example.com/files"
+        spec = ConnectionSpec(name: "Files", protocol: .webdav, host: "dav.example.com")
+        spec.options = .webdav(webDAV)
+        #expect(content(spec).address == "\u{2068}dav.example.com\u{2069}, port 80")
+        #expect(content(spec).body == content(plain()).body)
+    }
+
     @Test("A name and a host from outside cannot break or reorder the text, and are cut")
     func escaping() {
         let hostile = "a\r\n\u{202E}\u{2069}b" + String(repeating: "x", count: 10_000)

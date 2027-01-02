@@ -1,5 +1,6 @@
 import EngineProtocol
 import Foundation
+import LocalFS
 import SyncEngine
 import TestSupport
 import Testing
@@ -178,6 +179,19 @@ extension FileSystem {
     }
 }
 
+extension TransferSide {
+    /// As the pools of the engine have it.
+    static var local: TransferSide {
+        TransferSide(
+            files: LocalFS(),
+            status: SessionStatus(
+                isConnected: true, transferSlots: nil, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
+        ) {
+            TransferSession(fileSystem: LocalFS()) {}
+        }
+    }
+}
+
 /// The two trees of a run, which depend only on the seed and the mode.
 struct SeededTrees: Sendable {
     /// `*.log` is a file and `cache` a folder on both sides.
@@ -188,6 +202,12 @@ struct SeededTrees: Sendable {
 
     let source: [TreeNode]
     let destination: [TreeNode]
+
+    /// Trees of the caller's own.
+    init(source: [TreeNode], destination: [TreeNode]) {
+        self.source = source
+        self.destination = destination
+    }
 
     /// A link is made only where the server can make one. Only a Mirror has a file against a folder, because that is a
     /// conflict in the other modes.

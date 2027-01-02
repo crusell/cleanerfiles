@@ -34,12 +34,6 @@ struct Unit_App_QuickConnect {
         ("ftps://example.org", .ftpsExplicit, nil),
         ("ftps://example.org:2121", .ftpsExplicit, 2121),
         ("ftps://example.org:990", .ftpsImplicit, 990),
-        ("s3://example.org", .s3, nil),
-        ("https://example.org", .webdav, nil),
-        ("http://example.org", .webdav, 80),
-        ("davs://example.org", .webdav, nil),
-        ("dav://example.org", .webdav, 80),
-        ("http://example.org:8080", .webdav, 8080),
         ("  SFTP://example.org\n", .sftp, nil),
     ])
     func aSchemeGivesItsProtocol(text: String, protocol: ConnectionProtocol, port: UInt16?) throws {
@@ -86,15 +80,46 @@ struct Unit_App_QuickConnect {
         #expect(connection.port == port)
     }
 
-    @Test func anS3URLNamesTheBucketAndThePrefix() throws {
-        let connection = try parsed("s3://my-bucket/some/prefix")
+    @Test func anS3URLNamesTheBucketOfAmazonS3AndThePrefix() throws {
+        let connection = try parsed("s3://AKIDEXAMPLE@my-bucket/some/prefix")
 
-        #expect(connection.host == "my-bucket")
-        #expect(connection.initialPath == "/some/prefix")
+        var s3 = S3Options()
+        s3.bucket = "my-bucket"
+        #expect(connection.protocol == .s3 && connection.options == .s3(s3))
+        #expect(connection.user == "AKIDEXAMPLE")
+        #expect(connection.host == "s3.us-east-1.amazonaws.com" && connection.port == nil)
+        #expect(connection.name == "my-bucket")
+        #expect(connection.initialPath == "/my-bucket/some/prefix")
+        #expect(try parsed("s3://my-bucket").initialPath == "/my-bucket")
+        #expect(try parsed("s3://my-bucket/").initialPath == "/my-bucket")
     }
 
     @Test(arguments: [
-        "sftp://", "sftp:///path", "s3:///prefix", "https://", "sftp://exa mple.org", "sftp://-host",
+        ("https://example.org", "https://example.org"),
+        ("http://example.org", "http://example.org"),
+        ("davs://example.org", "https://example.org"),
+        ("dav://example.org:8080", "http://example.org:8080"),
+        (
+            "https://me@example.org:8443/remote.php/dav/My%20files/",
+            "https://example.org:8443/remote.php/dav/My%20files/"
+        ),
+        ("http://[::1]:8080/dav", "http://[::1]:8080/dav"),
+    ])
+    func aWebDAVAddressBecomesItsURL(text: String, url: String) throws {
+        let connection = try parsed(text)
+
+        var options = WebDAVOptions()
+        options.url = url
+        #expect(connection.protocol == .webdav && connection.options == .webdav(options))
+        #expect(connection.port == nil && connection.initialPath == nil)
+        #expect(connection.host == (text.contains("::1") ? "::1" : "example.org"))
+        #expect(connection.isUnencrypted == url.hasPrefix("http:"))
+        #expect(connection.user == (text.contains("me@") ? "me" : nil))
+    }
+
+    @Test(arguments: [
+        "sftp://", "sftp:///path", "s3:///prefix", "https://", "s3://bucket:9000", "s3://a/b/../c",
+        "sftp://exa mple.org", "sftp://-host",
         "sftp://host:0", "sftp://host:65536", "sftp://host:", "sftp://host:22x", "sftp://host:+22", "sftp://::1",
         "sftp://[::1", "sftp://[::1]22", "sftp://[example.org]", "sftp://-me@host", "sftp://a%20b@host",
         "sftp://%zz@host", "sftp://host/%zz", "sftp://host/a/../b", "sftp://host/a%00b",

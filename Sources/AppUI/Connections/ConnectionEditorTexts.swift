@@ -1,4 +1,5 @@
 import AppCore
+import ConnectionStore
 import Foundation
 import PaneUI
 import VFS
@@ -8,6 +9,15 @@ import VFS
 enum ConnectionEditorTexts {
     static func text(_ key: String.LocalizationValue, locale: Locale = .current) -> String {
         String(localized: key, bundle: .module, locale: locale)
+    }
+
+    /// For S3 the user is the access key ID and the password the secret key.
+    static func label(_ field: ConnectionEditorField, of protocol: ConnectionProtocol) -> String {
+        switch (field, `protocol`) {
+        case (.user, .s3): text("connections.editor.field.accessKeyID")
+        case (.password, .s3): text("connections.editor.field.secretKey")
+        default: label(field)
+        }
     }
 
     static func label(_ field: ConnectionEditorField) -> String {
@@ -37,10 +47,36 @@ enum ConnectionEditorTexts {
         case .serverTimeZone: text("connections.editor.field.serverTimeZone")
         case .listCommand: text("connections.editor.field.listCommand")
         case .keepAliveDuringTransfers: text("connections.editor.field.keepAliveDuringTransfers")
+        case .provider: text("connections.editor.field.provider")
+        case .url: text("connections.editor.field.url")
+        case .endpoint: text("connections.editor.field.endpoint")
+        case .region: text("connections.editor.field.region")
+        case .httpAuthentication: text("connections.editor.field.httpAuthentication")
+        case .bucket: text("connections.editor.field.bucket")
+        case .pathStyle: text("connections.editor.field.pathStyle")
+        case .sendACLHeaders: text("connections.editor.field.sendACLHeaders")
+        case .useSessionToken: text("connections.editor.field.useSessionToken")
+        case .profile: text("connections.editor.field.profile")
         }
     }
 
     /// What an empty field stands for (protocols.md sections 2.1 and 3.7), or that it is needed. nil when neither.
+    static func placeholder(_ field: ConnectionEditorField, of connection: ConnectionSpec) -> String? {
+        let s3 = connection.options.s3
+        switch field {
+        // The template shows what is to be filled in.
+        case .endpoint:
+            return s3.flatMap { S3Preset.preset(for: $0.provider).endpointTemplate }
+                ?? text("connections.editor.placeholder.endpoint")
+        case .region where s3 != nil: return text("connections.editor.placeholder.needed")
+        case .bucket: return text("connections.editor.placeholder.bucket")
+        case .url: return text("connections.editor.placeholder.url")
+        case .user where connection.protocol.isAddressedByURL:
+            return text("connections.editor.placeholder.needed")
+        default: return placeholder(field, of: connection.protocol)
+        }
+    }
+
     static func placeholder(_ field: ConnectionEditorField, of protocol: ConnectionProtocol) -> String? {
         switch field {
         case .port: `protocol`.defaultPort.map { String($0) }
@@ -77,8 +113,13 @@ enum ConnectionEditorTexts {
         case .agentSocketPath: text("connections.editor.invalid.agentSocketPath")
         case .jumpHost: text("connections.editor.invalid.jumpHost")
         case .serverTimeZone: text("connections.editor.invalid.serverTimeZone")
+        case .url: text("connections.editor.invalid.url")
+        case .endpoint: text("connections.editor.invalid.endpoint")
+        case .region: text("connections.editor.invalid.region")
+        case .bucket: text("connections.editor.invalid.bucket")
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
-            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers:
+            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers,
+            .provider, .httpAuthentication, .pathStyle, .sendACLHeaders, .useSessionToken, .profile:
             text("connections.editor.invalid.value")
         }
     }
@@ -132,15 +173,17 @@ enum ConnectionEditorTexts {
             detail: nil)
     }
 
-    static func failure(_ error: VFSError) -> Banner {
+    static func failure(_ error: VFSError, of protocol: ConnectionProtocol) -> Banner {
         Banner(
-            isSuccess: false, title: text("connections.editor.result.failure"), message: reason(error),
+            isSuccess: false, title: text("connections.editor.result.failure"), message: reason(error, of: `protocol`),
             detail: error.technicalDetail)
     }
 
     /// The reasons for transfers, except where they speak of an item or a transfer.
-    private static func reason(_ error: VFSError) -> String? {
+    private static func reason(_ error: VFSError, of protocol: ConnectionProtocol) -> String? {
         switch error {
+        // S3 answers a wrong key with 403 as well (protocols.md section 7.7).
+        case .permissionDenied where `protocol` == .s3: text("connections.editor.reason.permissionDeniedKeys")
         case .notFound: text("connections.editor.reason.notFound")
         case .notADirectory: text("connections.editor.reason.notADirectory")
         case .permissionDenied: text("connections.editor.reason.permissionDenied")
