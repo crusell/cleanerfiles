@@ -28,7 +28,7 @@ extension FileViewController {
         let chord = KeyChord(event)
         if isReturnAtParentRow(event) {
             perform(.open)
-        } else if !isTypedSpace(event), let command = chord.flatMap(KeyBindingTable.cleaner.command) {
+        } else if !isTypedSpace(event), let command = command(for: event) {
             typeSelect = TypeSelect()
             if command == .cancel { content.cancelOperation(nil) } else { perform(command) }
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {
@@ -43,6 +43,12 @@ extension FileViewController {
             return false
         }
         return true
+    }
+
+    private func command(for event: NSEvent) -> Command? {
+        let shortcuts = window.settings.shortcuts
+        return KeyChord(event).flatMap(shortcuts.command)
+            ?? KeyChord.recorded(event).flatMap { shortcuts.command(for: $0.chord) }
     }
 
     /// A space inside a name that is being typed belongs to it.

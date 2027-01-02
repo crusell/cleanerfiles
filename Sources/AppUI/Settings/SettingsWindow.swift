@@ -5,7 +5,7 @@ import SwiftUI
 /// The Settings window (design-spec.md section 18.1), with the settings that something reads. Changes apply at once.
 struct SettingsWindow: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case general, appearance, panes, transfers, connections
+        case general, appearance, panes, transfers, connections, shortcuts
 
         var id: Self { self }
         var symbol: String {
@@ -15,6 +15,7 @@ struct SettingsWindow: View {
             case .panes: "rectangle.split.2x1"
             case .transfers: "arrow.up.arrow.down"
             case .connections: "network"
+            case .shortcuts: "keyboard"
             }
         }
     }
@@ -37,8 +38,14 @@ struct SettingsTabContent: View {
     let windows: MainWindows
 
     var body: some View {
+        // A list that scrolls, and no form.
+        if tab == .shortcuts { ShortcutSettings(settings: windows.settings) } else { form }
+    }
+
+    private var form: some View {
         Form {
             switch tab {
+            case .shortcuts: EmptyView()
             case .general: GeneralSettings(settings: windows.settings)
             case .appearance: AppearanceSettings(settings: windows.settings)
             case .panes: PaneSettings(settings: windows.settings)

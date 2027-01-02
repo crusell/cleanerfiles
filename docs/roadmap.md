@@ -1705,7 +1705,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Note from `M4-T16`**: Settings › Appearance has a switch for the parent folder row, for the value that View › Show Parent Folder Row changes.
 - **Note from `M5-T13`**: the setting "warn before unencrypted FTP and HTTP" does not exist yet and the app always warns; `PromptCoordinator` is the place that has to read it. The engine raises `keepAliveSeconds` below 1 to 1, because 0 would send `NOOP` without a pause; the Settings window should not offer such a value.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
-- **What is left**: the settings of DS 18.1 without a reader, which `ui.md` section 9.9 lists; each comes with the feature that reads it. The window has the tabs General, Appearance, Panes, Transfers and Connections; Editing, Terminal and Shortcuts come with `M4-T05`, the terminal tasks and `M4-T13`.
+- **What is left**: the settings of DS 18.1 without a reader, which `ui.md` section 9.9 lists; each comes with the feature that reads it. The window has the tabs General, Appearance, Panes, Transfers, Connections and Shortcuts; Editing comes with the setting for the editor and Terminal with the terminal tasks.
 - **Note from `M3-T20`**: the 30 s after which a pane that becomes active is read again is the constant `PaneFolder.longInactivity`. It is no setting. The reconnect banner shows the attempt number without a total, so a changed `reconnectAttempts` needs no change in it.
 
 #### M4-T13: Shortcut presets and customisation
@@ -1721,6 +1721,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
 - **Note**: `Selection.toggleFocusRow` does nothing until the focus row has been used, so without a change the first Space in the Commander-like preset would mark nothing.
 - **Note from `M1-T20`**: the Keyboard Shortcuts topic of the Help is built from the default table when the Help is first opened. It has to be built again when the shortcuts change.
+- **What is left**: the manual check. The shortcuts of the commands whose menu items macOS provides (Copy, Undo, Quit and others, `ui.md` section 3.3) cannot be changed.
 
 #### M4-T14: Search and Filter in Pane
 

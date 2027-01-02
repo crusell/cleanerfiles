@@ -73,6 +73,7 @@ struct CommandRow {
         "Select All": [.selectAll], "Select by Pattern…": [.selectByPattern],
         "Invert Selection": [.invertSelection], "Deselect All": [.deselectAll],
         "Move Focus Row Up": [.moveFocusRowUp], "Down": [.moveFocusRowDown], "Toggle Focus Row": [.toggleFocusRow],
+        "Toggle Focus Row and Move Down": [.toggleFocusRowAndMoveDown],
         "Find": [.find], "Filter in Pane": [.filterInPane],
         "as Icons": [.setViewMode(.icons)], "as List": [.setViewMode(.list)], "as Columns": [.setViewMode(.columns)],
         "Show Hidden Files": [.showHiddenFiles], "Bigger": [.bigger], "Smaller": [.smaller],

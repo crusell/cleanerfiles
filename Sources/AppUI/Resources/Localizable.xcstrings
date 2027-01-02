@@ -449,6 +449,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Toggle Focus Row" } }
       }
     },
+    "command.edit.toggleFocusRowAndMoveDown" : {
+      "comment" : "Menu item: selects or deselects the row at the focus row, and goes to the next.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Toggle Focus Row and Move Down" } }
+      }
+    },
     "command.edit.undo" : {
       "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
       "extractionState" : "manual",
@@ -4767,6 +4774,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Panes" } }
       }
     },
+    "settings.tab.shortcuts" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Shortcuts" } }
+      }
+    },
     "settings.tab.transfers" : {
       "comment" : "Tab of the Settings window.",
       "extractionState" : "manual",
@@ -4835,6 +4849,132 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "When a file exists" } }
+      }
+    },
+    "shortcuts.add" : {
+      "comment" : "Settings, Shortcuts: button for one more shortcut.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add Shortcut" } }
+      }
+    },
+    "shortcuts.add %@" : {
+      "comment" : "Accessibility label. The argument is a command.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add a shortcut for %@" } }
+      }
+    },
+    "shortcuts.cancel" : {
+      "comment" : "Settings, Shortcuts: button that ends the recording of a shortcut.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "shortcuts.cannotBeUsed %@" : {
+      "comment" : "Settings, Shortcuts: the argument is the shortcut that was pressed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ cannot be used. macOS needs it, or it types text or selects." } }
+      }
+    },
+    "shortcuts.change %@ %@" : {
+      "comment" : "Accessibility label. The arguments are a shortcut and a command.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Change the shortcut %1$@ of %2$@" } }
+      }
+    },
+    "shortcuts.fixed" : {
+      "comment" : "Settings, Shortcuts: tooltip of a shortcut that cannot be changed, such as that of Copy.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "macOS sets this shortcut." } }
+      }
+    },
+    "shortcuts.hint" : {
+      "comment" : "Settings, Shortcuts: below the list.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Click a shortcut to change it." } }
+      }
+    },
+    "shortcuts.preset" : {
+      "comment" : "Settings, Shortcuts: a pop-up button with sets of shortcuts.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preset" } }
+      }
+    },
+    "shortcuts.preset.cleaner" : {
+      "comment" : "A set of shortcuts: the app's own.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles" } }
+      }
+    },
+    "shortcuts.preset.commander" : {
+      "comment" : "A set of shortcuts like those of file managers such as Norton Commander.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Commander-like" } }
+      }
+    },
+    "shortcuts.preset.finder" : {
+      "comment" : "A set of shortcuts, without the keys F2 to F8.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Finder-like" } }
+      }
+    },
+    "shortcuts.press" : {
+      "comment" : "Settings, Shortcuts: while the app waits for a key press.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Press the new shortcut" } }
+      }
+    },
+    "shortcuts.remove" : {
+      "comment" : "Settings, Shortcuts: button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove Shortcut" } }
+      }
+    },
+    "shortcuts.remove %@ %@" : {
+      "comment" : "Accessibility label. The arguments are a shortcut and a command.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove the shortcut %1$@ of %2$@" } }
+      }
+    },
+    "shortcuts.replace" : {
+      "comment" : "Settings, Shortcuts: button that takes the shortcut from the other command.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "shortcuts.restore" : {
+      "comment" : "Settings, Shortcuts: button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Restore Defaults" } }
+      }
+    },
+    "shortcuts.search" : {
+      "comment" : "Settings, Shortcuts: placeholder of the search field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search" } }
+      }
+    },
+    "shortcuts.used %@ %@" : {
+      "comment" : "Settings, Shortcuts: the arguments are a shortcut and the command that has it. A button Replace follows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ is already used by %2$@. Replace?" } }
       }
     },
     "sidebar.addFolder %@" : {

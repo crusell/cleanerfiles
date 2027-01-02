@@ -6,11 +6,17 @@ extension HelpTopic {
     static let keyboardShortcuts = "keyboard-shortcuts"
 
     /// The pages of the app's language, in the order of their file names.
-    static func pages(bindings: KeyBindingTable) -> [HelpTopic] {
-        files.compactMap { file in
-            // The tests read every page, so none is left out in the app.
-            guard var topic = try? HelpTopic(file: file) else { return nil }
-            if topic.id == keyboardShortcuts { topic.blocks += shortcuts(bindings) }
+    static func pages() -> [HelpTopic] {
+        // The tests read every page, so none is left out in the app.
+        files.compactMap { try? HelpTopic(file: $0) }
+    }
+
+    /// With the shortcuts as they are now.
+    static func adding(_ bindings: KeyBindingTable, to pages: [HelpTopic]) -> [HelpTopic] {
+        pages.map { page in
+            guard page.id == keyboardShortcuts else { return page }
+            var topic = page
+            topic.blocks += shortcuts(bindings)
             return topic
         }
     }
@@ -30,12 +36,7 @@ extension HelpTopic {
     /// Every command that has a shortcut, under the name of its menu and in the order of the menu. The commands that macOS
     /// adds to a menu come after ours.
     static func shortcuts(_ bindings: KeyBindingTable) -> [Block] {
-        let inMenus = MenuBar.Menu.allCases.flatMap { MenuBar.groups(in: $0).joined() }.flatMap { item in
-            switch item {
-            case .command(let command): [command]
-            case .submenu(_, let commands): commands
-            }
-        }
+        let inMenus = MenuBar.Menu.allCases.flatMap(Command.withShortcuts)
         let others = bindings.bindings.keys.filter { !inMenus.contains($0) }.sorted { $0.title < $1.title }
         let commands = (inMenus + others).filter { !bindings.chords(for: $0).isEmpty }
         return (MenuBar.Menu.allCases.map { "\($0)" } + ["context"]).flatMap { menu in

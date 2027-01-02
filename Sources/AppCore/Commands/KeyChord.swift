@@ -41,6 +41,8 @@ public struct KeyChord: Hashable, Sendable {
         KeyChord(.control, .function(6)), KeyChord([.control, .shift], .function(6)),
         KeyChord(.command, .tab), KeyChord(.command, .space),
         KeyChord(.command, "q"), KeyChord(.command, "h"),
+        // The menu Help, on a US and a Swedish layout.
+        KeyChord([.shift, .command], "/"), KeyChord([.shift, .command], "+"),
     ]
 }
 

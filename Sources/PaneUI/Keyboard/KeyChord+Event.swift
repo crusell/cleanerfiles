@@ -37,4 +37,18 @@ extension KeyChord {
         case nil: return nil
         }
     }
+
+    /// The chord that is recorded for a key press. Of ⇧ and a sign it has the sign without ⇧, as the menus do, and `typed`
+    /// is then the sign that the two type: ⇧⌘= and ⌘+ on a US keyboard.
+    @MainActor package static func recorded(_ event: NSEvent) -> (chord: KeyChord, typed: KeyChord?)? {
+        guard let typed = KeyChord(event) else { return nil }
+        guard typed.modifiers.contains(.shift), case .character(let sign) = typed.key,
+            let plain = event.characters(byApplyingModifiers: [])?.lowercased(), plain.count == 1,
+            let character = plain.first, character != sign
+        else { return (typed, nil) }
+        return (
+            KeyChord(typed.modifiers, .character(character)),
+            KeyChord(typed.modifiers.subtracting(.shift), .character(sign))
+        )
+    }
 }

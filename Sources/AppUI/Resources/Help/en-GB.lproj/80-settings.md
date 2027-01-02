@@ -52,3 +52,11 @@ Prepared transfers have a choice of their own. Files that you drag to another ap
 - **Disconnect when idle for** closes a connection that nothing uses. It opens again when you need it.
 - **Attempts to reconnect** is how often CleanerFiles tries again when a connection is lost.
 - **Keep-alive interval** is how often a connection that is waiting sends a sign of life. A change counts for new connections.
+
+## Shortcuts
+
+- **Preset** chooses a set of shortcuts. **Finder-like** has no function keys F2 to F8 by themselves. **Commander-like** is for those who know such file managers: **Space** and **Insert** mark the row and go to the next, **F3** is Quick Look, **Return** opens, **F2** renames, and **Delete** goes to the enclosing folder.
+- Click a shortcut and press the new one. Esc ends this without a change. The plus button adds one more shortcut, and the cross beside a shortcut removes it. A menu shows the first one. The others work while the keyboard is in the list of files.
+- If another command has the shortcut, CleanerFiles says which. **Replace** takes it from that command.
+- Some shortcuts cannot be used: those that macOS needs, letters without **Command** or **Control**, and the arrow keys by themselves. Shortcuts that macOS gives every app, such as the one of Copy, cannot be changed here.
+- **Restore Defaults** brings back the preset **CleanerFiles** and removes all your changes.

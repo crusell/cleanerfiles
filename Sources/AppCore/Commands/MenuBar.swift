@@ -29,7 +29,7 @@ public enum MenuBar {
             [
                 commands(.moveItemHere, .copyPath, .copyURL),
                 commands(.selectByPattern, .invertSelection, .deselectAll),
-                commands(.moveFocusRowUp, .moveFocusRowDown, .toggleFocusRow),
+                commands(.moveFocusRowUp, .moveFocusRowDown, .toggleFocusRow, .toggleFocusRowAndMoveDown),
                 commands(.find, .filterInPane),
             ]
         case .view:
@@ -131,7 +131,7 @@ extension WindowModel {
             state.disabledReason = .keyIsInUse
             return state
         }
-        guard state.isEnabled, let chord = KeyBindingTable.cleaner.chords(for: command).first else { return state }
+        guard state.isEnabled, let chord = settings.shortcuts.chords(for: command).first else { return state }
         let isTaken =
             switch chord.key {
             case .function: false

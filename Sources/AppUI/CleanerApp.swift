@@ -5,7 +5,6 @@ import SwiftUI
 
 public struct CleanerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    private let help = HelpModel { HelpTopic.pages(bindings: .cleaner) }
 
     public init() {}
 
@@ -19,10 +18,10 @@ public struct CleanerApp: App {
         .windowResizability(.contentMinSize)
         // SwiftUI brings windows back without their identifiers, so `MainWindows` opens them again itself.
         .restorationBehavior(.disabled)
-        .commands { AppCommands(help: help, windows: delegate.windows) }
+        .commands { AppCommands(help: delegate.help, windows: delegate.windows) }
 
         Window(Text("command.help.help", bundle: .module), id: HelpWindow.sceneID) {
-            HelpWindow(model: help)
+            HelpWindow(model: delegate.help)
         }
         .defaultSize(width: 860, height: 620)
         .defaultLaunchBehavior(.suppressed)
@@ -49,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The engine and the windows need each other, so each gets the other when it is first asked for. Nothing is launched
     /// before `start`.
     let settings = SettingsModel(.standard)
+    private(set) lazy var help = HelpModel(load: HelpTopic.pages) { [settings] in
+        HelpTopic.adding(settings.shortcuts, to: $0)
+    }
     private(set) lazy var engine: AppEngine = AppEngine(
         settings: settings,
         listings: { [weak self] in self?.windows.openListings ?? [] },

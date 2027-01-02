@@ -41,7 +41,7 @@ struct AppCommands: Commands {
     }
 
     private func items(_ menu: MenuBar.Menu) -> some View {
-        MenuItems(menu: menu, window: window, perform: perform)
+        MenuItems(menu: menu, window: window, settings: windows.settings, perform: perform)
     }
 
     private func perform(_ command: Command) {
@@ -69,6 +69,7 @@ struct MenuItems: View {
     let menu: MenuBar.Menu
     /// nil when no main window is in front.
     let window: WindowModel?
+    let settings: SettingsModel
     let perform: (Command) -> Void
 
     var body: some View {
@@ -101,7 +102,7 @@ struct MenuItems: View {
         return Toggle(
             title(of: command), isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
         )
-        .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
+        .keyboardShortcut(settings.shortcuts.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
         .help(help(for: command, state))
     }

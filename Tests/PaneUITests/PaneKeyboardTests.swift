@@ -222,6 +222,31 @@ struct Unit_App_PaneKeyboard {
     }
 
     @Test(
+        "In the Commander-like preset Space and Insert mark the row and go to the next, and an arrow selects one again",
+        arguments: fileViewModes, [TestKey.space, .help])
+    func markRows(mode: ViewMode, key: TestKey) async {
+        let pane = await pane(mode)
+        defer { pane.close() }
+        pane.model.settings.shortcutPreset = .commander
+        for _ in 0..<3 { pane.press(key) }
+        expect(pane, "abc", anchor: "c", focusRow: "d")
+        pane.press(.down, .option)
+        pane.press(key)
+        expect(pane, "abce", anchor: "e", focusRow: "f")
+        pane.press(.up, .option)
+        pane.press(key)
+        expect(pane, "abc", anchor: "c", focusRow: "f")
+        pane.press(.down)
+        #expect(pane.tab.selection.names.count == 1 && pane.tab.selection.focusRow == nil)
+        // The row that the arrow has chosen is the first of the next marks.
+        let chosen = pane.tab.selection.names
+        pane.press(key)
+        #expect(pane.tab.selection.names == chosen && pane.tab.selection.focusRow != nil)
+        pane.press(key)
+        #expect(pane.tab.selection.names.count == 2 && pane.tab.selection.names.isSuperset(of: chosen))
+    }
+
+    @Test(
         "The focus row scrolls into view, keeps its ring through a batch, and has it only in the active pane",
         arguments: fileViewModes)
     func focusRing(mode: ViewMode) async {

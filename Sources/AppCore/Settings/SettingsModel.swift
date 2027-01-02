@@ -72,6 +72,24 @@ import Observation
         }
     }
 
+    // MARK: - Shortcuts
+
+    public var shortcutPreset: ShortcutPreset {
+        didSet {
+            store(shortcutPreset, .shortcutPreset)
+            shortcuts = KeyBindingTable(shortcutPreset, overrides: shortcutOverrides)
+        }
+    }
+    /// What the user has changed. Without chords the command has no shortcut.
+    var shortcutOverrides: [Command: [KeyChord]] {
+        didSet {
+            store(shortcutOverrides, .shortcutOverrides)
+            shortcuts = KeyBindingTable(shortcutPreset, overrides: shortcutOverrides)
+        }
+    }
+    /// The shortcuts that count now. Kept, because every item of the menus asks for its own.
+    public private(set) var shortcuts: KeyBindingTable
+
     @ObservationIgnored private let defaults: UserDefaults?
 
     /// Without `defaults` nothing is stored.
@@ -95,6 +113,10 @@ import Observation
         preservesModified = value(.preservesModified)
         preservesPermissions = value(.preservesPermissions)
         warnsBeforeUnencrypted = value(.warnsBeforeUnencrypted)
+        let (preset, overrides) = (value(.shortcutPreset), value(.shortcutOverrides))
+        shortcutPreset = preset
+        shortcutOverrides = overrides
+        shortcuts = KeyBindingTable(preset, overrides: overrides)
         var engine = EngineSettings()
         engine.runningItems = value(.runningItems)
         engine.speedLimit = value(.speedLimit).map(UInt64.init)
@@ -142,6 +164,14 @@ extension SettingKey where Value == Int? {
     static var springLoadingDelay: Self { Self("springLoadingDelay", 600, in: 100...5000) }
     static var speedLimit: Self { Self("transfers.speedLimit", nil, in: 1...Int.max) }
     static var idleDisconnectSeconds: Self { Self("connections.idleDisconnectSeconds", 1800, in: 60...86400) }
+}
+
+extension SettingKey where Value == ShortcutPreset {
+    static var shortcutPreset: Self { Self("shortcuts.preset", .cleaner, among: Value.allCases) }
+}
+
+extension SettingKey where Value == [Command: [KeyChord]] {
+    static var shortcutOverrides: Self { Self("shortcuts.overrides") }
 }
 
 extension SettingKey where Value == SettingsModel.NewWindows {

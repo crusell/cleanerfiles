@@ -144,4 +144,19 @@ public struct Selection: Equatable, Codable, Sendable {
             toggle(focusRow, in: order)
         }
     }
+
+    /// An unused or unlisted focus row starts at the last selected row, which the arrow keys or a click have brought there
+    /// and which stays selected, or at the first row. Returns whether there is a row.
+    mutating func toggleFocusRowOrFirst(in order: some RandomAccessCollection<FileName>) -> Bool {
+        guard let first = order.first else { return false }
+        if let focusRow, order.contains(focusRow) {
+            toggle(focusRow, in: order)
+        } else if let last = order.last(where: { [names] in names.contains($0) }) {
+            focusRow = last
+        } else {
+            focusRow = first
+            toggle(first, in: order)
+        }
+        return true
+    }
 }

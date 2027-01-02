@@ -12,7 +12,7 @@ import VFS
 @MainActor
 @Suite(.tags(.unit, .app))
 struct Unit_App_Help {
-    private let topics = HelpTopic.pages(bindings: .cleaner)
+    private let topics = HelpTopic.adding(.cleaner, to: HelpTopic.pages())
 
     private func topic(_ markdown: String) throws -> HelpTopic {
         try HelpTopic(id: "x", markdown: markdown)

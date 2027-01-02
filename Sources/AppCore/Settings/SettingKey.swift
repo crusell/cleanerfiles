@@ -45,6 +45,23 @@ extension SettingKey where Value: RawRepresentable, Value.RawValue == String {
     }
 }
 
+extension SettingKey where Value == [Command: [KeyChord]] {
+    /// From `Command.id` to chords as text. A command that does not fit is left out, and the others count.
+    init(_ name: String) {
+        self.init(
+            name: name, standard: [:],
+            read: { stored in
+                guard let stored = stored as? [String: Any] else { return nil }
+                return stored.reduce(into: [:]) { overrides, entry in
+                    guard let command = Command.byID[entry.key], let texts = entry.value as? [String] else { return }
+                    let chords = texts.compactMap(KeyChord.init).filter(\.canBeRecorded)
+                    if chords.count == texts.count { overrides[command] = chords }
+                }
+            },
+            write: { Dictionary(uniqueKeysWithValues: $0.map { ($0.id, $1.map(\.description)) }) })
+    }
+}
+
 extension UserDefaults {
     func value<Value>(_ key: SettingKey<Value>) -> Value {
         object(forKey: key.name).flatMap(key.read) ?? key.standard

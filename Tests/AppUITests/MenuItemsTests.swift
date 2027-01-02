@@ -21,7 +21,10 @@ struct Unit_App_MenuItems {
 
     /// The menu as AppKit gets it from SwiftUI.
     private func items(_ menu: MenuBar.Menu, of window: WindowModel?) -> [NSMenuItem] {
-        let hosting = NSHostingMenu(rootView: MenuItems(menu: menu, window: window) { [window] in window?.perform($0) })
+        let hosting = NSHostingMenu(
+            rootView: MenuItems(menu: menu, window: window, settings: window?.settings ?? SettingsModel()) { [window] in
+                window?.perform($0)
+            })
         hosting.update()
         return hosting.items.filter { !$0.isSeparatorItem }
     }
@@ -114,7 +117,9 @@ struct Unit_App_MenuItems {
     func choosing() async throws {
         // It delivers the action of a menu item.
         _ = NSApplication.shared
-        let menu = NSHostingMenu(rootView: MenuItems(menu: .view, window: window) { [window] in window.perform($0) })
+        let menu = NSHostingMenu(
+            rootView: MenuItems(menu: .view, window: window, settings: window.settings) { [window] in window.perform($0)
+            })
         menu.update()
         let index = try #require(menu.items.firstIndex { $0.title == Command.showHiddenFiles.title })
         #expect(menu.items[index].state == .off)
@@ -156,7 +161,8 @@ struct Unit_App_MenuItems {
         let bar = NSMenu()
         let view = NSMenuItem()
         view.submenu = NSHostingMenu(
-            rootView: MenuItems(menu: .view, window: window) { [window] in window.perform($0) })
+            rootView: MenuItems(menu: .view, window: window, settings: window.settings) { [window] in window.perform($0)
+            })
         bar.addItem(view)
         bar.refresh()
         func single() -> NSMenuItem? {
