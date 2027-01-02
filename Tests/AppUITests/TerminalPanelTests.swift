@@ -38,6 +38,10 @@ import VFS
     func end() {}
     private(set) var clears = 0
     func clearScrollback() { clears += 1 }
+    private(set) var finds = 0
+    func find() { finds += 1 }
+    var onPrompt: (@MainActor (Bool) -> Void)?
+    func enter(_ line: [UInt8]) -> Bool { false }
     var typed: [String] { field.typed }
     func exit(_ status: Int32) { onEnd?(status) }
 }
@@ -136,26 +140,73 @@ struct Unit_App_TerminalPanel {
         #expect(test.screens.count == 1 && test.window.bottomPanelHasFocus)
     }
 
-    @Test("The terminal gets every key without ⌘ but Show Terminal's, and ⌘K clears it, only while it has the focus")
+    @Test("The terminal gets the keys without ⌘, ⌘K clears it and ⌘F searches it, only while it has the focus")
     func keys() async throws {
         let test = try await Panel(server())
         defer { test.panel.close() }
         test.window.perform(.openTerminalHere)
         let screen = try #require(test.screens.first)
         try await wait("The focus") { test.panel.firstResponder === screen.view }
-        test.panel.press("\t", keyCode: 48, modifiers: .control)
         test.panel.press("r", keyCode: 15, modifiers: .control)
         test.panel.press("`", keyCode: 50, modifiers: .control)
         test.panel.press("c", keyCode: 8, modifiers: .command)
         test.panel.press("k", keyCode: 40, modifiers: .command)
-        #expect(screen.typed == ["\t", "r"] && screen.clears == 1)
+        test.panel.press("f", keyCode: 3, modifiers: .command)
+        #expect(screen.typed == ["r"] && screen.clears == 1 && screen.finds == 1)
         // The same key on a Russian keyboard.
         test.panel.press("\u{43B}", keyCode: 40, modifiers: .command)
         #expect(screen.clears == 2)
         test.panel.makeFirstResponder(nil)
         test.panel.press("r", keyCode: 15, modifiers: .control)
         test.panel.press("k", keyCode: 40, modifiers: .command)
-        #expect(screen.typed.count == 2 && screen.clears == 2)
+        test.panel.press("f", keyCode: 3, modifiers: .command)
+        #expect(screen.typed.count == 1 && screen.clears == 2 && screen.finds == 1)
+    }
+
+    @Test("⌃⇥ and ⌃⇧⇥ change between the sessions, and the keyboard goes along")
+    func sessionKeys() async throws {
+        let test = try await Panel(server())
+        defer { test.panel.close() }
+        for count in 1...2 {
+            test.window.perform(.openTerminalHere)
+            try await wait("The focus") {
+                test.screens.count == count && test.panel.firstResponder === test.screens.last?.view
+            }
+        }
+        for (modifiers, index) in [(NSEvent.ModifierFlags.control, 0), (.control, 1), ([.control, .shift], 0)] {
+            test.panel.press("\t", keyCode: 48, modifiers: modifiers)
+            try await wait("Session \(index)") { test.panel.firstResponder === test.screens[index].view }
+        }
+        #expect(test.screens.flatMap(\.typed) == [])
+    }
+
+    @Test("Follow active pane can be switched on once the shell has reported a prompt")
+    func follow() async throws {
+        let test = try await Panel(server())
+        defer { test.panel.close() }
+        test.window.perform(.openTerminalHere)
+        try await test.shows("Follow active pane")
+        try await wait("The start") { test.window.terminal?.state == .running }
+        let session = try #require(test.window.terminal)
+        func press() throws {
+            let box = test.panel.elements.first { $0.role == .checkBox && $0.texts.contains("Follow active pane") }
+            try #require(box).press()
+        }
+        try press()
+        #expect(!session.followsPane)
+        test.screens[0].onPrompt?(true)
+        #expect(session.hasShellIntegration)
+        try await Task.sleep(for: .milliseconds(50))
+        try press()
+        #expect(session.followsPane)
+    }
+
+    @Test("The question before a paste names the number of lines, and Return pastes")
+    func pastePrompt() {
+        let alert = PastePrompt.makeAlert(for: "one\r\ntwo\nthree")
+        #expect(alert.messageText == "Paste 3 lines into the terminal?")
+        #expect(alert.buttons.map(\.title) == ["Paste", "Cancel"] && alert.buttons[0].keyEquivalent == "\r")
+        #expect(!alert.informativeText.hasPrefix("terminal."))
     }
 
     @Test("Without a session the panel says what to do, or that the server has no shell", arguments: [true, false])

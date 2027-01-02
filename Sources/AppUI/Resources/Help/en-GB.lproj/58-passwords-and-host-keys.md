@@ -27,7 +27,7 @@ Some WebDAV servers let everybody read, and ask for a password only when you cha
 
 ## Remember in Keychain
 
-Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. If the Keychain cannot be used, you are simply asked again next time.
+Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. CleanerFiles can use a saved password while the screen is locked, so that a transfer can reconnect; after a restart only once you have logged in. If the Keychain cannot be used, you are simply asked again next time.
 
 The box is not shown for a connection that is not saved, for a connection whose authentication is **Ask Each Time**, or after two wrong tries in a row. It is also not shown during **Test Connection**. A passphrase is also not saved if the same login then asks for a password or another passphrase.
 

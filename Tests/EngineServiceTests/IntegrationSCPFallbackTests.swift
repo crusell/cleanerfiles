@@ -18,7 +18,7 @@ struct Integration_SCP_Fallback {
 
     /// The first connection logs in twice (gap 15); the engine remembers the server, and the next logs in once.
     private func fallsBack(on server: TestServer) async throws {
-        try await withSSHPool(harness(on: server)) { test in
+        try await withSSHPool(legacyHarness(on: server)) { test in
             try await test.connect().value
             #expect(try await isLimited(test))
             #expect(test.passwordQuestions == 2)
@@ -33,7 +33,7 @@ struct Integration_SCP_Fallback {
     }
 
     @Test(.requires(.sshNoSFTP)) func withoutTheSwitchTheConnectionIsUnsupported() async throws {
-        let test = try harness(on: .sshNoSFTP) { $0.options = .sftp(sftp($0) { $0.fallBackToSCP = false }) }
+        let test = try legacyHarness(on: .sshNoSFTP) { $0.options = .sftp(sftp($0) { $0.fallBackToSCP = false }) }
         try await withSSHPool(test) { test in
             await #expect(throws: VFSError.unsupported(operation: "sftp subsystem")) { try await test.connect().value }
         }
@@ -41,7 +41,9 @@ struct Integration_SCP_Fallback {
 
     /// A connection of type SCP cannot ask each time; the fallback of one that does still asks for the password.
     @Test(.requires(.sshNoSFTP)) func aConnectionThatAsksEachTimeFallsBack() async throws {
-        let test = try harness(on: .sshNoSFTP) { $0.options = .sftp(sftp($0) { $0.ssh.authentication = .askEachTime }) }
+        let test = try legacyHarness(on: .sshNoSFTP) {
+            $0.options = .sftp(sftp($0) { $0.ssh.authentication = .askEachTime })
+        }
         try await withSSHPool(test) { test in
             try await test.connect().value
             #expect(try await isLimited(test))
@@ -52,7 +54,7 @@ struct Integration_SCP_Fallback {
     /// Turning the switch off after a fallback fails although the engine remembers the server; another change to the
     /// login forgets it, so that the connection is tried with SFTP again.
     @Test(.requires(.sshNoSFTP)) func aChangeOfTheSettingsForgetsTheFallback() async throws {
-        try await withSSHPool(harness(on: .sshNoSFTP)) { test in
+        try await withSSHPool(legacyHarness(on: .sshNoSFTP)) { test in
             try await test.connect().value
             #expect(test.passwordQuestions == 2)
             await test.disconnect()
@@ -74,7 +76,7 @@ struct Integration_SCP_Fallback {
     }
 
     @Test(.requires(.sshMain)) func aServerWithSFTPStaysSFTP() async throws {
-        try await withSSHPool(harness(on: .sshMain)) { test in
+        try await withSSHPool(legacyHarness(on: .sshMain)) { test in
             try await test.connect().value
             #expect(try await !isLimited(test))
             #expect(test.passwordQuestions == 1)
@@ -82,7 +84,7 @@ struct Integration_SCP_Fallback {
     }
 
     @Test(.requires(.sshNoSFTP)) func aConnectionOfTypeSCPLogsInOnce() async throws {
-        let test = try harness(on: .sshNoSFTP) { spec in
+        let test = try legacyHarness(on: .sshNoSFTP) { spec in
             guard let ssh = spec.options.ssh else { return }
             spec.protocol = .scp
             spec.options = .scp(ssh)
@@ -104,7 +106,7 @@ struct Integration_SCP_Fallback {
 struct Fault_SCP_Fallback {
     @Test func aSlowServerWithoutSFTPFallsBack() async throws {
         try await slowDown("sshd-nosftp")
-        try await withSSHPool(harness(on: .sshNoSFTP)) { test in
+        try await withSSHPool(legacyHarness(on: .sshNoSFTP)) { test in
             try await test.connect().value
             #expect(try await isLimited(test))
             #expect(test.passwordQuestions == 2)
@@ -114,7 +116,7 @@ struct Fault_SCP_Fallback {
 
     @Test(.requires(.sshMain)) func aSlowServerWithSFTPStaysSFTP() async throws {
         try await slowDown("sshd-main")
-        try await withSSHPool(harness(on: .sshMain)) { test in
+        try await withSSHPool(legacyHarness(on: .sshMain)) { test in
             try await test.connect().value
             #expect(try await !isLimited(test))
             #expect(test.passwordQuestions == 1)
@@ -132,7 +134,8 @@ struct Fault_SCP_Fallback {
 
 // MARK: Helpers
 
-private func harness(
+/// With the fallback to SCP that the engine has.
+func legacyHarness(
     on server: TestServer, adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
 ) throws -> SSHPoolHarness {
     let parts = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")

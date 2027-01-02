@@ -37,9 +37,9 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Drag and drop of local items between panes, windows, tabs, the path bar, favourites and other apps, and Copy, Cut, Paste, Move Item Here and Copy Path (a move within one volume); dragging items of a server to other apps, and Copy there | Done; checks at the screen open |
 | Command palette (⇧⌘P): find commands, servers, favourites, recent folders and open tabs by typing, or go to a path | Done; check at the screen open |
 | Remaining menu commands: Open With, Share…, Copy URL, Select by Pattern…, Swap and Equalise Panes, and tabs that move to the other pane or to a new window | Done; check at the screen open |
-| Settings (⌘,): the window with what can be set so far, in seven tabs, with three presets of shortcuts and shortcuts of your own, the app for editing files on servers, and the list of trusted host keys; the Terminal tab comes later | Done; check at the screen open |
+| Settings (⌘,): the window with what can be set so far, in eight tabs, with three presets of shortcuts and shortcuts of your own, the app for editing files on servers, and the list of trusted host keys | Done; check at the screen open |
 | Edit a file on a server in an app on this Mac (F4): every save is uploaded, and CleanerFiles asks first when the file has changed on the server | Done; check at the screen open |
-| Terminal on a server with SFTP or SCP: Open Terminal Here starts a shell in the folder of the pane over the open connection, without signing in again | Done; check at the screen open |
+| Terminal on a server with SFTP or SCP: Open Terminal Here starts a shell in the folder of the pane over the open connection, without signing in again; several sessions, find, a question before several lines are pasted, and a shell that can follow the pane | Done; check at the screen open |
 | Undo and redo of a move, a rename and Move to Trash on this Mac, 20 steps for each window | Done |
 | Rename Items…: new names for many items of a folder from rules (replace, add, number, change case, date, remove), with a preview that shows conflicts, and one Undo for all on this Mac | Done; check at the screen open |
 | Inspector: the details of the selected items, folder sizes on request, and changes of permissions, tags and the locked flag as jobs of the queue | Done; permissions on a server wait for remote folders in the app |
@@ -70,6 +70,8 @@ git clone https://github.com/crusell/cleanerfiles.git && cd cleanerfiles
 ```bash
 scripts/bundle.sh && open build/CleanerFiles.app
 ```
+
+An app built like this cannot remember passwords and asks for them each time. For that macOS wants a provisioning profile of the team that signs the app; `PROVISIONING_PROFILE=<file> scripts/bundle.sh` embeds it. The identifiers in `scripts/Entitlements/CleanerFiles-profile.entitlements` and the access group in `CredentialStore.swift` are those of this project's team.
 
 Both panes show the home folder. To start in other folders:
 

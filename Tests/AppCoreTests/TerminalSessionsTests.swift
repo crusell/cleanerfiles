@@ -22,6 +22,15 @@ import VFS
     }
 
     func end() { ends += 1 }
+    var onPrompt: (@MainActor (Bool) -> Void)?
+    private(set) var typed: [String] = []
+    var refuses = false
+    func enter(_ line: [UInt8]) -> Bool {
+        if refuses { return false }
+        typed.append(String(decoding: line, as: UTF8.self))
+        onPrompt?(false)
+        return true
+    }
     func exit(_ status: Int32) { onEnd?(status) }
 }
 
@@ -339,6 +348,103 @@ struct Unit_App_TerminalSessions {
         try await test.start(try #require(test.window.terminal))
     }
 
+    @Test("The keys of the tabs go around the sessions of the window")
+    func step() async throws {
+        let test = try await Terminals()
+        test.window.showTerminalSession(by: 1)
+        let first = try await test.open()
+        test.window.showTerminalSession(by: 1)
+        #expect(test.window.terminal === first)
+        let second = try await test.open(isFirst: false)
+        let third = try await test.open(isFirst: false)
+        test.window.showTerminalSession(by: 1)
+        #expect(test.window.terminal === first)
+        test.window.showTerminalSession(by: 1)
+        #expect(test.window.terminal === second)
+        test.window.showTerminalSession(by: -1)
+        test.window.showTerminalSession(by: -1)
+        #expect(test.window.terminal === third)
+    }
+
+    // MARK: - Follow active pane
+
+    @Test("A session follows the pane only at a prompt that its shell reports, and when the user wants it")
+    func follow() async throws {
+        let test = try await Terminals()
+        let session = try await test.open()
+        let screen = test.screens[0]
+        let tab = test.window.pane(.first).currentTab
+        func go(_ name: String) async throws {
+            tab.navigate(to: try folder(test.spec, name))
+            await mainActorTurns()
+        }
+        #expect(!session.hasShellIntegration)
+        session.followsPane = true
+        try await go("a")
+        #expect(screen.typed.isEmpty)
+        screen.onPrompt?(true)
+        #expect(session.hasShellIntegration && screen.typed.isEmpty, "Nothing by itself")
+
+        session.followsPane = false
+        try await go("b")
+        #expect(screen.typed.isEmpty)
+        session.followsPane = true
+        try await go("it's")
+        #expect(screen.typed == ["cd '/it'\\''s'"])
+
+        // While that runs, only the last folder counts.
+        try await go("c")
+        try await go("d")
+        #expect(screen.typed.count == 1)
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2 && screen.typed.last == "cd '/d'")
+
+        // What the user types ends it, and a folder that waited.
+        try await go("x")
+        screen.onPrompt?(false)
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2)
+
+        // A command of the user runs or is being typed: the folder is not caught up with.
+        screen.onPrompt?(false)
+        try await go("e")
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2)
+
+        // One that the shell cannot take yet waits at this prompt, the last of them, and not for the next one.
+        screen.refuses = true
+        try await go("y")
+        screen.onPrompt?(false)
+        screen.onPrompt?(true)
+        screen.refuses = false
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2)
+        screen.refuses = true
+        try await go("y")
+        try await go("z")
+        screen.refuses = false
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 3 && screen.typed.last == "cd '/z'")
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 3)
+
+        // Not to a folder on the Mac, nor to one whose name no shell gets.
+        test.window.activePane = .second
+        await mainActorTurns()
+        #expect(screen.typed.count == 3)
+        test.window.activePane = .first
+        await mainActorTurns()
+        #expect(screen.typed.count == 4 && screen.typed.last == "cd '/z'")
+        screen.onPrompt?(true)
+        try await go("a\nb")
+        #expect(screen.typed.count == 4)
+
+        screen.exit(0)
+        try await go("f")
+        #expect(screen.typed.count == 4)
+        try await test.engineHearsOfTheEnd()
+    }
+
     // MARK: - The folder
 
     @Test(
@@ -367,6 +473,17 @@ struct Unit_App_TerminalSessions {
         let text = String(decoding: try output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
         process.waitUntilExit()
         #expect(text == "\(folder.path)\n-l\n")
+    }
+
+    /// The csh of BSD takes no word of 1,024 bytes.
+    @Test("No word of the command is long, and no character is cut")
+    func shortWords() throws {
+        let name = String(repeating: "å'!", count: 60)
+        let folder = try VFSPath(components: (0..<20).map { _ in FileName(raw: Data(name.utf8)) })
+        let bytes = try #require(TerminalSession.command(in: folder))
+        let command = try #require(String(bytes: bytes, encoding: .utf8))
+        let words = command.components(separatedBy: "' '")
+        #expect(words.count > 5 && words.allSatisfy { $0.utf8.count < 1_000 })
     }
 
     @Test("Bytes that are no text reach the shell as they are, and a control character does not")

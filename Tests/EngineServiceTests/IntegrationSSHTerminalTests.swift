@@ -113,6 +113,80 @@ struct Integration_SSH_Terminal {
     }
 }
 
+/// The login shells of `sshd-nosftp`, which are newer than those of a Mac, in the emulator with its session.
+@MainActor
+@Suite(
+    .serialized, .tags(.ssh), .requires(.sshNoSFTP), .requiresPasswordLogin, .timeLimit(.minutes(2)),
+    .serverEvidence("sshd-nosftp"))
+struct Integration_SSH_TerminalShells {
+    /// tcsh reports no prompts, and goes home in the `/etc/csh.login` of this server. Only bash comes back from there.
+    @Test(arguments: [("bash", "/home/test/seed"), ("fish", "/home/test/seed"), ("tcsh", "/home/cfmtest-tcsh")])
+    func startsInTheFolderAndFollows(_ shell: String, first: String) async throws {
+        let hasShellIntegration = shell != "tcsh"
+        let user = "\(try #require(TestEndpoints.user))-\(shell)"
+        try await withSSHPool(legacyHarness(on: .sshNoSFTP) { $0.user = user }) { test in
+            try await test.connect().value
+            let arguments = try await test.pools.terminalInfo(test.spec.id).arguments.map { Array($0.utf8) }
+            let folder = "/tmp/cfm-\(UUID().uuidString.prefix(8))-Å it's !x"
+            let start = try self.folder("/home/test/seed")
+            let emulator = TerminalEmulator(
+                settings: SettingsModel(), pasteboard: .withUniqueName(), confirmPaste: { _, _, _ in })
+            let session = TerminalSession(connection: test.spec, folder: start, window: WindowID(), screen: emulator)
+            session.state = .running
+            session.followsPane = true
+            var isAtPrompt = false
+            let tell = emulator.onPrompt
+            emulator.onPrompt = {
+                isAtPrompt = $0
+                tell?($0)
+            }
+            defer { emulator.end() }
+            @MainActor func text() -> String { emulator.view.accessibilityValue() as? String ?? "" }
+            @MainActor func until(_ condition: @escaping @MainActor () -> Bool) async throws {
+                do {
+                    try await withDeadline(.seconds(15)) { @MainActor in
+                        while !condition() { try await Task.sleep(for: .milliseconds(10)) }
+                    }
+                } catch {
+                    Issue.record("The terminal shows: \(text().debugDescription)")
+                    throw error
+                }
+            }
+            /// A line of its own, and not what was typed.
+            @MainActor func prints(_ line: String) -> Bool { text().split(separator: "\n").contains { $0 == line } }
+
+            try emulator.run(arguments + [try #require(TerminalSession.command(in: start))]) { _ in }
+            if hasShellIntegration { try await until { isAtPrompt } }
+            emulator.terminal.send(txt: "pwd\r")
+            try await until { prints(first) }
+            guard hasShellIntegration else {
+                #expect(!session.hasShellIntegration)
+                return
+            }
+            try await until { isAtPrompt }
+
+            // Not in a line that is half typed, and again after it was dropped.
+            emulator.terminal.send(txt: "ech")
+            session.follow(to: try self.folder("/"))
+            emulator.terminal.send(txt: shell == "fish" ? "\u{1B}[99;5u" : "\u{3}")
+            emulator.terminal.send(txt: "\r")
+            try await until { isAtPrompt }
+            let bytes = folder.utf8.map { "\\" + String($0, radix: 8) }.joined()
+            emulator.terminal.send(txt: "sh -c 'mkdir \"$(printf \"\(bytes)\")\"'\r")
+            try await until { isAtPrompt }
+            session.follow(to: try self.folder(folder))
+            try await until { isAtPrompt }
+            emulator.terminal.send(txt: "pwd; rmdir \"$PWD\"\r")
+            try await until { prints(folder) }
+            try await until { isAtPrompt }
+        }
+    }
+
+    private func folder(_ text: String) throws -> VFSPath {
+        try VFSPath(components: text.split(separator: "/").map { FileName(raw: Data($0.utf8)) })
+    }
+}
+
 @MainActor private final class Terminal {
     private(set) var output = ""
     private var end: Int32?

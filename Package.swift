@@ -33,10 +33,10 @@ func module(
 
 /// An executable that contains an entry point only and calls into one library module.
 func executable(
-    _ name: String, _ dependency: Target.Dependency, linkerSettings: [LinkerSetting] = []
+    _ name: String, _ dependencies: Target.Dependency..., linkerSettings: [LinkerSetting] = []
 ) -> Target {
     .executableTarget(
-        name: name, dependencies: [dependency], swiftSettings: swiftSettings, linkerSettings: linkerSettings)
+        name: name, dependencies: dependencies, swiftSettings: swiftSettings, linkerSettings: linkerSettings)
 }
 
 /// A bare executable has no bundle, so its Info.plist, and with it its signing identifier, is embedded in the binary.
@@ -116,10 +116,11 @@ var targets: [Target] = [
             "TerminalUI", ["AppCore", .product(name: "SwiftTerm", package: "SwiftTerm")]),
         module("AppUI", ["PaneUI", "TerminalUI"], resources: [.process("Resources")]),
         [
-            executable("CleanerFiles", "AppUI"),
+            // Credentials in this one and in EngineProbe for the check of the keychain in debug builds.
+            executable("CleanerFiles", "AppUI", "Credentials"),
             executable("CleanerFilesEngine", "EngineService"),
             // AppCore, because the crash scenario shows its folder in the real models.
-            executable("EngineProbe", "AppCore"),
+            executable("EngineProbe", "AppCore", "Credentials"),
             // Runs the scripts and checks the property lists under scripts/.
             .testTarget(name: "ScriptsTests", swiftSettings: swiftSettings),
         ],

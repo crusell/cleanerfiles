@@ -5,7 +5,7 @@ import SwiftUI
 /// The Settings window (design-spec.md section 18.1), with the settings that something reads. Changes apply at once.
 struct SettingsWindow: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case general, appearance, panes, transfers, connections, editing, shortcuts
+        case general, appearance, panes, transfers, connections, editing, terminal, shortcuts
 
         var id: Self { self }
         var symbol: String {
@@ -16,6 +16,7 @@ struct SettingsWindow: View {
             case .transfers: "arrow.up.arrow.down"
             case .connections: "network"
             case .editing: "pencil"
+            case .terminal: "apple.terminal"
             case .shortcuts: "keyboard"
             }
         }
@@ -53,6 +54,7 @@ struct SettingsTabContent: View {
             case .transfers: TransferSettings(settings: windows.settings)
             case .connections: ConnectionSettings(settings: windows.settings, windows: windows)
             case .editing: EditingSettings(settings: windows.settings)
+            case .terminal: TerminalSettings(settings: windows.settings)
             }
         }
         .formStyle(.grouped)
@@ -251,6 +253,21 @@ private struct ConnectionSettings: View {
             SettingsPicker("settings.keepAlive", $settings.engine.keepAliveSeconds, [10, 30, 60, 120, 300]) {
                 SettingsTexts.duration($0)
             }
+        }
+    }
+}
+
+private struct TerminalSettings: View {
+    @Bindable var settings: SettingsModel
+
+    var body: some View {
+        Section {
+            SettingsToggle(
+                "settings.confirmsTerminalPaste", detail: "settings.confirmsTerminalPaste.detail",
+                $settings.confirmsTerminalPaste)
+            SettingsToggle(
+                "settings.serversWriteClipboard", detail: "settings.serversWriteClipboard.detail",
+                $settings.serversWriteClipboard)
         }
     }
 }
