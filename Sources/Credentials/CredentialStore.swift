@@ -77,7 +77,8 @@ public actor CredentialStore {
             kSecAttrGeneric as String: reference.binding,
             kSecAttrLabel as String: "CleanerFiles: \(name)",
             kSecAttrDescription as String: reference.itemDescription,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String,
+            // Also behind a locked screen, or a transfer that loses its connection at night could not log in again.
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String,
         ]
         let status = keychain.add(query.merging(contents) { _, new in new })
         if status == errSecDuplicateItem {
