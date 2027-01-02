@@ -39,6 +39,9 @@ import Observation
 
     @ObservationIgnored private let transfers: TransferQueueModel
     @ObservationIgnored private let engine: JobEngine
+    /// Ask about their changes first.
+    @ObservationIgnored private let edits: RemoteEditRegistry?
+    @ObservationIgnored private var isAskingAboutEdits = false
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let log = Log(.appCore)
     /// The quit can no longer be cancelled.
@@ -53,15 +56,32 @@ import Observation
     /// Likewise whether the queue was out of reach.
     @ObservationIgnored private var wasOutOfReach = false
 
-    public init(transfers: TransferQueueModel, engine: JobEngine, clock: any Clock<Duration> = ContinuousClock()) {
+    public init(
+        transfers: TransferQueueModel, engine: JobEngine, edits: RemoteEditRegistry? = nil,
+        clock: any Clock<Duration> = ContinuousClock()
+    ) {
         self.transfers = transfers
         self.engine = engine
+        self.edits = edits
         self.clock = clock
         transfers.observe(self) { [weak self] _ in self?.queueChanged() }
     }
 
     public func shouldTerminate() -> Answer {
-        if isEnding || question != nil { return .later }
+        if isEnding || question != nil || isAskingAboutEdits { return .later }
+        if let edits, edits.asksBeforeQuit {
+            isAskingAboutEdits = true
+            Task {
+                let goesOn = await edits.prepareToQuit()
+                isAskingAboutEdits = false
+                if !goesOn {
+                    cancel()
+                } else if shouldTerminate() == .now {
+                    onReply?(true)
+                }
+            }
+            return .later
+        }
         let jobs = activeJobs
         if jobs > 0 {
             question = Question(activeJobs: jobs)
@@ -69,6 +89,7 @@ import Observation
         }
         isWaitingToQuit = false
         guard hasSession else {
+            edits?.removeDiscarded()
             announceEnding()
             return .now
         }
@@ -81,11 +102,7 @@ import Observation
         question = nil
         switch choice {
         case .now: end()
-        case .cancel:
-            let wasWaiting = isWaitingToQuit
-            isWaitingToQuit = false
-            onReply?(false)
-            if wasWaiting { onBringForward?() }
+        case .cancel: cancel()
         case .whenTransfersFinish:
             isWaitingToQuit = true
             terminating?.cancel()
@@ -96,6 +113,14 @@ import Observation
             onHideWindows?()
             queueChanged()
         }
+    }
+
+    private func cancel() {
+        let wasWaiting = isWaitingToQuit
+        isWaitingToQuit = false
+        edits?.quitWasCancelled()
+        onReply?(false)
+        if wasWaiting { onBringForward?() }
     }
 
     /// Nothing can finish them while the engine is stopped.
@@ -147,6 +172,7 @@ import Observation
         isEnding = true
         announceEnding()
         guard hasSession else {
+            edits?.removeDiscarded()
             Task { reply() }
             return
         }

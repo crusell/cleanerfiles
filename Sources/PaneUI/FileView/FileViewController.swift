@@ -132,7 +132,7 @@ public class FileViewController: NSViewController, FileView {
         if folder === tab { observeParentRow() }
         takeBaseline()
         observeRename()
-        observeBusyNames()
+        observeAccessories()
     }
 
     // MARK: - What the views do differently

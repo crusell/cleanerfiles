@@ -17,19 +17,27 @@ extension FileViewController {
         }
     }
 
-    func observeBusyNames() {
+    func observeAccessories() {
         track(for: self) {
             _ = window.fileCommands.namesInRename(in: folder.location)
+            if folder.location.fileSystem != .local {
+                for session in window.remoteEdits?.sessions ?? [] { _ = session.state }
+            }
         } onChange: { controller in
             Task { [weak controller] in
-                controller?.observeBusyNames()
+                controller?.observeAccessories()
                 controller?.rewriteItems { _ in true }
             }
         }
     }
 
-    func isBusy(_ name: FileName) -> Bool {
-        window.fileCommands.namesInRename(in: folder.location).contains(name)
+    func accessory(of entry: Entry) -> ItemAccessory? {
+        if window.fileCommands.namesInRename(in: folder.location).contains(entry.name) { return .renaming }
+        // Not the results of a search, which are on the Mac.
+        guard let edits = window.remoteEdits, !edits.sessions.isEmpty, folder.location.fileSystem != .local,
+            let path = folder.location.path.item(entry.name, isResult: false)
+        else { return nil }
+        return edits.mark(of: Location(fileSystem: folder.location.fileSystem, path: path)).map(ItemAccessory.edit)
     }
 
     /// The edit, if it is one of the rows of this view.

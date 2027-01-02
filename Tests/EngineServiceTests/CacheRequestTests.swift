@@ -88,6 +88,100 @@ struct Unit_Engine_CacheRequests {
         #expect(try await client.jobs().isEmpty)
     }
 
+    /// Edits the cached file of `name` and uploads it. Returns the job when it has ended or asks.
+    private func upload(_ file: CachedFile, _ name: String, _ edited: Data, with client: Client) async throws -> Job {
+        try edited.write(to: URL(filePath: file.path))
+        let spec = JobSpec(
+            operation: .uploadEditedFile(
+                cachedFile: file.path, destination: location(name), baseline: file.snapshot, ifRemoteChanged: .ask),
+            origin: .remoteEdit)
+        guard case .jobID(let id) = await client.ask(.submit(spec)) else { throw VFSError.cancelled }
+        try await waitUntil {
+            client.stateChanges.contains {
+                $0.jobID == id && ($0.state.isTerminal || $0.counters.pendingDecisions > 0)
+            }
+        }
+        return try await client.job(id)
+    }
+
+    @Test func anUploadedEditIsNoLongerUnsent() async throws {
+        try await server.writeFile(.named("a"), Self.content)
+        let client = try await connect()
+        let file = try cachedFile(await client.ask(.fetchToCache(location("a"), purpose: .edit)))
+        let edited = Data("edited".utf8)
+        let job = try await upload(file, "a", edited, with: client)
+        #expect(job.state == .completed)
+        #expect(job.counters.bytesTotal == 6)
+        #expect(job.spec.conflictPolicy == .overwrite, "A changed file is the only question")
+        #expect(try await server.readAll(.named("a")) == edited)
+        guard case .jobItems(let page) = await client.ask(.jobItems(job.id, page: 0)) else { throw VFSError.cancelled }
+        let snapshot = Snapshot(try await server.stat(.named("a"), followSymlinks: false))
+        #expect(page.items.first?.resultSnapshot == snapshot)
+
+        #expect(try cachedFile(await client.ask(.fetchToCache(location("a"), purpose: .edit))).snapshot == snapshot)
+        #expect(
+            await client.ask(.removeFromCache(location("a"), purpose: .edit, discardingChanges: false)) == .done)
+        #expect(cachedFiles.isEmpty)
+    }
+
+    @Test func anEditThatMeetsAChangedFileStaysUnsent() async throws {
+        try await server.writeFile(.named("a"), Self.content)
+        let client = try await connect()
+        let file = try cachedFile(await client.ask(.fetchToCache(location("a"), purpose: .edit)))
+        try await server.writeFile(.named("a"), Data("foreign".utf8), options: WriteOptions(mode: .truncate))
+        let edited = Data("edited".utf8)
+        let job = try await upload(file, "a", edited, with: client)
+        #expect(job.counters.pendingDecisions == 1)
+        #expect(
+            await client.ask(.removeFromCache(location("a"), purpose: .edit, discardingChanges: false)) == .done)
+        #expect(FileManager.default.contents(atPath: file.path) == edited)
+        guard case .jobItems(let asking) = await client.ask(.jobItems(job.id, page: 0)) else {
+            throw VFSError.cancelled
+        }
+        let item = try #require(asking.items.first).id
+        // By this the app knows that it was Discard Mine.
+        #expect(
+            await client.ask(
+                .resolveConflict(ConflictResolution(jobID: job.id, itemID: item, decision: .skip, applyToAll: false)))
+                == .done)
+        try await waitUntil { client.stateChanges.contains { $0.jobID == job.id && $0.state.isTerminal } }
+        guard case .jobItems(let page) = await client.ask(.jobItems(job.id, page: 0)) else { throw VFSError.cancelled }
+        #expect(page.items.first?.state == .skipped)
+        #expect(page.items.first?.conflict?.kind == .remoteChanged && page.items.first?.conflict?.decision == .skip)
+
+        let new = try cachedFile(
+            await client.ask(.fetchToCache(location("a"), purpose: .edit, discardingChanges: true)))
+        #expect(new.path == file.path)
+        #expect(FileManager.default.contents(atPath: file.path) == Data("foreign".utf8))
+    }
+
+    /// Try Again in the panel would write into the cache when nobody waits for the file.
+    @Test func aFetchForEditingThatEndsEarlyLeavesTheQueue() async throws {
+        try await server.writeFile(.named("a"), Self.content)
+        let client = try await connect()
+        reads.shut()
+        let request = client.post(.fetchToCache(location("a"), purpose: .edit))
+        try await waitUntil { reads.waiterCount > 0 }
+        client.post(.cancelRequest(request.id))
+        #expect(await request.reply == .failure(.cancelled))
+        #expect(cachedFiles.isEmpty)
+        #expect(try await client.jobs().isEmpty)
+    }
+
+    @Test func aFetchForEditingThatIsPausedGoesOn() async throws {
+        try await server.writeFile(.named("a"), Self.content)
+        let client = try await connect()
+        reads.shut()
+        let request = client.post(.fetchToCache(location("a"), purpose: .edit))
+        try await waitUntil { reads.waiterCount > 0 }
+        #expect(await client.ask(.pause(request.id)) == .done)
+        try await waitUntil { client.stateChanges.last?.state == .paused }
+        reads.open()
+        #expect(await client.ask(.resume(request.id)) == .done)
+        let file = try cachedFile(await request.reply)
+        #expect(FileManager.default.contents(atPath: file.path) == Self.content)
+    }
+
     @Test func aLinkGivesTheFileThatItPointsTo() async throws {
         try await server.writeFile(.named("a"), Self.content)
         try await server.createSymlink(at: .named("link"), target: "a")
@@ -112,7 +206,7 @@ struct Unit_Engine_CacheRequests {
         try await server.writeFile(.named("a"), Self.content)
         let client = try await connect()
         let file = try cachedFile(await client.ask(.fetchToCache(location("a"), purpose: .preview)))
-        #expect(await client.ask(.removeFromCache(location("a"))) == .done)
+        #expect(await client.ask(.removeFromCache(location("a"), purpose: .preview, discardingChanges: false)) == .done)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 

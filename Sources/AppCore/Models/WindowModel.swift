@@ -112,6 +112,8 @@ public final class WindowModel {
     public internal(set) var inspector: InspectorModel?
     /// The files of servers that Quick Look shows. Shared by all windows. nil without an engine.
     public internal(set) var previews: QuickLookCache?
+    /// The files of servers that are open in an editor. Shared by all windows. nil without an engine.
+    public internal(set) var remoteEdits: RemoteEditRegistry?
     /// Shared by all windows. nil without an engine.
     var folderSizes: FolderSizes?
 

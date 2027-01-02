@@ -107,11 +107,15 @@ final class EngineSession: Sendable {
             perform(id, reply) { try await $0.resolveConflict(resolution) }
         case .syncCompare(let spec):
             run(id, reply) { [self] in .syncPlan(try await compare(spec, for: id)) }
-        case .fetchToCache(let location, let purpose):
-            run(id, reply) { .cachedFile(try await engine.fetchToCache(location, for: purpose, as: id)) }
-        case .removeFromCache(let location):
+        case .fetchToCache(let location, let purpose, let discardingChanges):
             run(id, reply) {
-                try await engine.cache?.remove(location)
+                .cachedFile(
+                    try await engine.fetchToCache(
+                        location, for: purpose, discardingChanges: discardingChanges, as: id))
+            }
+        case .removeFromCache(let location, let purpose, let discardingChanges):
+            run(id, reply) {
+                try await engine.cache?.remove(location, for: purpose, discardingChanges: discardingChanges)
                 return .done
             }
         case .openTerminalInfo: unsupported("openTerminalInfo")

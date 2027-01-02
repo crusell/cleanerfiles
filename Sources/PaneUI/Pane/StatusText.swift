@@ -2,9 +2,16 @@ import AppCore
 import Foundation
 import VFS
 
+/// The files of the folder that are open in an editor.
+struct PaneEdits: Equatable {
+    var count = 0
+    /// One that is on its way to the Mac.
+    var opening: String?
+}
+
 /// The line of the status bar (design-spec.md sections 2.3 and 9.2). No associated value of an error goes into it but the
 /// domain and code of `.other` (ui.md section 11.3).
-func statusText(_ summary: PaneSummary, locale: Locale = .current) -> String {
+func statusText(_ summary: PaneSummary, edits: PaneEdits = PaneEdits(), locale: Locale = .current) -> String {
     func text(_ key: StaticString, _ value: String.LocalizationValue) -> String {
         String(localized: key, defaultValue: value, bundle: .module, locale: locale)
     }
@@ -33,6 +40,8 @@ func statusText(_ summary: PaneSummary, locale: Locale = .current) -> String {
         if let note {
             line = text("pane.status.note", "\(note) · \(line)")
         }
+        if let name = edits.opening { return text("pane.status.opening", "Opening “\(name)”…") }
+        if edits.count > 0 { line = text("pane.status.edits", "\(line) · \(edits.count) files being edited") }
         return line
     }
 

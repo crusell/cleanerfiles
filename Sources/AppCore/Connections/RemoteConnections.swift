@@ -18,6 +18,9 @@ import VFS
     @ObservationIgnored private let log = Log(.appCore)
     @ObservationIgnored private var following: Task<Void, Never>?
 
+    /// Ends what the app itself does with files of the connection. False if the user wants to stay connected.
+    @ObservationIgnored var beforeDisconnect: ((ConnectionID) async -> Bool)?
+
     /// `library` is the task of `SidebarModel`, the only one in the app.
     init(coordinator: PromptCoordinator, library: Task<ConnectionLibrary?, Never>) {
         self.coordinator = coordinator
@@ -103,8 +106,10 @@ import VFS
         }
     }
 
+    /// Nothing happens if `beforeDisconnect` says no.
     public func disconnect(_ id: ConnectionID) {
         Task {
+            if let beforeDisconnect, await !beforeDisconnect(id) { return }
             do {
                 try await coordinator.disconnect(id)
             } catch {

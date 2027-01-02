@@ -86,6 +86,17 @@ extension Snapshot {
         return etag == otherTag
     }
 
+    /// Whether a file on a server that looked like this is the same when it looks like `now`. In doubt it is not. One server
+    /// can tell the date less exactly when the file is older.
+    func isStill(_ now: Snapshot) -> Bool {
+        guard size == now.size else { return false }
+        if let etag, let newTag = now.etag, etag != newTag { return false }
+        guard let modified, let newDate = now.modified else { return etag != nil && now.etag != nil }
+        if modified.precision == newDate.precision { return modified == newDate }
+        let step = Int128(max(modified.precision.seconds, newDate.precision.seconds)) * Timestamp.second
+        return abs(modified.nanoseconds(since: newDate)) < step
+    }
+
     /// Nothing but the size and the date, also if both lack one of them. `unwritten` has neither, and is no file.
     func hasSizeAndDate(of entry: Entry) -> Bool {
         self != .unwritten && size == entry.size && modified == entry.modified

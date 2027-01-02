@@ -293,15 +293,19 @@ private struct Texts {
         self("conflict.size.bytes \(Int64(clamping: count))")
     }
 
-    /// No more precise than the timestamp.
-    func date(_ time: Timestamp) -> String {
+    func date(_ time: Timestamp) -> String { time.formatted(locale, timeZone) }
+}
+
+extension Timestamp {
+    /// No more precise than it is.
+    func formatted(_ locale: Locale, _ timeZone: TimeZone) -> String {
         let shown: Date.FormatStyle.TimeStyle =
-            switch time.precision {
+            switch precision {
             case .day: .omitted
             case .minute: .shortened
             case .second, .nanosecond: .standard
             }
-        return time.shownDate(in: timeZone)
+        return shownDate(in: timeZone)
             .formatted(Date.FormatStyle(date: .abbreviated, time: shown, locale: locale, timeZone: timeZone))
     }
 }

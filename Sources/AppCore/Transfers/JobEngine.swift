@@ -36,4 +36,11 @@ public struct JobEngine: Sendable {
             allowRelaunch: { client.allowRelaunch() }, measureTree: { client.measureTree($0) },
             fetchPreview: { try await client.fetchPreview($0, id: $1) })
     }
+
+    /// See `Request.fetchToCache` for `discardingChanges`.
+    func fetchForEditing(_ file: Location, discardingChanges: Bool) async throws -> CachedFile {
+        let request = Request.fetchToCache(file, purpose: .edit, discardingChanges: discardingChanges)
+        guard case .cachedFile(let file) = try await send(request) else { throw TransferQueueModel.wrongReply }
+        return file
+    }
 }

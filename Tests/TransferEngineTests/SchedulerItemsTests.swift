@@ -145,6 +145,7 @@ struct Unit_Transfer_SchedulerItems: SchedulerFixtures {
         let (a, b) = (try Location.at("in/a", on: far), try Location.at("in/b", on: far))
         let directory = try Location.at("in", on: far)
         let names = a.path.components + b.path.components
+        let snapshot = Snapshot(size: 1, modified: nil, etag: nil)
         let table: [(JobSpec.Operation, [PlannedItem])] = [
             (.makeDirectory(at: a), [PlannedItem(kind: .directory, action: .makeDirectory, destination: a)]),
             (.createFile(at: a), [PlannedItem(kind: .file, action: .createFile, destination: a)]),
@@ -161,15 +162,17 @@ struct Unit_Transfer_SchedulerItems: SchedulerFixtures {
                 [PlannedItem(kind: .file, action: .rename, source: a, destination: b)]
             ),
             (.createSymlink(links: []), []),
+            (
+                .uploadEditedFile(cachedFile: "/in a/ö", destination: a, baseline: snapshot, ifRemoteChanged: .ask),
+                [PlannedItem(kind: .file, action: .copy, source: try .at("in a/ö"), destination: a)]
+            ),
         ]
         for (operation, items) in table { #expect(try operation.plannedItems == items, "\(operation)") }
 
-        let snapshot = Snapshot(size: 1, modified: nil, etag: nil)
         let others: [JobSpec.Operation] = [
             .copy(sources: [], destinationDirectory: a), .move(sources: [], destinationDirectory: a),
             .delete(targets: [a]), .trash(targets: [a]), .syncExecution(plan: UUID(), overrides: []),
             .fetchToCache(source: a, purpose: .preview),
-            .uploadEditedFile(cachedFile: "/c", destination: a, baseline: snapshot, ifRemoteChanged: .ask),
         ]
         for operation in others { #expect(try operation.plannedItems == nil, "\(operation)") }
     }
