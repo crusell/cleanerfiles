@@ -456,6 +456,27 @@ struct Unit_Engine_PoolRouting: JobFixtures {
 
     // MARK: Terminals
 
+    @Test func aTerminalGetsItsArgumentsOnlyFromAConnectedLink() async throws {
+        let client = sayHello()
+        #expect(await client.ask(.openTerminalInfo(spec.id)) == .failure(.connectionLost))
+        try await connect(client)
+        #expect(
+            await client.ask(.openTerminalInfo(spec.id)) == .terminalInfo(TerminalInfo(arguments: ["ssh", "link"])))
+        #expect(server.connects == 1)
+        #expect(await client.ask(.disconnect(spec.id)) == .done)
+        #expect(await client.ask(.openTerminalInfo(spec.id)) == .failure(.connectionLost))
+        #expect(server.connects == 1, "It does not connect")
+    }
+
+    @Test func aBackendWithoutAShellHasNoTerminal() async throws {
+        engine.backends.register(.ftp) { [server] _, _ in try server.makeLink(pin: nil) }
+        let ftp = ConnectionSpec(protocol: .ftp, host: "example.org")
+        let client = sayHello()
+        try #require(await client.ask(.connect(ftp, certificatePin: nil)) == .done)
+        #expect(
+            await client.ask(.openTerminalInfo(ftp.id)) == .failure(.unsupported(operation: "openTerminalInfo")))
+    }
+
     @Test(arguments: [false, true])
     func aTerminalKeepsItsConnection(endsWithTheSession: Bool) async throws {
         let client = sayHello()

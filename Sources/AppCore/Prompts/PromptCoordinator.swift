@@ -267,6 +267,17 @@ public final class PromptCoordinator: EngineRequestHandler {
         }
     }
 
+    /// Shows the questions that wait for the user in this window. Returns when that login has connected, and false at once
+    /// if none waits.
+    func goOn(_ connection: ConnectionID, in window: WindowID) async throws -> Bool {
+        guard !background(of: connection).isEmpty, let target = targets[connection], let attempt = attempts[connection]
+        else { return false }
+        review(connection, in: window)
+        // The engine goes on with the login that asks.
+        try await perform(target, attempt)
+        return true
+    }
+
     /// With the pin that is stored now. Does nothing if something else has begun before that was read.
     private func connectAgain(_ target: Target, in window: WindowID, with pins: any CertificatePinStore) {
         let id = target.spec.id

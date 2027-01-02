@@ -230,7 +230,7 @@ final class PathBarViewController: NSViewController {
         activate()
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for command in [Command.disconnect, .reconnect, .copyURL] {
+        for command in [Command.disconnect, .reconnect, .openTerminalHere, .copyURL] {
             let item = NSMenuItem(
                 title: commandTitle(command.id), action: #selector(performConnectionItem), keyEquivalent: "")
             item.target = self

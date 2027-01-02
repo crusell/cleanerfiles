@@ -145,6 +145,12 @@ final class ConnectionPools: SessionProvider {
         needsChanged()
     }
 
+    /// Throws `connectionLost` while the connection does not stand.
+    func terminalInfo(_ id: ConnectionID) async throws -> TerminalInfo {
+        guard let pool = await registry.pools[id] else { throw VFSError.connectionLost }
+        return TerminalInfo(arguments: try await pool.connectedLink().terminalInvocation())
+    }
+
     private func needsChanged() {
         onQueue { [shared] registry in
             let mayConnect = shared.state.withLock { !$0.isShutDown }

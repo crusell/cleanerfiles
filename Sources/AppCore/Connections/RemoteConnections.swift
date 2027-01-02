@@ -87,11 +87,14 @@ import VFS
             coordinator.review(id, in: window)
             return
         }
-        Task {
-            guard let spec = await stored(id)?.spec ?? coordinator.connection(id) else { return }
-            // A failure is in `states`.
-            try? await connect(spec, isSaved: true, in: window) {}
-        }
+        // A failure is in `states`.
+        Task { try? await connectAgain(id, in: window) }
+    }
+
+    /// Returns when connected.
+    func connectAgain(_ id: ConnectionID, in window: WindowID) async throws {
+        guard let spec = await stored(id)?.spec ?? coordinator.connection(id) else { throw VFSError.connectionLost }
+        try await connect(spec, isSaved: true, in: window) {}
     }
 
     /// For a restored tab that shows for the first time: only a saved connection with `reconnectAutomatically`, in the

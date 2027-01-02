@@ -206,7 +206,9 @@ final class SSHPoolHarness: Sendable {
 }
 
 /// Disconnects and removes the folder also when `body` throws.
-func withSSHPool(_ test: SSHPoolHarness, _ body: (SSHPoolHarness) async throws -> Void) async throws {
+nonisolated(nonsending) func withSSHPool(
+    _ test: SSHPoolHarness, _ body: nonisolated(nonsending) (SSHPoolHarness) async throws -> Void
+) async throws {
     do {
         try await body(test)
     } catch {

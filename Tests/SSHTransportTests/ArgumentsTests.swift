@@ -94,7 +94,8 @@ import VFS
             ssh.terminal() == [
                 "/usr/bin/ssh", "-tt", "-F", Self.config, "-o", "ControlPath=\(Self.control)", "-o", "ControlMaster=no",
                 "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", "ForwardAgent=no", "-p", "2222", "-l", "anna", "--", "files.example.com",
+                "-o", "ForwardAgent=no", "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "SessionType=default",
+                "-p", "2222", "-l", "anna", "--", "files.example.com",
             ])
     }
 
@@ -108,7 +109,8 @@ import VFS
             ssh.terminal() == [
                 "/usr/bin/ssh", "-tt", "-F", Self.config, "-o", "ControlPath=\(Self.control)", "-o", "ControlMaster=no",
                 "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", "ForwardAgent=no", "--", "work",
+                "-o", "ForwardAgent=no", "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "SessionType=default",
+                "--", "work",
             ])
     }
 
@@ -655,7 +657,9 @@ import VFS
 
         @Test func terminalOptionsWinOverTheFileAndTheUserConfig() throws {
             try SSHGProbe.run { probe in
-                try probe.writeUserConfig("ProxyCommand /usr/bin/true\nForwardAgent yes\n")
+                try probe.writeUserConfig(
+                    "ProxyCommand /usr/bin/true\nForwardAgent yes\nRemoteCommand tmux\nSessionType none\nStdinNull yes\n"
+                )
                 let ssh = try Self.prepare(probe, .ssh(host: "h"))
                 let path = try Self.paths(probe.root).configFile
                 let file = try probe.read(["/usr/bin/ssh", "-F", path, "--", "h"]).options
@@ -668,6 +672,10 @@ import VFS
                 #expect(terminal["stricthostkeychecking"] == ["true"])
                 #expect(terminal["proxycommand"] == ["/usr/bin/false"])
                 #expect(terminal["forwardagent"] == ["no"])
+                // Else ssh refuses a command of ours, which starts the shell in the folder of the pane.
+                #expect(terminal["remotecommand"] == nil || terminal["remotecommand"] == ["none"])
+                #expect(terminal["sessiontype"] == ["default"])
+                #expect(terminal["stdinnull"] == ["no"])
                 #expect(terminal["controlmaster"] == ["false"])
                 #expect(terminal["controlpath"] == [try Self.paths(probe.root).controlPath])
             }

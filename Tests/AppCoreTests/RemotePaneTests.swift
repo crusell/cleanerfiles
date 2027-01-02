@@ -24,6 +24,8 @@ final class RemotePaneFixture {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cfm-pane-\(UUID().uuidString)")
     private let suite = "cfm-tests-\(UUID().uuidString)"
     private let defaults: UserDefaults
+    /// nil: no window has a terminal.
+    var makeTerminal: (@MainActor () -> any TerminalScreen)?
     private var windows: MainWindows?
     private var router: EngineEventRouter?
 
@@ -80,7 +82,7 @@ final class RemotePaneFixture {
         let windows = MainWindows(
             arguments: [], services: try services(), defaults: defaults,
             transfers: TransferQueueModel(engine: JobEngineDouble().engine), prompts: base.queue,
-            coordinator: base.coordinator
+            coordinator: base.coordinator, makeTerminal: makeTerminal
         ) { _ in }
         self.windows = windows
         router = EngineEventRouter(connections: base.connections) { windows.openListings }

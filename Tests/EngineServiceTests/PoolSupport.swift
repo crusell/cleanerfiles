@@ -250,6 +250,7 @@ struct FileLink: BackendLink {
     }
 
     func waitForLoss() async -> VFSError { await link.waitForLoss() }
+    func terminalInvocation() async throws -> [String] { ["ssh", "link"] }
     func close() async { await link.close() }
 }
 

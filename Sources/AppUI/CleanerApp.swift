@@ -2,6 +2,7 @@ import AppCore
 import AppKit
 import PaneUI
 import SwiftUI
+import TerminalUI
 
 public struct CleanerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
@@ -63,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults: .standard, settings: settings, transfers: engine.transfers, prompts: engine.prompts,
         conflicts: engine.conflicts, coordinator: engine.coordinator, previews: engine.previews,
         remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system,
-        applications: .workspace()
+        applications: .workspace(), makeTerminal: TerminalEmulator.init
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())

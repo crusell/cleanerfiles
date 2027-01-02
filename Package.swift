@@ -101,8 +101,8 @@ var targets: [Target] = [
                 "S3Backend", "WebDAVBackend", "ArchiveBackend", "LocalFS",
                 "InMemoryFS", "SSHTransport",
             ],
-            // nio for an in-process FTP server, AppCore for a real PromptCoordinator.
-            tests: nio + ["AppCore"],
+            // nio for an in-process FTP server, AppCore for a real PromptCoordinator, TerminalUI for the pty of a terminal.
+            tests: nio + ["AppCore", "TerminalUI"],
             settings: peerSettings
         ),
         module("EngineClient", ["EngineProtocol"], settings: peerSettings),
@@ -112,7 +112,8 @@ var targets: [Target] = [
         module(
             "AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"], tests: ["TransferEngine"]),
         module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
-        module("TerminalUI", ["AppCore"]),
+        module(
+            "TerminalUI", ["AppCore", .product(name: "SwiftTerm", package: "SwiftTerm")]),
         module("AppUI", ["PaneUI", "TerminalUI"], resources: [.process("Resources")]),
         [
             executable("CleanerFiles", "AppUI"),
@@ -125,16 +126,23 @@ var targets: [Target] = [
     ].flatMap { $0 }
 #endif
 
+var dependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
+    // Our fork: branch session-resumption, based on 2.39.1.
+    .package(
+        url: "https://github.com/crusell/swift-nio-ssl.git", revision: "81456e4407b53387452ae7e07fb82eb8c76fa587"),
+]
+#if os(macOS)
+    // No traits: its default one is for pictures on other systems.
+    dependencies.append(
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.6", traits: []))
+#endif
+
 let package = Package(
     name: "CleanerFiles",
     defaultLocalization: "en-GB",
     platforms: [.macOS("27.0")],
-    dependencies: [
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
-        // Our fork: branch session-resumption, based on 2.39.1.
-        .package(
-            url: "https://github.com/crusell/swift-nio-ssl.git", revision: "81456e4407b53387452ae7e07fb82eb8c76fa587"),
-    ],
+    dependencies: dependencies,
     targets: targets,
     swiftLanguageModes: [.v6]
 )

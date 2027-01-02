@@ -464,6 +464,12 @@ actor ConnectionPool {
         return caller
     }
 
+    /// The link, for a terminal. Does not connect: a terminal never brings a login.
+    func connectedLink() throws(VFSError) -> any BackendLink {
+        guard case .connected = phase, let link else { throw .connectionLost }
+        return link
+    }
+
     private func use(_ session: BackendSession) {
         let id = nextID()
         let new = Browse(

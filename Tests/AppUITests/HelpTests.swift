@@ -2,6 +2,7 @@ import AppKit
 import ConnectionStore
 import Credentials
 import SwiftUI
+import TerminalUI
 import TestSupport
 import Testing
 import VFS
@@ -35,7 +36,7 @@ struct Unit_App_Help {
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
                 "quick-look", "inspector", "sidebar", "connect-to-a-server", "transfers", "connections",
                 "file-commands", "edit-files-on-a-server",
-                "existing-items", "passwords-and-host-keys", "hidden-files",
+                "existing-items", "passwords-and-host-keys", "terminal", "hidden-files",
                 "full-disk-access", "settings",
                 "keyboard-shortcuts",
             ])
@@ -64,6 +65,7 @@ struct Unit_App_Help {
         window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
         window.inspector = InspectorModel(window: window, services: .system, connections: nil)
         var paths: Set<String> = []
+        window.terminals = TerminalSessionModel(remote: window.remote!) { TerminalEmulator() }
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
             func add(_ command: Command, _ parents: [String]) {

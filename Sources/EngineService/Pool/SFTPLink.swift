@@ -134,6 +134,8 @@ final class SFTPLink: BackendLink {
 
     func waitForLoss() async -> VFSError { await transport.waitForLoss() }
 
+    func terminalInvocation() async throws -> [String] { try await transport.terminalInvocation() }
+
     func close() async {
         await state.withLock { $0.checked.take() }?.close()
         await transport.disconnect()

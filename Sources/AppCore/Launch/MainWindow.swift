@@ -88,6 +88,7 @@ public final class MainWindow {
     public func willClose() {
         store?.closed(model.id)
         model.undo.clear()
+        model.terminals?.closeAll(in: model.id)
         eject.windowClosed(model.id)
         prompts?.windowClosed(model.id)
     }
@@ -196,6 +197,7 @@ public final class MainWindows {
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
     private let remote: RemoteConnections?
+    private let terminals: TerminalSessionModel?
     private let previews: QuickLookCache?
     private let remoteEdits: RemoteEditRegistry?
     private let pasteboard: PasteboardModel
@@ -251,7 +253,8 @@ public final class MainWindows {
         remoteEdits: RemoteEditRegistry? = nil,
         pasteboard: PasteboardModel = PasteboardModel(),
         staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(),
-        applications: Applications = Applications(), openFile: @escaping @MainActor (URL) -> Void
+        applications: Applications = Applications(),
+        makeTerminal: (@MainActor () -> any TerminalScreen)? = nil, openFile: @escaping @MainActor (URL) -> Void
     ) {
         self.applications = applications
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
@@ -268,6 +271,9 @@ public final class MainWindows {
         self.prompts = prompts
         self.conflicts = conflicts
         self.coordinator = coordinator
+        terminals = remote.flatMap { remote in
+            makeTerminal.map { TerminalSessionModel(remote: remote, makeScreen: $0) }
+        }
         self.previews = previews
         self.remoteEdits = remoteEdits
         self.pasteboard = pasteboard
@@ -305,6 +311,7 @@ public final class MainWindows {
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, remote: remote, openFile: openFile)
         window.model.prepared = prepared
+        window.model.terminals = terminals
         window.model.previews = previews
         window.model.remoteEdits = remoteEdits
         window.model.isInOpenTab = { [weak self] id in

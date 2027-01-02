@@ -119,7 +119,8 @@ final class EngineSession: Sendable {
                 try await engine.removeFromCache(location, for: purpose, discardingChanges: discardingChanges)
                 return .done
             }
-        case .openTerminalInfo: unsupported("openTerminalInfo")
+        case .openTerminalInfo(let connection):
+            run(id, reply) { [pools] in .terminalInfo(try await pools.terminalInfo(connection)) }
         case .measureTree(let location):
             run(id, reply) { [transport] in
                 let fileSystem = try await engine.fileSystem(location.fileSystem)
