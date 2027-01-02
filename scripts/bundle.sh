@@ -48,6 +48,10 @@ rm -rf "$APP" "$(dirname "$APP")/bundle.env"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" "$ENGINE/Contents/MacOS"
 cp scripts/Info.plist "$APP/Contents/Info.plist"
 cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
+# The engine has the version of the app (docs/adr/0019).
+for key in CFBundleShortVersionString CFBundleVersion; do
+    plutil -replace "$key" -string "$(plutil -extract "$key" raw scripts/Info.plist)" "$ENGINE/Contents/Info.plist"
+done
 cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
 # MIT asks for its text in every copy.
 cp .build/checkouts/SwiftTerm/LICENSE "$APP/Contents/Resources/SwiftTerm-LICENCE.txt"

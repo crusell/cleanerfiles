@@ -25,6 +25,11 @@ APP=$OUT/CleanerFiles.app
 ID=${CODESIGN_IDENTITY:-F1B3CD5996567676568C4520343B907513AF8293}
 profile=${PROVISIONING_PROFILE:-}
 version=$(plutil -extract CFBundleShortVersionString raw scripts/Info.plist)
+# Compiled into cfm-askpass, so bundle.sh cannot set it.
+for key in CFBundleShortVersionString CFBundleVersion; do
+  [[ $(plutil -extract $key raw scripts/Askpass-Info.plist) == $(plutil -extract $key raw scripts/Info.plist) ]] \
+    || fail "$key differs in scripts/Askpass-Info.plist and scripts/Info.plist"
+done
 
 if [[ -n $notarize ]]; then
   [[ -z $(git status --porcelain) ]] || fail "the working tree has changes that are not committed"
@@ -48,9 +53,16 @@ if [[ $ID == - ]]; then
   profile=
 fi
 if [[ -n $profile ]]; then
-  # A development profile names the Macs of the team, and would end up in a public download.
+  # macOS ends an app at launch whose profile is for another app or certificate, and nothing before that reports it. A
+  # development profile names the Macs of the team, and would end up in a public download.
   plist=$(security cms -D -i "$profile")
-  [[ $plist != *ProvisionedDevices* ]] || fail "the provisioning profile is not one for Developer ID"
+  field() { plutil -extract "$1" raw -o - - <<< "$plist" 2>/dev/null || true; }
+  [[ $(field ProvisionsAllDevices) == true ]] || fail "the provisioning profile is not one for Developer ID"
+  [[ $(field 'Entitlements.com\.apple\.application-identifier') == W6GD3S4634.org.crusell.cleanerfiles ]] \
+    || fail "the provisioning profile is for another app"
+  certificate=$(field DeveloperCertificates.0 | base64 -D | shasum | cut -d ' ' -f 1)
+  [[ $(grep -F "$ID" <<< "$identities") == *"${certificate:u}"* ]] \
+    || fail "the provisioning profile is for another certificate"
 fi
 
 rm -rf $OUT

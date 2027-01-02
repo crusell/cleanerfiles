@@ -22,7 +22,7 @@ The app does not update itself yet. That comes with the roadmap tasks `M9-T11` a
 
 ## Each release
 
-1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `scripts/Info.plist`, and merge to `main` with all tests green. The build number must always go up, because updates will compare it.
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `scripts/Info.plist` and, to the same values, in `scripts/Askpass-Info.plist`, and merge to `main` with all tests green. The build number must always go up, because updates will compare it. The engine gets both from the app.
 2. Rehearse. This sends nothing to Apple for notarisation and needs no tag:
 
    ```bash
@@ -54,7 +54,8 @@ The app does not update itself yet. That comes with the roadmap tasks `M9-T11` a
 
 The script stops at the first of these that fails:
 
-- A full release: no change that is not committed, the tag `v<version>` on the commit, the identity, and a profile that is not for development.
+- A full release: no change that is not committed, the tag `v<version>` on the commit, and the identity.
+- The profile: for Developer ID, for this app and for this certificate. Also that `cfm-askpass` has the version of the app.
 - Before the upload, and again on the app out of the zip: every executable is on the entitlement allow-list and for arm64 only, no `get-task-allow`, no `EngineProbe`, no `CFM_ADHOC_PEERS`, no path of the Mac that built it, macOS 27.0 as the minimum, and a valid signature on every item.
 - After the upload: Apple accepted both files, the tickets are attached, and Gatekeeper (`spctl`) accepts the app and the disk image.
 
