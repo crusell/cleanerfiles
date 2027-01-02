@@ -28,6 +28,7 @@ public struct PaneSummary: Equatable, Sendable {
 public enum PaneNote: Equatable, Sendable {
     case folderGone(name: String)  // now in the nearest parent that exists
     case volumeGone(name: String)  // now in the home folder
+    case notInShare(folder: String)  // the initial folder of an SMB connection; now at the top of the share
 }
 
 extension ListingRows {

@@ -50,6 +50,7 @@ struct MainWindowView: View {
         .onChange(of: hasRoomForInspector, initial: true) { window.model.hasRoomForInspector = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
         .modifier(EjectAlerts(window: window))
+        .modifier(ShareAlerts(window: window))
         .modifier(TransferListSheets(window: window.model))
         .modifier(ConnectToServerSheets(window: window))
         .modifier(BatchRenameSheets(window: window.model))
@@ -119,6 +120,29 @@ private struct EjectAlerts: ViewModifier {
         } message: { alert in
             Text(alert.message)
         }
+    }
+}
+
+/// A share that could not be mounted (local-files.md section 12.1). A cancel shows nothing.
+private struct ShareAlerts: ViewModifier {
+    let window: MainWindow
+
+    func body(content: Content) -> some View {
+        let failure = window.model.shareFailure
+        content.alert(
+            failure.map { String(localized: "share.failed.title \(VisibleName.isolated($0.name))", bundle: .module) }
+                ?? "",
+            isPresented: Binding(get: { failure != nil }, set: { if !$0 { window.dismissShareFailure() } })
+        ) {
+            Button(String(localized: "connections.ok", bundle: .module)) { window.dismissShareFailure() }
+        } message: {
+            Text(verbatim: failure.map(Self.message) ?? "")
+        }
+    }
+
+    static func message(_ failure: (name: String, error: VFSError)) -> String {
+        ConnectionEditorTexts.reason(failure.error, of: .smb)
+            ?? String(localized: "connections.editor.result.failure", bundle: .module)
     }
 }
 

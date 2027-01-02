@@ -10,6 +10,9 @@
         /// Returns the mount point, also when the share was already mounted. macOS can show its windows for the password
         /// and for the share meanwhile. Ends with `cancelled` as soon as the task is cancelled.
         func mount(_ connection: ConnectionSpec) async throws -> VFSPath
+        /// Where the shares of the connections are mounted, without mounting them or showing anything. A connection
+        /// whose share is not mounted, or that has no share name, is left out.
+        func mountPoints(of connections: [ConnectionSpec]) async -> [ConnectionID: VFSPath]
     }
 
     /// Only for the app process, and only after an action of the user: a mount can show a window.
@@ -38,6 +41,28 @@
             if status == 0 || status == EEXIST, let first = mountPoints.first { return try vfsPath(first.utf8) }
             if status == EEXIST, let path = try await mountPoint(of: connection, share) { return path }
             throw mountError(status, share: share)
+        }
+
+        public func mountPoints(of connections: [ConnectionSpec]) async -> [ConnectionID: VFSPath] {
+            let wanted = connections.compactMap { connection -> (ConnectionSpec, String)? in
+                guard (try? connection.validate()) != nil, case .smb(let options) = connection.options,
+                    !options.share.isEmpty
+                else { return nil }
+                return (connection, options.share)
+            }
+            guard !wanted.isEmpty else { return [:] }
+            let wait = Wait<[ConnectionID: VFSPath]>()
+            return
+                (try? await wait.value {
+                    lookups.submit { [system] in
+                        let volumes = system.mountedShares()
+                        var found: [ConnectionID: VFSPath] = [:]
+                        for (connection, share) in wanted {
+                            found[connection.id] = volumes.first { isShare($0.address, connection, share) }?.path
+                        }
+                        wait.end(.success(found))
+                    }
+                }) ?? [:]
         }
 
         private func mountPoint(of connection: ConnectionSpec, _ share: String) async throws -> VFSPath? {

@@ -155,7 +155,7 @@ struct SidebarView: View {
             if let remote = window.remote {
                 if remote.isOpen(id) {
                     Button {
-                        remote.disconnect(id)
+                        remote.disconnect(id, from: model.id)
                     } label: {
                         Text("sidebar.disconnect", bundle: .module)
                     }

@@ -85,6 +85,9 @@ public final class TabModel {
     /// The last visit to a server that a pane has shown, or that began with a connect. Only the first show of a visit
     /// connects.
     @ObservationIgnored var shownVisit: Int?
+    /// The SMB connection whose share macOS mounts for the tab, by name, and the mount, which Esc cancels. The tab
+    /// shows Connecting at its folder meanwhile (ui.md section 2.2).
+    var shareMount: (name: String, task: Task<VFSPath, any Error>)?
 
     public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location

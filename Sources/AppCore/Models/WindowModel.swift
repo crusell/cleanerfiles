@@ -116,6 +116,8 @@ public final class WindowModel {
     public internal(set) var remote: RemoteConnections?
     /// The Connect to Server sheet, to be shown over the window.
     public var connectSheet: QuickConnectModel?
+    /// The SMB connection whose share could not be mounted, for an alert of the window.
+    public internal(set) var shareFailure: (name: String, error: VFSError)?
     /// Rename Items…, while its sheet is open.
     public internal(set) var batchRename: BatchRenameModel?
     /// Select by Pattern…, while its sheet is open.

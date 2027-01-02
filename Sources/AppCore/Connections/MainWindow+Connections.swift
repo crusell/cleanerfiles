@@ -31,7 +31,8 @@ extension MainWindow {
         _ connection: ConnectionSpec, isSaved: Bool, in target: Target = .activePane, saves: Bool = false
     ) async {
         guard let remote else { return }
-        let (active, panes) = (model.pane(model.activePane), paneVisits())
+        if connection.protocol.isMountedBySystem { return await openShare(connection, in: target, saves: saves) }
+        let panes = paneVisits()
         let location: Location
         do {
             location = try connection.initialLocation
@@ -41,15 +42,7 @@ extension MainWindow {
         }
         // In the turn in which the state becomes `connecting`, so that the pane shows nothing else before.
         func go() {
-            switch target {
-            case .activePane: show(location, in: panes.active)
-            case .otherPane: show(location, in: panes.other)
-            case .newTab:
-                let tab = model.settings.newTab(at: location)
-                tab.shownVisit = tab.visit
-                active.addTab(tab)
-                model.onFocusFileView?()
-            }
+            show(location, as: target, panes: panes)
             // A connect does not bring a question that waits already to this window.
             if remote.coordinator.needsAttention(connection.id) {
                 remote.coordinator.review(connection.id, in: model.id)
@@ -67,6 +60,73 @@ extension MainWindow {
         }
         if saves { await remote.save(connection) }
     }
+
+    // MARK: - SMB (local-files.md section 12.1)
+
+    /// Mounts the share of an SMB connection and shows its folder. The user cancels in a window of macOS, or with Esc,
+    /// without a message; any other failure is said in an alert.
+    private func openShare(_ connection: ConnectionSpec, in target: Target, saves: Bool) async {
+        do {
+            try await showShare(connection, in: target, panes: paneVisits())
+        } catch {
+            let error = error as? VFSError ?? .cancelled
+            if error != .cancelled { model.shareFailure = (connection.name, error) }
+            return
+        }
+        if saves { await remote?.save(connection) }
+    }
+
+    /// Mounts the share, which can take long while macOS asks for the password or the share, and then shows its folder.
+    /// The tab stays at its folder and shows Connecting meanwhile, and the row of the connection too. In the active
+    /// pane Local Folder then opens in the other one. Throws `cancelled` when the user cancels.
+    func showShare(
+        _ connection: ConnectionSpec, in target: Target, panes: (active: PaneVisit, other: PaneVisit)
+    ) async throws {
+        guard let remote else { throw VFSError.unsupported(operation: "mount") }
+        let side = target == .otherPane ? model.activePane.other : model.activePane
+        let visit = target == .otherPane ? panes.other : panes.active
+        let tab = visit.tab
+        let mount = Task { try await remote.mount(connection) }
+        tab.shareMount = (connection.name, mount)
+        defer { tab.shareMount = nil }
+        let mountPoint = try await withTaskCancellationHandler {
+            try await mount.value
+        } onCancel: {
+            mount.cancel()
+        }
+        let (location, missing) = await folder(of: connection, in: mountPoint)
+        guard visit.isUnchanged else { return }
+        show(location, as: target, panes: panes)
+        if let missing { folder(side).note(.notInShare(folder: missing)) }
+        if target == .activePane { await showLocalFolder(of: connection, in: panes.other) }
+    }
+
+    /// The initial folder in the share, or the top of the share and the initial folder when that is not there. Without a
+    /// share name the user has picked a share, in which the initial folder means nothing.
+    private func folder(of connection: ConnectionSpec, in mountPoint: VFSPath) async -> (Location, missing: String?) {
+        let top = Location(fileSystem: .local, path: mountPoint)
+        guard case .smb(let smb) = connection.options, !smb.share.isEmpty, let text = connection.initialPath,
+            let folder = try? connection.initialFolder, !folder.components.isEmpty,
+            let path = try? VFSPath(components: mountPoint.components + folder.components)
+        else { return (top, nil) }
+        guard let found = await services.findFolder(path, nil) else { return (top, text) }
+        return (Location(fileSystem: .local, path: found.path), nil)
+    }
+
+    /// A new tab goes to the active pane.
+    private func show(_ location: Location, as target: Target, panes: (active: PaneVisit, other: PaneVisit)) {
+        switch target {
+        case .activePane: show(location, in: panes.active)
+        case .otherPane: show(location, in: panes.other)
+        case .newTab:
+            let tab = model.settings.newTab(at: location)
+            tab.shownVisit = tab.visit
+            model.pane(model.activePane).addTab(tab)
+            model.onFocusFileView?()
+        }
+    }
+
+    public func dismissShareFailure() { model.shareFailure = nil }
 
     /// What the Connect to Server sheet has chosen.
     public func open(_ choice: QuickConnectModel.Choice) async {

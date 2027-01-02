@@ -224,7 +224,7 @@ struct ConnectionListView: View {
             let isBusy = model.connecting == id || (model.editor?.draft.id == id && model.test.state == .testing)
             ConnectionRow(
                 connection: connection,
-                status: ConnectionListTexts.status(model.states.states[id], isBusy: isBusy), isBusy: isBusy,
+                status: ConnectionListTexts.status(model.state(of: id), isBusy: isBusy), isBusy: isBusy,
                 toggleFavourite: { Task { await list.toggleFavourite(id) } }
             )
             .tag(id)

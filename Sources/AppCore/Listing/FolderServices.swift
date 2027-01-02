@@ -28,6 +28,8 @@ public struct FolderServices: Sendable {
     package var tags: @Sendable (VFSPath) async throws -> [String]
     /// Where a local folder that was opened through symlinks really is.
     package var realPath: @Sendable (VFSPath) async -> VFSPath
+    /// Mounts SMB shares and finds them mounted. nil where nothing mounts.
+    package var shares: (any ShareMounter)?
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
@@ -47,7 +49,8 @@ public struct FolderServices: Sendable {
         tags: @escaping @Sendable (VFSPath) async throws -> [String] = { _ in
             throw VFSError.unsupported(operation: "tags")
         },
-        realPath: @escaping @Sendable (VFSPath) async -> VFSPath = { $0 }
+        realPath: @escaping @Sendable (VFSPath) async -> VFSPath = { $0 },
+        shares: (any ShareMounter)? = nil
     ) {
         self.fileSystem = fileSystem
         self.watch = watch
@@ -61,6 +64,7 @@ public struct FolderServices: Sendable {
         self.search = search
         self.tags = tags
         self.realPath = realPath
+        self.shares = shares
     }
 
     /// The same services, which also reach the folders of a connection.
@@ -97,7 +101,8 @@ public struct FolderServices: Sendable {
             },
             search: { LocalSearch(fileSystem: local).events(for: $0) },
             tags: { try await local.lazyAttributes(of: $0).tags },
-            realPath: { resolved($0) })
+            realPath: { resolved($0) },
+            shares: NetworkShareMounter())
     }()
 
     @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {

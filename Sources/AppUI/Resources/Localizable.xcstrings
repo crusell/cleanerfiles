@@ -2345,6 +2345,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A setting of the connection is not valid." } }
       }
     },
+    "connections.editor.reason.smbNotFound" : {
+      "comment" : "Why an SMB share could not be opened: the server has no such share, or none at all.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server has no share with this name." } }
+      }
+    },
+    "connections.editor.reason.smbPermissionDenied" : {
+      "comment" : "Why an SMB share could not be opened: the account may not open it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The account may not open this share." } }
+      }
+    },
+    "connections.editor.reason.smbTimedOut" : {
+      "comment" : "Why an SMB share could not be opened: macOS reports a missing share as a time-out too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server did not answer in time, or it has no share with this name." } }
+      }
+    },
     "connections.editor.result.details" : {
       "comment" : "Connection editor.",
       "extractionState" : "manual",
@@ -5570,6 +5591,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "When a file exists" } }
+      }
+    },
+    "share.failed.title %@" : {
+      "comment" : "Title of the alert when an SMB share could not be opened. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” could not be opened" } }
       }
     },
     "shortcuts.add" : {

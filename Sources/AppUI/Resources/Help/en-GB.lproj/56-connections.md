@@ -4,7 +4,7 @@ A connection is a server that you have saved, with the settings for it. Choose *
 
 ## Add a connection
 
-1. Choose the **+** button, then the protocol: **SFTP**, **SCP**, **FTP**, one of the two kinds of **FTPS**, **S3** or **WebDAV**.
+1. Choose the **+** button, then the protocol: **SFTP**, **SCP**, **FTP**, one of the two kinds of **FTPS**, **S3**, **WebDAV** or **SMB**.
 2. Type the name or address of the server in **Server**, or for S3 and WebDAV the address in **Endpoint** or **URL**.
 3. Fill in the other fields that you need.
 
@@ -64,6 +64,14 @@ If the server refuses the keys, the editor says that the access key ID or the se
 
 A WebDAV connection opens the folder of its **URL**, such as `https://example.com/dav`. It logs in with **User** and **Password**. **Authentication** is **Automatic** unless the server needs **Basic** or **Digest**. **Server** says which kind of server it is; keep **Automatic** unless CleanerFiles guesses wrong.
 
+## SMB
+
+An SMB connection opens a share on a Windows PC, a NAS or another Mac. Fill in **Server**, and the **Share** and **User** if you know them. macOS connects to the server: it asks for the password in its own window and keeps it in your Keychain, and without a share it shows the shares of the server. CleanerFiles never sees the password, so the editor has no password field and no **Test Connection**.
+
+While macOS connects, the pane shows Connecting; press Esc to stop. The share then appears in **Locations** in the sidebar, and the pane opens the **Initial Folder** in it, or the top of the share if that folder is not there. The status bar then says so. The share is a folder on this Mac like any other, so the path bar has no badge for it.
+
+The connection shows Connected while its share is mounted, also when Finder mounted it. **Disconnect** ejects the share, as **Eject** does, and asks first if a transfer still uses it. Quitting CleanerFiles leaves the share mounted. A share that goes away is not connected again on its own.
+
 ## When a connection is not encrypted
 
 With plain FTP, or an S3 endpoint or WebDAV URL that begins with `http://`, your files travel unencrypted, and anybody on the way between this Mac and the server can read them. With FTP and WebDAV this is so for your password too. S3 signs each request with the secret key and never sends the key itself, but the requests can be read and repeated. The editor shows a warning that you cannot close, and **Not encrypted** with an open lock beside **Protocol**. A pane on such a connection shows **Not encrypted** in its path bar. This is so for an anonymous login too.
@@ -82,7 +90,7 @@ Choose the **+** button, then **New Group…**, to add a group. Drag connections
 
 ## Test a connection
 
-**Test Connection** connects, looks at the initial folder and disconnects again. It opens nothing in your panes. You can test connections of every protocol. It takes up to 30 seconds, and the time stops while a question waits for you. **Cancel** or any change to the connection ends it. **Test Connection** and **Connect** are dimmed while the server is missing or a value is not valid, for FTP and FTPS while there is no user and Anonymous is off, for WebDAV while there is no URL or user, and for S3 while there is no access key ID, region or endpoint. Testing a new connection also saves it.
+**Test Connection** connects, looks at the initial folder and disconnects again. It opens nothing in your panes. You can test connections of every protocol but SMB. It takes up to 30 seconds, and the time stops while a question waits for you. **Cancel** or any change to the connection ends it. **Test Connection** and **Connect** are dimmed while the server is missing or a value is not valid, for FTP and FTPS while there is no user and Anonymous is off, for WebDAV while there is no URL or user, and for S3 while there is no access key ID, region or endpoint. Testing a new connection also saves it.
 
 A test always asks for the password or passphrase, also when one is stored in the Keychain. A test of an unencrypted connection that is not anonymous also shows the warning about encryption every time. Questions appear as sheets on the Connections window. See the topic Passwords and host keys.
 

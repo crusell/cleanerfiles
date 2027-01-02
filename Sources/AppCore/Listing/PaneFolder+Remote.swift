@@ -9,8 +9,9 @@ extension PaneFolder {
     /// nil also when it has not been connected in this run of the app.
     public var connectionState: ConnectionState? { connection.flatMap { remote?.state(of: $0) } }
 
-    /// The name of the connection. nil also for one that is no longer known.
-    public var serverName: String? { connection.flatMap { remote?.connection($0)?.name } }
+    /// The name of the connection, or of the SMB connection whose share is being mounted for the tab. nil also for one
+    /// that is no longer known.
+    public var serverName: String? { tab.shareMount?.name ?? connection.flatMap { remote?.connection($0)?.name } }
 
     /// The connection is still known.
     public var canConnect: Bool { connection.flatMap { remote?.connection($0) } != nil }

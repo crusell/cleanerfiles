@@ -17,7 +17,13 @@ public final class PaneFolder {
     public let side: PaneSide
     public var pane: PaneModel { window.pane(side) }
     public var tab: TabModel { pane.currentTab }
-    public private(set) var summary = PaneSummary()
+    /// As the listing says, and Connecting while an SMB share is being mounted for the tab.
+    public var summary: PaneSummary {
+        var summary = listedSummary
+        if tab.shareMount != nil { summary.state = .connecting }
+        return summary
+    }
+    private var listedSummary = PaneSummary()
     public var volumeNames: [VFSPath: String] { volumes.mapValues(\.name) }
     private var volumes: [VFSPath: MountedVolume] = [:]
     /// The name of the volume that the local folder is on.
@@ -214,7 +220,7 @@ public final class PaneFolder {
             Task { [weak folder] in folder?.followConnection() }
         }
         guard let visit, isCurrent(visit), visit.location.fileSystem != .local else { return }
-        var summary = summary
+        var summary = listedSummary
         summary.state = state(of: ListingUpdate(visit.tab.listing))
         assign(summary)
         guard isVisible else { return }
@@ -442,6 +448,9 @@ public final class PaneFolder {
         }
     }
 
+    /// Why the tab shows another folder than was asked for, until it goes elsewhere.
+    func note(_ note: PaneNote) { notice = Notice(tab: tab, visit: tab.visit, note: note) }
+
     private func leave(for path: VFSPath, _ reason: PaneNote?) {
         tab.navigate(to: Location(fileSystem: .local, path: path))
         notice = reason.map { Notice(tab: tab, visit: tab.visit, note: $0) }
@@ -459,7 +468,7 @@ public final class PaneFolder {
             }
             window.inspector?.listingChanged(in: visit.tab)
         }
-        var summary = summary
+        var summary = listedSummary
         summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)
         summary.itemCount = update.rows.order.count
         assign(summary)
@@ -484,7 +493,7 @@ public final class PaneFolder {
     }
 
     private func assign(_ summary: PaneSummary) {
-        if summary != self.summary { self.summary = summary }
+        if summary != listedSummary { listedSummary = summary }
     }
 
     private func state(of update: ListingUpdate, isPrivacyDenial: Bool = false) -> PaneState {
@@ -523,7 +532,7 @@ public final class PaneFolder {
         guard !names.isEmpty else {
             clearings += 1
             needsMeasuring = false
-            var summary = summary
+            var summary = listedSummary
             summary.selectedCount = 0
             summary.selectedSize = nil
             assign(summary)
@@ -543,7 +552,7 @@ public final class PaneFolder {
     private func selectionMeasured(_ count: Int, _ size: UInt64?, for visit: Visit, _ clearings: Int) {
         measuring = nil
         if clearings == self.clearings, isCurrent(visit) {
-            var summary = summary
+            var summary = listedSummary
             summary.selectedCount = count
             summary.selectedSize = size
             assign(summary)
@@ -571,7 +580,7 @@ public final class PaneFolder {
     private func freeSpaceRead(_ bytes: UInt64?, at location: Location) {
         freeSpace[location]?.bytes = bytes
         guard tab.location == location else { return }
-        var summary = summary
+        var summary = listedSummary
         summary.freeSpace = bytes
         assign(summary)
     }

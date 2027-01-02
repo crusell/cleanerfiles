@@ -1,5 +1,6 @@
 import ConnectionStore
 import Foundation
+import Synchronization
 import Testing
 import VFS
 
@@ -48,6 +49,38 @@ func testServices(
         fileSystem: { $0 == files.id ? files : nil },
         watch: watch,
         volumes: volumes, isPrivacyDenial: { _ in false }, homeFolder: home, library: library, eject: eject)
+}
+
+/// The volumes of the Mac, which the test changes. Each reader hears the list now and after each change.
+final class VolumeFeed: Sendable {
+    private struct State {
+        var volumes: [VFSPath: MountedVolume] = [:]
+        var readers: [UUID: AsyncStream<[VFSPath: MountedVolume]>.Continuation] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    var stream: @Sendable () -> AsyncStream<[VFSPath: MountedVolume]> {
+        { [self] in
+            let (stream, continuation) = AsyncStream.makeStream(of: [VFSPath: MountedVolume].self)
+            let id = UUID()
+            let now = state.withLock { state in
+                state.readers[id] = continuation
+                return state.volumes
+            }
+            continuation.yield(now)
+            continuation.onTermination = { [self] _ in _ = state.withLock { $0.readers.removeValue(forKey: id) } }
+            return stream
+        }
+    }
+
+    func set(_ volumes: [VFSPath: MountedVolume]) {
+        let readers = state.withLock { state in
+            state.volumes = volumes
+            return Array(state.readers.values)
+        }
+        for reader in readers { reader.yield(volumes) }
+    }
 }
 
 /// Lets everything run that waits for the main actor now.

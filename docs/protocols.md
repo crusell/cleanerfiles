@@ -77,7 +77,7 @@ Quick-connect URLs (see [ui.md](ui.md)) map to `protocol` as follows; every othe
 | `https://`, `http://`, `davs://`, `dav://` | `webdav` |
 | `smb://<host>/<share>/<folder>` | `smb`, with `smb.share` and `initialPath` set from the path; both may be missing |
 
-A URL without a host is refused. An FTP or FTPS URL without a user is an anonymous login. An `s3://` URL may carry the access key ID as its user and no port; the connection is named after the bucket and opens at `/<bucket>/<key prefix>`. A WebDAV URL becomes `webdav.url` as typed, with `davs://` read as `https://` and `dav://` as `http://`; `host` and `port` follow from the URL or endpoint (`ConnectionSpec.endpoint`). `smb://` is refused until `M3-T27`.
+A URL without a host is refused. An FTP or FTPS URL without a user is an anonymous login. An `s3://` URL may carry the access key ID as its user and no port; the connection is named after the bucket and opens at `/<bucket>/<key prefix>`. A WebDAV URL becomes `webdav.url` as typed, with `davs://` read as `https://` and `dav://` as `http://`; `host` and `port` follow from the URL or endpoint (`ConnectionSpec.endpoint`). An `smb://` URL may leave out the share, and then macOS offers the shares of the server; a folder after the share becomes the initial folder, percent-decoded. A password in it is discarded as in every other URL (section 2.1).
 
 ### 2.3 Pooling, keep-alive, reconnection and back-off
 

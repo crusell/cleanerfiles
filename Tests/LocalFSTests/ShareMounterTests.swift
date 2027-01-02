@@ -83,6 +83,16 @@
             #expect(try await mount(smb("::1", port: 4450, share: "cfm share", user: "cy")) == path("new"))
         }
 
+        /// For the state of a saved connection: nothing is mounted, and nothing is shown.
+        @Test func aMountedShareIsFoundWithoutMounting() async throws {
+            system.shares = [(try path("mounted"), try #require(URL(string: "smb://me@nas/cfmtest")))]
+            let (me, you) = (smb("nas", user: "me"), smb("nas", user: "you"))
+            let found = await NetworkShareMounter(system: system).mountPoints(
+                of: [me, you, smb("nas", share: ""), ConnectionSpec(protocol: .sftp, host: "nas")])
+            #expect(found == [me.id: try path("mounted")])
+            #expect(system.mounts.values.isEmpty)
+        }
+
         @Test func theDomainOfAUserIsWrittenInTwoWays() async throws {
             system.shares = [(try path("mounted"), try #require(URL(string: "smb://DOMAIN;me@nas/cfmtest")))]
             system.answer = .completes(0, ["/Volumes/new"])

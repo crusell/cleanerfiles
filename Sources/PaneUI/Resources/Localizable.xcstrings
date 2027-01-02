@@ -587,6 +587,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” is gone, showing the nearest folder that still exists" } }
       }
     },
+    "pane.status.note.notInShare" : {
+      "comment" : "Status bar: the initial folder of an SMB connection is not on its share, and the pane shows the top of the share. The argument is the folder as the connection names it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” isn’t on the share, showing its top folder" } }
+      }
+    },
     "pane.status.note.volumeGone" : {
       "comment" : "Status bar: the volume that was shown is gone, and the pane shows the home folder. The argument is the name of the volume.",
       "extractionState" : "manual",

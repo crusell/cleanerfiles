@@ -35,6 +35,8 @@ func statusText(_ summary: PaneSummary, edits: PaneEdits = PaneEdits(), locale: 
                     "“\(name)” is gone, showing the nearest folder that still exists")
             case .volumeGone(let name):
                 text("pane.status.note.volumeGone", "The volume “\(name)” is gone, showing your home folder")
+            case .notInShare(let folder):
+                text("pane.status.note.notInShare", "“\(folder)” isn’t on the share, showing its top folder")
             case nil: nil
             }
         if let note {

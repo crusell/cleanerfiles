@@ -32,13 +32,18 @@ import VFS
     /// The work of the editors that have been left.
     @ObservationIgnored private var finishing: Task<Void, Never>?
 
+    /// That of the engine, and of the mounts of SMB shares.
+    public func state(of id: ConnectionID) -> ConnectionState? { remote?.state(of: id) ?? states.states[id] }
+    @ObservationIgnored private let remote: RemoteConnections?
+
     package init(
         list: ConnectionListModel, test: ConnectionTestModel, coordinator: PromptCoordinator,
-        window: @escaping @MainActor () -> MainWindow?
+        remote: RemoteConnections? = nil, window: @escaping @MainActor () -> MainWindow?
     ) {
         self.list = list
         self.test = test
         self.coordinator = coordinator
+        self.remote = remote
         self.window = window
         states = coordinator.connections
         observe()
@@ -149,9 +154,13 @@ import VFS
         guard let window = window() else { return }
         let panes = window.paneVisits()
         do {
-            try await coordinator.connect(
-                spec, isSaved: true, certificatePin: pin, origin: .window(window.model.id))
-            try await window.show(spec, in: panes)
+            if spec.protocol.isMountedBySystem {
+                try await window.showShare(spec, in: .activePane, panes: panes)
+            } else {
+                try await coordinator.connect(
+                    spec, isSaved: true, certificatePin: pin, origin: .window(window.model.id))
+                try await window.show(spec, in: panes)
+            }
         } catch {
             let error = error as? VFSError ?? .connectionLost
             if error != .cancelled { connectFailure = (id, error) }

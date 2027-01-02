@@ -183,8 +183,12 @@ enum ConnectionEditorTexts {
     }
 
     /// The reasons for transfers, except where they speak of an item or a transfer.
-    private static func reason(_ error: VFSError, of protocol: ConnectionProtocol) -> String? {
+    static func reason(_ error: VFSError, of protocol: ConnectionProtocol) -> String? {
         switch error {
+        // macOS mounts an SMB share. A missing share arrives as a time-out too (local-files.md section 12.1).
+        case .timedOut where `protocol` == .smb: text("connections.editor.reason.smbTimedOut")
+        case .notFound where `protocol` == .smb: text("connections.editor.reason.smbNotFound")
+        case .permissionDenied where `protocol` == .smb: text("connections.editor.reason.smbPermissionDenied")
         // S3 answers a wrong key with 403 as well (protocols.md section 7.7).
         case .permissionDenied where `protocol` == .s3: text("connections.editor.reason.permissionDeniedKeys")
         case .notFound: text("connections.editor.reason.notFound")

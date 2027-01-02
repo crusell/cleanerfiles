@@ -5,13 +5,15 @@ import VFS
 extension WindowModel {
     private var tab: TabModel { pane(activePane).currentTab }
     private var connection: ConnectionID? { tab.location.fileSystem.connectionID }
+    /// The SMB connection whose share the tab shows. Disconnect ejects it.
+    private var share: ConnectionID? { remote?.share(showing: tab.location) }
 
     func performOnServer(_ command: Command) {
         guard let remote else { return }
         switch command {
         case .connectToServer: connectSheet = QuickConnectModel(settings: settings) { remote.saved }
         case .connect(let id): onConnect?(id)
-        case .disconnect: if let connection { remote.disconnect(connection) }
+        case .disconnect: if let connection = connection ?? share { remote.disconnect(connection, from: id) }
         case .reconnect: if let connection { remote.reconnect(connection, in: id) }
         default: break
         }
@@ -24,8 +26,11 @@ extension WindowModel {
         case .connect(let id): return remote.connection(id) == nil ? .disabled(.connectionUnknown) : .enabled
         default: break
         }
+        if command == .disconnect {
+            guard let connection = connection ?? share else { return .disabled(.notOnServer) }
+            return remote.isOpen(connection) ? .enabled : .disabled(.notConnected)
+        }
         guard let connection else { return .disabled(.notOnServer) }
-        if command == .disconnect { return remote.isOpen(connection) ? .enabled : .disabled(.notConnected) }
         if remote.state(of: connection) == .connected { return .disabled(.alreadyConnected) }
         return remote.connection(connection) == nil ? .disabled(.connectionUnknown) : .enabled
     }
@@ -44,11 +49,16 @@ extension WindowModel {
 
     // MARK: - Esc
 
-    var isConnecting: Bool { connection.flatMap { remote?.state(of: $0) } == .connecting }
+    /// Also while an SMB share is being mounted for the tab.
+    var isConnecting: Bool {
+        tab.shareMount != nil || connection.flatMap { remote?.state(of: $0) } == .connecting
+    }
 
     /// As `TabModel.cancel`. While the connection is connecting, it also ends, unless the tab has left and another one is
-    /// on it. With rows from before or without an earlier folder the tab stays.
+    /// on it. With rows from before or without an earlier folder the tab stays. A mount for the tab ends, and the tab
+    /// stays where it is.
     func cancel() {
+        if let mount = tab.shareMount { return mount.task.cancel() }
         guard isConnecting, !tab.hasOpenFilter, tab.search == nil, let connection else { return tab.cancel() }
         let leaves = tab.canCancelLoading
         if leaves {

@@ -233,7 +233,7 @@ public final class MainWindows {
     public private(set) lazy var connections: ConnectionsModel? = coordinator.map { coordinator in
         ConnectionsModel(
             list: ConnectionListModel(library: sidebar.library, coordinator: coordinator),
-            test: ConnectionTestModel(coordinator: coordinator), coordinator: coordinator,
+            test: ConnectionTestModel(coordinator: coordinator), coordinator: coordinator, remote: remote,
             window: { [weak self] in self?.frontmost })
     }
 
@@ -262,7 +262,10 @@ public final class MainWindows {
         toRestore = store?.storedWindows() ?? []
         let sidebar = SidebarModel(services: services, tags: tags)
         self.sidebar = sidebar
-        remote = coordinator.map { RemoteConnections(coordinator: $0, library: sidebar.library) }
+        remote = coordinator.map {
+            RemoteConnections(
+                coordinator: $0, library: sidebar.library, shares: services.shares, volumes: services.volumes)
+        }
         self.services = services
         self.transfers = transfers
         self.prompts = prompts
@@ -275,6 +278,15 @@ public final class MainWindows {
         self.springClock = springClock
         self.openFile = openFile
         if let remoteEdits { remote?.beforeDisconnect = { await remoteEdits.endAll(on: $0) } }
+        // Connect of an SMB connection mounts its share in the window, and Disconnect is Eject (ui.md section 7).
+        remote?.mount = { [weak self] connection, window in
+            guard let window = self?.windows[window]?.window else { return }
+            Task { await window.open(connection, isSaved: true) }
+        }
+        remote?.eject = { [weak self] mountPoint, name, window in
+            guard let self, let window = window ?? frontmost?.model.id else { return }
+            eject.eject(mountPoint, name: name, from: window)
+        }
         // The sidebar has the app's one connection library open.
         coordinator?.certificatePins = sidebar
         coordinator?.acknowledgements = sidebar

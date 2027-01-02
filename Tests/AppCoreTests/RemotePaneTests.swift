@@ -2,6 +2,7 @@ import ConnectionStore
 import EngineClient
 import EngineProtocol
 import Foundation
+import LocalFS
 import TestSupport
 import Testing
 import VFS
@@ -26,6 +27,12 @@ final class RemotePaneFixture {
     private let defaults: UserDefaults
     private var windows: MainWindows?
     private var router: EngineEventRouter?
+    /// Mounts SMB shares, when the test wants them. The volumes are those that the test sets.
+    var shares: (any ShareMounter)?
+    let volumes = VolumeFeed()
+    /// The volumes that were ejected, which then go.
+    let ejected = Recorder<VFSPath>()
+    var home: VFSPath { try! path("home") }
 
     var engine: JobEngineDouble { base.engine }
     var connects: Int { engine.requests.count { if case .connect = $0 { true } else { false } } }
@@ -59,12 +66,30 @@ final class RemotePaneFixture {
         return try #require(await library.contents.connections.first { $0.id == spec.id })
     }
 
+    /// A folder in /Volumes, which the fake finder finds when it is there.
+    func makeLocalFolder(_ path: VFSPath) async throws {
+        for count in 1...path.components.count {
+            let folder = try VFSPath(components: Array(path.components.prefix(count)))
+            if (try? await local.stat(folder, followSymlinks: false)) == nil { try await local.createDirectory(folder) }
+        }
+    }
+
     func services() throws -> FolderServices {
-        var services = testServices(local, home: try path("home"), library: { [library] _ in library })
-        services.findFolder = { [searched] path, _ in
+        var services = testServices(
+            local, home: try path("home"), volumes: volumes.stream, library: { [library] _ in library },
+            eject: { [ejected, volumes] in
+                ejected.append($0)
+                volumes.set([:])
+            })
+        services.findFolder = { [searched, local] path, _ in
             searched.append(path.typed)
+            if path.typed.hasPrefix("/Volumes/") {
+                return (try? await local.stat(path, followSymlinks: false)) == nil
+                    ? nil : FoundFolder(path: path, bookmark: nil)
+            }
             return path.typed == "/site" ? FoundFolder(path: path, bookmark: nil) : nil
         }
+        services.shares = shares
         return services.reaching { [files, server] in
             RecordingFileSystem(files, id: .connection($0), sharingCallsOf: server)
         }
