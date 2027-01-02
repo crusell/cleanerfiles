@@ -359,6 +359,71 @@ struct Unit_App_PromptSheets {
         #expect(sheet.frame.width == ConflictSheet.contentWidth + 40 && sheet.frame.height > 100)
     }
 
+    enum Kind: CaseIterable {
+        case conflict, password, rejectedPassword, passphrase, code, s3Keys, hostKey, changedHostKey, certificate,
+            unencrypted
+
+        @MainActor func content(_ fixture: PromptFixture) -> Prompt.Content {
+            let spec = fixture.spec
+            func credential(_ kind: CredentialKind, _ note: CredentialQuestion.Note? = nil) -> Prompt.Content {
+                let request = CredentialRequest(kind: kind, fileSystem: .connection(spec.id), prompt: "Code:")
+                return .request(
+                    .credential(
+                        CredentialQuestion(request: request, connection: spec, offersRemember: true, note: note)))
+            }
+            func hostKey(_ state: HostKeyState) -> Prompt.Content {
+                .request(
+                    .hostKey(
+                        HostKeyRequest(
+                            connection: spec.id, host: spec.host, port: 22, keyType: "ED25519",
+                            fingerprint: "SHA256:" + String(repeating: "a", count: 43), state: state)))
+            }
+            switch self {
+            case .conflict: return .conflict(fixture.question())
+            case .password: return credential(.password)
+            case .rejectedPassword: return credential(.password, .rejected)
+            case .passphrase: return credential(.keyPassphrase)
+            case .code: return credential(.oneTimeCode)
+            case .s3Keys: return credential(.s3SecretKey)
+            case .hostKey: return hostKey(.unknown)
+            case .changedHostKey:
+                return hostKey(
+                    .changed(
+                        TrustedHostKey(
+                            fingerprint: "SHA256:" + String(repeating: "b", count: 43), trustedAt: .distantPast,
+                            file: "known_hosts", line: 1, isReplaceable: true)))
+            case .certificate:
+                let certificate = CertificateSummary(
+                    subject: spec.host, issuer: "Example CA", notBefore: .distantPast, notAfter: .distantFuture,
+                    sha256: Data(repeating: 7, count: 32))
+                return .request(
+                    .certificate(
+                        CertificateRequest(
+                            connection: spec.id, host: spec.host, port: 990, chain: [certificate],
+                            problem: .untrustedIssuer)))
+            case .unencrypted: return .request(.unencrypted(spec, isSaved: true))
+            }
+        }
+    }
+
+    /// In the app, AppKit resizes a sheet of 200.4 points between 200 and 201 without an end, and then ends the app. An
+    /// offscreen window of a test does not do that, so this looks at the size that causes it.
+    @Test("A sheet asks for a size in whole points", arguments: Kind.allCases)
+    func wholePoints(_ kind: Kind) async throws {
+        let fixture = await PromptFixture()
+        let screen = PromptScreen()
+        let question = PromptSheetPresenter.Question(prompt: Prompt(id: .request(1), content: kind.content(fixture)))
+        let presenter = PromptSheetPresenter(
+            source: .init(question: { question }, answer: { _, _ in }, conflicts: { fixture.conflicts }),
+            surroundings: screen.surroundings)
+        let controller = try #require(screen.sheet?.contentViewController)
+        controller.view.layoutSubtreeIfNeeded()
+        let size = controller.preferredContentSize
+        #expect(size.width > 0 && size.height > 100)
+        #expect(size.width == size.width.rounded() && size.height == size.height.rounded(), "\(size)")
+        presenter.takeDown()
+    }
+
     @Test("Attention is asked for once each time a question has no window")
     func attention() async throws {
         let fixture = await PromptFixture()

@@ -76,7 +76,7 @@ import VFS
         let generation: Int
 
         var body: some View {
-            Group {
+            WholePoints {
                 switch content {
                 case .certificate(let sheet): sheet
                 case .conflict(let sheet): sheet
@@ -86,6 +86,19 @@ import VFS
                 }
             }
             .id(generation)
+        }
+    }
+
+    /// Rounds the size up. For a sheet of 200.4 points AppKit goes back and forth between 200 and 201 while it opens, and
+    /// then ends the app with an exception.
+    private struct WholePoints: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+            return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: proposal)
         }
     }
 
