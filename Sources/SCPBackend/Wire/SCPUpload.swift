@@ -76,7 +76,7 @@ package actor SCPUpload: ByteSink {
         do {
             guard remaining == 0 else { throw SCPFailure.misuse("Fewer bytes than announced") }
             try await scp.write(success)
-            scp.limit = limits.slowReply
+            scp.limit = limits.lastAnswer
             try await scp.success()
         } catch {
             throw await scp.failure(error)

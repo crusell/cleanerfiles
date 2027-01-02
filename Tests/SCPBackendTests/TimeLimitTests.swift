@@ -12,7 +12,9 @@ struct Unit_SCP_TimeLimits {
     /// Each test gives the one that it expects, the others are too long for it.
     private static func limits(_ limit: WritableKeyPath<SCPTimeLimits, Duration>) -> SCPTimeLimits {
         var limits = SCPTimeLimits()
-        (limits.reply, limits.dataStall, limits.slowReply) = (.seconds(600), .seconds(600), .seconds(600))
+        for other in [\SCPTimeLimits.reply, \.dataStall, \.slowReply, \.lastAnswer, \.move] {
+            limits[keyPath: other] = .seconds(600)
+        }
         limits[keyPath: limit] = .milliseconds(100)
         return limits
     }
@@ -45,14 +47,21 @@ struct Unit_SCP_TimeLimits {
         }
     }
 
-    @Test func aListingHasTheLimitOfData() async throws {
-        let files = try await Self.silentServer(\.dataStall)
+    /// `ls` prints nothing before it has read the whole folder.
+    @Test func aListingMayTakeLonger() async throws {
+        let files = try await Self.silentServer(\.slowReply)
         await #expect(throws: VFSError.timedOut) { _ = try await files.entries(.root) }
     }
 
-    /// To another volume, `mv` copies the file before it answers.
-    @Test func aRenameMayTakeLonger() async throws {
+    @Test func aRemovalMayTakeLonger() async throws {
         let files = try await Self.silentServer(\.slowReply)
+        await #expect(throws: VFSError.timedOut) { try await files.remove(try Self.path("a")) }
+    }
+
+    /// To another volume, `mv` copies the file before it answers.
+    @Test func aRenameMayTakeVeryLong() async throws {
+        #expect(SCPTimeLimits().move >= .seconds(3_600))
+        let files = try await Self.silentServer(\.move)
         await #expect(throws: VFSError.timedOut) {
             try await files.rename(try Self.path("a"), to: try Self.path("b"), overwrite: false)
         }
@@ -80,7 +89,7 @@ struct Unit_SCP_TimeLimits {
             switch phase {
             case .marker, .record, .uploadHeader: \.reply
             case .data, .status, .write: \.dataStall
-            case .lastAnswer: \.slowReply
+            case .lastAnswer: \.lastAnswer
             }
         let header = "C0644 3 f\n".utf8.count
         let channel = SCPChannelDouble(steps, options: .init(blocksWritesAfter: phase == .write ? header : nil))
@@ -116,9 +125,9 @@ struct Unit_SCP_TimeLimits {
     // MARK: Abort
 
     /// The engine cancels the task of a transfer and then calls `abort()` in it.
-    @Test func afterACancelTheRemovalIsNotWaitedForLong() async throws {
+    @Test func afterACancelTheRemovalHasLittleTime() async throws {
         var limits = Self.limits(\.abort)
-        limits.reply = .seconds(3)
+        limits.slowReply = .seconds(5)
         var silent = ScriptedProvider.Reply()
         silent.hangs = true
         for isCancelledFirst in [true, false] {
@@ -137,16 +146,16 @@ struct Unit_SCP_TimeLimits {
         }
     }
 
-    /// A retry would meet the file, or lose its own to a removal that comes late.
-    @Test func afterAFailureTheRemovalIsWaitedFor() async throws {
+    /// For longer than after a cancel, but it holds up the next attempt.
+    @Test func afterAFailureTheRemovalHasMoreTime() async throws {
         var limits = Self.limits(\.abort)
-        limits.reply = .milliseconds(600)
+        limits.cleanUp = .milliseconds(1_200)
         var silent = ScriptedProvider.Reply()
         silent.hangs = true
         let files = try await SCPFileSystem.open(
             id: .local, on: ScriptedProvider([probeReply(), silent]), limits: limits)
         let time = await ContinuousClock().measure { await files.removeLeftover(.root) }
-        #expect(time >= .milliseconds(500))
+        #expect(time >= .seconds(1) && time < .seconds(5))
     }
 }
 

@@ -1,13 +1,19 @@
 import VFS
 
-/// How long the server may be silent (protocols.md section 2.4).
+/// How long the server may be silent (protocols.md section 2.4). A connection that is gone is noticed by the keep-alive of
+/// `ssh`, so the long ones are for a server that lives and never answers.
 package struct SCPTimeLimits: Sendable {
     package var reply: Duration = .seconds(30)
     package var dataStall: Duration = .seconds(60)
-    /// Of an answer that comes only after work: `mv` to another volume copies the file, and the last bytes of an upload
-    /// are still on their way when the channel has taken them.
+    /// Of a listing, because `ls` prints only when it has read the whole folder, and of the removal of a large file.
     package var slowReply: Duration = .seconds(120)
-    /// How long an abort after a cancellation waits for its clean-up, so that it returns within 1 s.
+    /// Of the answer to the end of an upload: about 2 MiB can still be on their way when the channel has taken them.
+    package var lastAnswer: Duration = .seconds(600)
+    /// `mv` to another volume copies the file and prints nothing meanwhile. A retry would meet the first one at work.
+    package var move: Duration = .seconds(24 * 60 * 60)
+    /// Of the clean-up of an abort after a failure, which holds up the next attempt.
+    package var cleanUp: Duration = .seconds(10)
+    /// The same once the caller is cancelled, so that the abort returns within 1 s.
     package var abort: Duration = .milliseconds(500)
 
     package init() {}

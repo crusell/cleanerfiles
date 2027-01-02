@@ -23,11 +23,10 @@ struct CommandRunner: Sendable {
     var limits = SCPTimeLimits()
 
     /// All output between the markers. Throws the error of the status, and `protocolViolation` when the end marker is
-    /// missing although the command succeeded. `name` is the program, for `unsupported`. `isSlow` for a command that
-    /// can work for long before it ends.
-    func run(_ command: ShellCommand, path: VFSPath, name: String, isSlow: Bool = false) async throws -> Data {
+    /// missing although the command succeeded. `name` is the program, for `unsupported`. `limit` as
+    /// in `stream`.
+    func run(_ command: ShellCommand, path: VFSPath, name: String, limit: Duration? = nil) async throws -> Data {
         var output = Data()
-        let limit = isSlow ? limits.slowReply : nil
         let ending = try await stream(command, path: path, limit: limit) { bytes in
             output += bytes
             guard output.count <= Self.outputLimit else { throw VFSError.protocolViolation(detail: "output too long") }

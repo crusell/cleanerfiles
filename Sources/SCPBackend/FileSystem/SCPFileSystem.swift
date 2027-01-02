@@ -100,7 +100,7 @@ package final class SCPFileSystem: FileSystem {
             }
         }
         let listing = try ShellCommand.list(directory, as: variant)
-        let ending = try await runner.stream(listing, path: directory, limit: runner.limits.dataStall) {
+        let ending = try await runner.stream(listing, path: directory, limit: runner.limits.slowReply) {
             add(try parser.parse($0))
         }
         // `ls` also ends with 1 after a good listing that lacks an entry which vanished or cannot be read. A folder that
@@ -115,7 +115,7 @@ package final class SCPFileSystem: FileSystem {
         var unsafeNames = parser.unsafeNames
         if var recovery {
             let again = try ShellCommand.recoverNames(in: directory)
-            let ending = try await runner.stream(again, path: directory, limit: runner.limits.dataStall) {
+            let ending = try await runner.stream(again, path: directory, limit: runner.limits.slowReply) {
                 try recovery.parse($0)
             }
             let result = recovery.finish(succeeded: ending.status == 0 && ending.hasEnded)
@@ -192,26 +192,25 @@ package final class SCPFileSystem: FileSystem {
 
     /// A missing path is `notFound`: the script checks before `rm -f`.
     package func remove(_ path: VFSPath) async throws {
-        _ = try await runner.run(ShellCommand.remove(path), path: path, name: "rm")
+        _ = try await runner.run(ShellCommand.remove(path), path: path, name: "rm", limit: runner.limits.slowReply)
     }
 
     /// Removes what an aborted upload left, in a task of its own, because the engine calls `abort()` in the task that it
-    /// has cancelled. Waits for the end of it, but not for long once the caller is cancelled: then the removal goes on,
-    /// until its own limits end it. After a failure the engine tries again, and must find it done.
+    /// has cancelled. It has little time, and less once the caller is cancelled. The engine removes its partial files
+    /// itself after that, and before it tries again.
     func removeLeftover(_ path: VFSPath) async {
-        let removal = Task { try? await self.remove(path) }
-        let (ends, end) = AsyncStream.makeStream(of: Never.self)
-        Task {
-            await removal.value
-            end.finish()
+        let removal = Task { _ = try? await remove(path) }
+        let timer = Task { [limit = runner.limits.cleanUp] in
+            try await SuspendingClock().sleep(for: limit)
+            removal.cancel()
         }
+        defer { timer.cancel() }
         await withTaskCancellationHandler {
-            // In a task that is not cancelled, because there the loop would end at once.
-            await Task { for await _ in ends {} }.value
+            await removal.value
         } onCancel: { [limit = runner.limits.abort] in
             Task {
                 try? await SuspendingClock().sleep(for: limit)
-                end.finish()
+                removal.cancel()
             }
         }
     }
@@ -224,7 +223,8 @@ package final class SCPFileSystem: FileSystem {
         }
         do {
             _ = try await runner.run(
-                ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv", isSlow: true)
+                ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv",
+                limit: runner.limits.move)
         } catch VFSError.alreadyExists {
             // As SFTP and FTP say it: the target is in the way.
             throw VFSError.alreadyExists(to)

@@ -14,9 +14,8 @@ let mebibyte = 1 << 20
 /// Of `testing.md` section 8.1. A fault test must not wait for the limits of the app.
 let faultLimits = {
     var limits = SCPTimeLimits()
-    (limits.reply, limits.dataStall, limits.slowReply) = (
-        FaultTimeouts.reply, FaultTimeouts.dataStall, FaultTimeouts.dataStall
-    )
+    (limits.reply, limits.dataStall) = (FaultTimeouts.reply, FaultTimeouts.dataStall)
+    (limits.slowReply, limits.lastAnswer) = (FaultTimeouts.reply, FaultTimeouts.reply)
     return limits
 }()
 
