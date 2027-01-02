@@ -42,7 +42,8 @@ public final class QuickConnectModel: Identifiable {
 
     /// What Return opens; nil when there is nothing.
     public var choice: Choice? {
-        if case .connection(let connection) = input {
+        if case .connection(var connection) = input {
+            connection.maxTransferSessions = settings.transferSessions
             return Choice(connection: connection, isSaved: false, saves: saves)
         }
         return selected.map { Choice(connection: $0, isSaved: true, saves: false) }
@@ -58,7 +59,10 @@ public final class QuickConnectModel: Identifiable {
     private var chosen: ConnectionID?
     @ObservationIgnored private let saved: @MainActor () -> [ConnectionSpec]
 
-    public init(saved: @escaping @MainActor () -> [ConnectionSpec]) {
+    @ObservationIgnored private let settings: SettingsModel
+
+    public init(settings: SettingsModel = SettingsModel(), saved: @escaping @MainActor () -> [ConnectionSpec]) {
+        self.settings = settings
         self.saved = saved
     }
 }

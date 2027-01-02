@@ -145,7 +145,7 @@ extension FileCommandsModel {
             job = submit(.move(sources: refs, destinationDirectory: folder), origin: origin, for: .move)
         case .success(.copy):
             job = submit(
-                .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : .ask,
+                .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : nil,
                 origin: origin, for: .copy)
         case .success(.link):
             do {

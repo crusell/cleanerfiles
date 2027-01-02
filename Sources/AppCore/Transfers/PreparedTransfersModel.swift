@@ -73,11 +73,15 @@ import VFS
     /// As in `FileCommandsModel`. Settable for tests.
     @ObservationIgnored var isOneVolume: @Sendable ([VFSPath], VFSPath) async -> Bool = areOnOneVolume
 
+    @ObservationIgnored private let settings: SettingsModel
+
     package init(
         transfers: TransferQueueModel, store: TransferListStore?,
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)? = { _ in nil },
-        savedConnections: @escaping @Sendable () async -> Set<ConnectionID>? = { nil }
+        savedConnections: @escaping @Sendable () async -> Set<ConnectionID>? = { nil },
+        settings: SettingsModel = SettingsModel()
     ) {
+        self.settings = settings
         self.transfers = transfers
         self.store = store
         self.fileSystem = fileSystem
@@ -170,7 +174,7 @@ import VFS
             guard !sources.isEmpty else { continue }
             do {
                 try await transfers.submit(
-                    JobSpec(operation: group.id.jobOperation(sources), conflictPolicy: policy), from: window)
+                    settings.spec(group.id.jobOperation(sources), policy: policy), from: window)
                 remove(Set(sources))
             } catch {
                 let reason = Reason.notAccepted(TransferQueueModel.vfsError(error))

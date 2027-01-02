@@ -36,6 +36,7 @@ final class PathBarViewController: NSViewController {
     private struct Crumbs: Equatable {
         let titles: [String]
         let isActive: Bool
+        let hasRule: Bool
     }
 
     private let model: WindowModel
@@ -92,7 +93,12 @@ final class PathBarViewController: NSViewController {
     private var shown: Crumbs?
     private let dropHighlight = DropHighlightView()
 
-    var showsActiveRule: Bool { model.activePane == side && increasesContrast() }
+    /// As it was when the bar was last told to draw.
+    var drewActiveRule: Bool { shown?.hasRule ?? false }
+
+    var showsActiveRule: Bool {
+        model.activePane == side && (model.settings.emphasisesActivePane || increasesContrast())
+    }
 
     init(window: WindowModel, side: PaneSide, resolve: @escaping @MainActor (String) async throws -> VFSPath) {
         model = window
@@ -247,7 +253,7 @@ final class PathBarViewController: NSViewController {
         withObservationTracking {
             _ = pane.currentTab.location
             _ = pane.currentTab.visit
-            _ = model.activePane
+            _ = (model.activePane, model.settings.emphasisesActivePane)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observe() }
         }
@@ -263,7 +269,7 @@ final class PathBarViewController: NSViewController {
         guard isViewLoaded else { return }
         let crumbs = Crumbs(
             titles: [rootName] + pane.currentTab.location.path.components.map(\.display),
-            isActive: model.activePane == side)
+            isActive: model.activePane == side, hasRule: showsActiveRule)
         // Items that have not changed are left in place: a click may be tracking one.
         guard crumbs != shown else { return }
         shown = crumbs
@@ -431,7 +437,7 @@ extension PathBarViewController: NSTextFieldDelegate {
     }
 }
 
-/// With the accent rule of Increase Contrast along its top edge.
+/// With the accent rule along its top edge.
 private final class PathBarView: OpaqueBarView {
     var showsRule: () -> Bool = { false }
 

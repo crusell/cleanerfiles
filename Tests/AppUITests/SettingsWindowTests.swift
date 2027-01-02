@@ -1,0 +1,89 @@
+import AppCore
+import AppKit
+import EngineProtocol
+import SwiftUI
+import TestSupport
+import Testing
+import VFS
+
+@testable import AppUI
+
+/// The Settings window, in windows that are never ordered in. The settings themselves are in `Unit_App_Settings`.
+@MainActor
+@Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
+struct Unit_App_SettingsWindow {
+    private func texts(_ tab: SettingsWindow.Tab, _ fixture: ConnectionsFixture) -> [String] {
+        NSWindow.neverShown(SettingsTabContent(tab: tab, windows: fixture.windows)).elements.texts
+    }
+
+    @Test("Each tab shows its settings, and no text is a key")
+    func tabs() async throws {
+        let fixture = try await ConnectionsFixture()
+        let expected: [SettingsWindow.Tab: String] = [
+            .general: "New windows open with", .appearance: "Emphasise the active pane",
+            .panes: "Always show tab bar", .transfers: "When a file exists", .connections: "Unknown host keys",
+        ]
+        for tab in SettingsWindow.Tab.allCases {
+            let texts = texts(tab, fixture)
+            let setting = try #require(expected[tab])
+            #expect(texts.contains { $0.contains(setting) }, "\(tab): \(texts)")
+            #expect(!texts.contains { $0.hasPrefix("settings.") || $0.hasPrefix("prepared.") })
+            #expect(!SettingsTexts.title(of: tab).hasPrefix("settings."))
+        }
+        #expect(texts(.connections, fixture).contains { $0.contains("Always ask") })
+    }
+
+    @Test("The field for the speed limit shows while there is a limit")
+    func speedLimit() async throws {
+        let fixture = try await ConnectionsFixture()
+        #expect(!texts(.transfers, fixture).contains { $0.contains("KB/s") })
+        fixture.windows.settings.engine.speedLimit = 1_000_000
+        #expect(texts(.transfers, fixture).contains { $0.contains("KB/s") })
+        #expect(SettingsTexts.bytes(kilobytes: 250) == 250_000)
+        #expect(SettingsTexts.bytes(kilobytes: 0) == 1_000 && SettingsTexts.bytes(kilobytes: -5) == 1_000)
+        #expect(SettingsTexts.bytes(kilobytes: .max) == 100_000_000_000)
+    }
+
+    @Test("A value that is not among the choices is one of them while it is set")
+    func otherValue() {
+        #expect(SettingsPicker.choices([1, 10], with: 10) == [1, 10])
+        #expect(SettingsPicker.choices([1, 10], with: 7) == [1, 10, 7])
+    }
+
+    @Test("Every value has a name of its own")
+    func names() {
+        let policies = SettingsModel.filePolicies.map { SettingsTexts.name(of: $0) }
+        #expect(Set(policies).count == 5)
+        let point = Locale.current.decimalSeparator ?? "."
+        #expect(SettingsTexts.delay(600) == "0\(point)6 seconds" && SettingsTexts.delay(1_000) == "1 second")
+        #expect(SettingsTexts.delay(nil) == "Never" && SettingsTexts.duration(nil) == "Never")
+        #expect(SettingsTexts.duration(1_800) == "30 minutes" && SettingsTexts.duration(3_600) == "1 hour")
+        #expect(SettingsTexts.megabytes(50) == "50 MB" && SettingsTexts.cacheSize(2 << 30) == "2 GB")
+    }
+
+    @Test("The sheet of the known hosts reads the list, and says when there are none")
+    func knownHosts() async throws {
+        let fixture = try await ConnectionsFixture()
+        let model = try #require(fixture.windows.makeKnownHosts())
+        fixture.engine.answer = { _ in .knownHosts([]) }
+        await model.load()
+        let panel = NSWindow.neverShown(KnownHostsSheet(model: model))
+        #expect(panel.elements.texts.contains { $0.contains("No Known Hosts") })
+        #expect(!panel.elements.texts.contains { $0.contains("could not be read") })
+
+        fixture.engine.answer = { _ in throw VFSError.connectionLost }
+        await model.load()
+        try await wait("The error") { panel.elements.texts.contains { $0.contains("could not be read") } }
+    }
+
+    @Test("The question names the number of hosts")
+    func question() {
+        #expect(SettingsTexts.text("knownHosts.confirm \(1)") == "Forget the key of this host?")
+        #expect(SettingsTexts.text("knownHosts.confirm \(3)") == "Forget the keys of 3 hosts?")
+    }
+
+    @Test("Settings… works without a main window")
+    func menuItem() {
+        #expect(MenuItems(menu: .app, window: nil) { _ in }.state(of: .settings) == .enabled)
+    }
+}

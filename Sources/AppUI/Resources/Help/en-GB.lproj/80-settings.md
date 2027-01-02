@@ -1,0 +1,43 @@
+# Settings
+
+Choose **CleanerFiles › Settings…**. A change counts at once.
+
+## General
+
+- **New windows open with** decides what you see when you open the app: the windows of the last session, or one window with your home folder in both panes. With the second choice, the windows of the last session are forgotten when the app starts.
+- **View of new tabs** is for tabs you open from now on.
+- **Show folders first** is for every tab.
+- **Show hidden files** is for all windows. Afterwards you can still change one window in the View menu.
+- **Preview files on servers up to** is the size up to which Quick Look fetches a file from a server by itself. For a larger one it asks first.
+
+## Appearance
+
+- **Density** and **Text size** are for all windows. Afterwards you can still change one window in the View menu. Windows that come back after a restart keep their own.
+- **Show parent folder row** adds a row `..` that leads to the enclosing folder.
+- **Emphasise the active pane**: **Strong** draws a coloured line above the pane that you are working in. The line always shows when **Increase Contrast** is on in macOS.
+
+## Panes
+
+- **Always show tab bar** shows the tab bar also with one tab, in all windows.
+- **Folders open under a drag after** is how long you hold files over a folder, a tab or a place in the sidebar before it opens.
+
+## Transfers
+
+- **When a file exists** is for files you copy, move, paste or drop in CleanerFiles. **Ask** shows a sheet. With **Replace** and **Replace if newer**, the file that is there is deleted for good, without a question. Folders are merged. You are still asked when a file would replace a folder or a folder a file. Prepared transfers have a choice of their own, and files that you drag to another app always ask.
+- **Preserve permissions** is for copies to and from servers. Copies on your Mac always keep them, and their dates too.
+- **Verify after upload** compares checksums where the server has them. The size is compared in any case.
+- **Quarantine downloaded files** marks files from servers as macOS does for files from the internet, so that a downloaded app is checked before it first opens. Leave it on unless you have a reason.
+- **Files transferred at the same time** counts all transfers together. A connection can have a lower number of its own, in the Connections window. **Files at the same time on a new connection** is the number that a new connection starts with.
+- **Limit speed** is for all transfers with servers together.
+- **Resume interrupted transfers automatically** continues transfers that had not ended when the app closed. Without it they wait until you resume them.
+- **Remove completed transfers** clears the list of transfers by itself. Transfers that failed stay.
+- **Space for previews of files on servers** is how much room the copies on your Mac may take. The oldest are removed first.
+
+## Connections
+
+- **Unknown host keys**: CleanerFiles always asks. This cannot be changed.
+- **Manage Known Hosts…** lists the servers whose key you trust. Select one or more and choose **Forget**. CleanerFiles then asks about the key again at the next connection. Keys in your own `~/.ssh/known_hosts` are not in the list and are not changed.
+- **Warn before a password goes unencrypted** is the sheet that comes before the first password over plain FTP. Without it the password is sent without a question. The warning sign in the path bar always shows.
+- **Disconnect when idle for** closes a connection that nothing uses. It opens again when you need it.
+- **Attempts to reconnect** is how often CleanerFiles tries again when a connection is lost.
+- **Keep-alive interval** is how often a connection that is waiting sends a sign of life. A change counts for new connections.

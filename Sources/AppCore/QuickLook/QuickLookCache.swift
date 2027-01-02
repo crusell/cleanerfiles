@@ -45,11 +45,10 @@ import VFS
 
     private static let settleTime = Duration.milliseconds(150)
     private static let progressDelay = Duration.milliseconds(200)
-    /// A larger file is fetched only when the user asks for it.
-    private static let limit: UInt64 = 50_000_000
 
     private let engine: JobEngine
     private let connections: ConnectionStates
+    private let settings: SettingsModel
     private let clock: any Clock<Duration>
     private let isThere: (URL) -> Bool
 
@@ -68,11 +67,13 @@ import VFS
     @ObservationIgnored private var wasConnected = false
 
     package init(
-        engine: JobEngine, connections: ConnectionStates, clock: any Clock<Duration> = ContinuousClock(),
+        engine: JobEngine, connections: ConnectionStates, settings: SettingsModel = SettingsModel(),
+        clock: any Clock<Duration> = ContinuousClock(),
         isThere: @escaping (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
     ) {
         self.engine = engine
         self.connections = connections
+        self.settings = settings
         self.clock = clock
         self.isThere = isThere
         followConnections()
@@ -154,7 +155,7 @@ import VFS
         phase = .settling
         wasConnected = current.map(isConnected) ?? false
         guard let current, hasContent(current), url(of: current) == nil else { return }
-        guard let size = current.size, size <= Self.limit else {
+        guard let size = current.size, size <= UInt64(settings.previewLimit) * 1_000_000 else {
             phase = .asking
             return
         }

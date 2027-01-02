@@ -36,7 +36,7 @@ struct Unit_App_Help {
                 "quick-look", "inspector", "sidebar", "connect-to-a-server", "transfers", "connections",
                 "file-commands",
                 "existing-items", "passwords-and-host-keys", "hidden-files",
-                "full-disk-access",
+                "full-disk-access", "settings",
                 "keyboard-shortcuts",
             ])
     }

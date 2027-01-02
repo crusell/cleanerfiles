@@ -41,6 +41,9 @@ public final class PromptCoordinator: EngineRequestHandler {
     /// Without it nothing is stored, and the user is asked at every connect.
     @ObservationIgnored package var acknowledgements: (any UnencryptedAcknowledgementStore)?
 
+    /// Those of the app. Set by `MainWindows`.
+    @ObservationIgnored var settings = SettingsModel()
+
     private var targets: [ConnectionID: Target] = [:]
     @ObservationIgnored private var attempts: [ConnectionID: ConnectionAttempt] = [:]
     /// Connections with a background request that nobody has reviewed in time.
@@ -307,6 +310,8 @@ public final class PromptCoordinator: EngineRequestHandler {
     /// Warns before the first password (security.md section 7.4), and before one is read from the Keychain. Once for a
     /// saved connection, and at every connect for an ad-hoc one.
     private func mayGoUnencrypted(_ target: Target, during attempt: ConnectionAttempt) async -> Bool {
+        // Nothing is stored as accepted, so that the warning comes when the user turns it on again.
+        guard settings.warnsBeforeUnencrypted else { return true }
         let spec = target.spec
         if attempt.acceptedUnencrypted?.hasAddress(of: spec) == true { return true }
         /// After a wait: the login is still the one that asked.

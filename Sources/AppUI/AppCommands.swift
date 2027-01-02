@@ -9,6 +9,7 @@ struct AppCommands: Commands {
     let windows: MainWindows
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     /// Only SwiftUI can open a window, and the app delegate has no environment.
     private func connectNewWindow() {
@@ -50,6 +51,7 @@ struct AppCommands: Commands {
             help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
             openWindow(id: HelpWindow.sceneID)
         case .connections: openWindow(id: ConnectionsWindow.sceneID)
+        case .settings: openSettings()
         // Another window, such as the About panel, has no model.
         case .closeTab where window == nil, .closeWindow where window == nil:
             NSApplication.shared.keyWindow?.performClose(nil)
@@ -121,10 +123,10 @@ struct MenuItems: View {
         return state.disabledReason.flatMap(TransferListTexts.reason) ?? ""
     }
 
-    private func state(of command: Command) -> CommandState {
+    func state(of command: Command) -> CommandState {
         if let window { return window.menuState(of: command) }
         return switch command {
-        case .newWindow, .closeTab, .closeWindow, .connections, .help, .keyboardShortcuts: .enabled
+        case .newWindow, .closeTab, .closeWindow, .connections, .settings, .help, .keyboardShortcuts: .enabled
         default: .disabled(.notAvailableYet)
         }
     }
