@@ -28,12 +28,12 @@ final class HTTPLinks: Sendable {
         }
         let endpoint = spec.endpoint
         // Plain HTTP has no certificate.
-        let trust =
+        let trusts =
             spec.isUnencrypted
             ? nil
-            : CertificateTrust(
-                connection: spec.id, host: endpoint.host, port: endpoint.port ?? 443, pin: context.certificatePin,
+            : ServerTrusts(
+                connection: spec.id, endpoint: (endpoint.host, endpoint.port ?? 443), pin: context.certificatePin,
                 evaluate: evaluate)
-        return HTTPLink(spec: spec, trust: trust, open: open)
+        return HTTPLink(spec: spec, trusts: trusts, open: open)
     }
 }

@@ -34,13 +34,13 @@ final class HTTPLink: BackendLink {
 
     private let spec: ConnectionSpec
     /// nil for plain HTTP. Kept over the reconnections, so that an accepted certificate still counts.
-    private let trust: CertificateTrust?
+    private let trusts: ServerTrusts?
     private let open: Open
     private let state = Mutex(State())
 
-    init(spec: ConnectionSpec, trust: CertificateTrust?, open: @escaping Open) {
+    init(spec: ConnectionSpec, trusts: ServerTrusts?, open: @escaping Open) {
         self.spec = spec
-        self.trust = trust
+        self.trusts = trusts
         self.open = open
     }
 
@@ -131,10 +131,11 @@ final class HTTPLink: BackendLink {
 
     /// nil for plain HTTP.
     private var checkServer: HTTPTransport.ServerTrustHook? {
-        guard let trust else { return nil }
+        guard let trusts else { return nil }
         return { [weak self] identity in
             let prompts = self?.currentPrompts
-            try await trust.verify(identity.certificates, prompts: prompts)
+            try await trusts.trust(host: identity.host, port: identity.port)
+                .verify(identity.certificates, prompts: prompts)
         }
     }
 

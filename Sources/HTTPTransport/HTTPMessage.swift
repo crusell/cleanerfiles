@@ -80,4 +80,10 @@ public struct HTTPServerIdentity: Sendable {
     public let port: Int
     /// The certificates in DER form as the server sent them, its own first.
     public let certificates: [Data]
+
+    package init(host: String, port: Int, certificates: [Data]) {
+        self.host = host
+        self.port = port
+        self.certificates = certificates
+    }
 }

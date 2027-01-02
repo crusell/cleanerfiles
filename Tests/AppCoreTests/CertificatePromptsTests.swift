@@ -184,6 +184,42 @@ struct Unit_App_CertificatePrompts {
         #expect(pins.stored.isEmpty)
     }
 
+    /// S3 with virtual-hosted addressing sends requests to `<bucket>.<host>` (security.md section 7.2).
+    @Test("For a URL, a host below the endpoint's is asked about, accepted for itself only, and gets no pin")
+    func hostBelowTheEndpoint() async throws {
+        var dav = ConnectionSpec(name: "DAV", protocol: .webdav, host: "example.org")
+        var options = WebDAVOptions()
+        options.url = "https://example.org/dav"
+        dav.options = .webdav(options)
+        func question(_ host: String, port: UInt16 = 443) -> CertificateRequest {
+            CertificateRequest(
+                connection: dav.id, host: host, port: port,
+                chain: [
+                    CertificateSummary(
+                        subject: "s", issuer: "i", notBefore: .distantPast, notAfter: .distantFuture, sha256: leaf)
+                ], problem: .untrustedIssuer)
+        }
+        func accept(_ request: CertificateRequest) async throws -> CertificateDecision {
+            let reply = confirm(request)
+            let prompt = try #require(queue.prompt(in: fixture.window))
+            #expect(prompt.content == .request(.certificate(request)))
+            queue.answer(prompt.id, with: .certificate(.accept))
+            return await reply.value
+        }
+        try await connect(dav, sent: nil)
+        fixture.report(dav, .connecting)
+
+        #expect(try await accept(question("bucket.example.org")) == .accept)
+        #expect(pins.stored.isEmpty, "A pin holds for the endpoint's own host only")
+        #expect(await withoutSheet(question("bucket.example.org")) == .accept, "Accepted for this host")
+        #expect(try await accept(question("example.org")) == .accept, "Not for another")
+        #expect(pins.stored == [FakePins.Stored(sha256: leaf, spec: dav)])
+        for refused in [question("example.net"), question("bucket.example.org", port: 8443), question("org")] {
+            #expect(await withoutSheet(refused) == .cancel)
+        }
+        fixture.report(dav, .disconnected(.requested))
+    }
+
     @Test("A question for another server, or without a leaf, is refused without a sheet")
     func refused() async throws {
         #expect(await withoutSheet(request(leaf)) == .cancel, "The app has not connected it")

@@ -48,9 +48,10 @@ public final class PromptCoordinator: EngineRequestHandler {
     @ObservationIgnored private var attempts: [ConnectionID: ConnectionAttempt] = [:]
     /// Connections with a background request that nobody has reviewed in time.
     private var unanswered: Set<ConnectionID> = []
-    /// The leaf that the user accepted last, for the address in `targets`. The engine makes a new link with the pin that
-    /// it was given first, for example after an idle disconnect, and then asks again.
-    @ObservationIgnored private var acceptedLeaves: [ConnectionID: Data] = [:]
+    /// The leaves that the user accepted last, for the address in `targets`: that of its endpoint, and for S3 and WebDAV
+    /// those of hosts below it, each of which counts for its own host only. The engine makes a new link with the pin
+    /// that it was given first, for example after an idle disconnect, and then asks again.
+    @ObservationIgnored private var acceptedLeaves: [ConnectionID: [CertificatePlace: Data]] = [:]
     private var lost: Set<ConnectionID> = []
     /// Connections whose session with the engine was given up. The next session must connect them again.
     @ObservationIgnored private var toRenew: Set<ConnectionID> = []
@@ -86,7 +87,7 @@ public final class PromptCoordinator: EngineRequestHandler {
         if pin == current.certificatePin { return true }
         let id = current.spec.id
         guard attempts[id]?.followsOtherValues == false else { return false }
-        return pin == nil ? current.isPinStale : pin == acceptedLeaves[id]
+        return pin == nil ? current.isPinStale : pin == acceptedLeaves[id]?[.endpoint]
     }
 
     public func disconnect(_ connection: ConnectionID) async throws {
@@ -405,18 +406,19 @@ public final class PromptCoordinator: EngineRequestHandler {
     public func confirmCertificate(_ request: CertificateRequest) async -> CertificateDecision {
         let connection = request.connection
         guard isOpen(connection), let asked = targets[connection]?.spec, let attempt = attempts[connection],
-            !attempt.followsOtherValues, request.host == asked.host, request.port == asked.port ?? request.port,
+            !attempt.followsOtherValues, let place = CertificatePlace(of: request, for: asked),
             let leaf = request.chain.first?.sha256, leaf.count == 32, !Task.isCancelled
         else { return .cancel }
-        if acceptedLeaves[connection] == leaf { return .accept }
+        if acceptedLeaves[connection]?[place] == leaf { return .accept }
         guard case .certificate(.accept) = await ask(.certificate(request), of: connection, during: attempt),
             // Otherwise the app has given this login up, and the engine has yet to hear of it.
             isCurrent(attempt, of: connection), !attempt.followsOtherValues,
             let target = targets[connection], target.spec.hasAddress(of: asked)
         else { return .cancel }
         // Before the pin is stored, so that a `connect` with it is known.
-        acceptedLeaves[connection] = leaf
-        if target.isSaved, let certificatePins {
+        acceptedLeaves[connection, default: [:]][place] = leaf
+        // The pin holds for the endpoint's own host only.
+        if place == .endpoint, target.isSaved, let certificatePins {
             do {
                 try await certificatePins.storeCertificatePin(leaf, acceptedFor: target.spec)
             } catch {
@@ -486,6 +488,30 @@ extension Prompt {
         case .request(.certificate(let request)): request.connection
         case .request(.unencrypted(let connection, _)): connection.id
         case .conflict: nil
+        }
+    }
+}
+
+/// Where a certificate was accepted (security.md section 7.2).
+private enum CertificatePlace: Hashable {
+    /// The host and port of the connection.
+    case endpoint
+    /// For S3 and WebDAV a host below that of the endpoint, on its port: S3 with virtual-hosted addressing sends
+    /// requests to `<bucket>.<host>`.
+    case below(host: String)
+
+    /// nil for a question about another server, which is refused.
+    init?(of request: CertificateRequest, for spec: ConnectionSpec) {
+        let endpoint = spec.endpoint
+        let host = request.host.lowercased()
+        let own = endpoint.host.lowercased()
+        guard request.port == endpoint.port ?? request.port else { return nil }
+        if host == own {
+            self = .endpoint
+        } else if spec.protocol.isAddressedByURL, !own.isEmpty, host.hasSuffix("." + own) {
+            self = .below(host: host)
+        } else {
+            return nil
         }
     }
 }

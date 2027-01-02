@@ -1,3 +1,4 @@
+import CryptoKit
 import Diagnostics
 import EngineProtocol
 import Foundation
@@ -185,6 +186,101 @@ struct Unit_Engine_HTTPLink {
         }
         #expect(!written.isEmpty && !written.contains { $0.contains(Data(token.utf8)) }, "The journal")
         #expect(!(try JSONEncoder().encode(spec)).contains(Data(token.utf8)), "The connection file")
+    }
+
+    // MARK: Certificates
+
+    /// Shows the server's certificate for each of `hosts` in turn, on port 443, and asks for nothing else.
+    private func checking(_ hosts: [String], leaf: Data) -> HTTPLink.Open {
+        { spec, checkServer, _ in
+            guard let checkServer else { throw VFSError.cancelled }
+            for host in hosts {
+                try await checkServer(HTTPServerIdentity(host: host, port: 443, certificates: [leaf]))
+            }
+            return HTTPConnection(fileSystem: InMemoryFileSystem(id: .connection(spec.id))) {}
+        }
+    }
+
+    /// Trusts a certificate only for `trusted`, and records the hosts that it was asked about.
+    private func evaluating(trusted: String? = nil, _ asked: Recorder<String>) -> CertificateTrust.Evaluate {
+        { chain, host in
+            asked.append(host)
+            return CertificateEvaluation(
+                failures: host == trusted ? [] : [.untrustedIssuer],
+                chain: chain.map {
+                    CertificateSummary(
+                        subject: "s", issuer: "i", notBefore: .distantPast, notAfter: .distantFuture,
+                        sha256: Data(SHA256.hash(data: $0)))
+                })
+        }
+    }
+
+    private var certificateHosts: [String] {
+        app.log.values.compactMap {
+            if case .request(_, .confirmCertificate(let request)) = $0 { request.host } else { nil }
+        }
+    }
+
+    /// S3 sends requests to `<bucket>.<host>`, and after a region correction to another regional endpoint.
+    @Test("The certificate of a request is checked for the host that the request goes to")
+    func theHostOfTheRequest() async throws {
+        var spec = spec()
+        var s3 = S3Options()
+        s3.region = "us-east-1"
+        spec.options = .s3(s3)
+        let leaf = try await TestCertificates.made().selfSigned
+        let asked = Recorder<String>()
+        let link = try #require(
+            try HTTPLinks(
+                evaluate: evaluating(trusted: "s3.eu-north-1.amazonaws.com", asked),
+                open: checking(["s3.eu-north-1.amazonaws.com"], leaf: leaf)
+            ).makeLink(spec, BackendContext()) as? HTTPLink)
+        try await link.connect(prompts: prompts(spec))
+        #expect(asked.values == ["s3.eu-north-1.amazonaws.com"])
+        await link.close()
+    }
+
+    @Test("The pin holds for the endpoint's own host, and a certificate accepted for one host counts for no other")
+    func acceptedByHost() async throws {
+        let spec = spec()  // https://127.0.0.1:9001
+        let leaf = try await TestCertificates.made().selfSigned
+        let pin = Data(SHA256.hash(data: leaf))
+        let hosts = ["127.0.0.1", "bucket.127.0.0.1"]
+        let link = try #require(
+            try HTTPLinks(evaluate: evaluating(Recorder()), open: checking(hosts, leaf: leaf))
+                .makeLink(spec, BackendContext(certificatePin: pin)) as? HTTPLink)
+        // The pin is for port 9001 of the endpoint, and these requests go to 443: every one asks.
+        let answers = Task { [app] in
+            for _ in 0..<2 {
+                let (id, _) = await Task { await app.nextQuestion() }.value
+                try app.answer(id, CertificateDecision.accept)
+            }
+        }
+        try await link.connect(prompts: prompts(spec))
+        try await withDeadline(.seconds(10)) { try await answers.value }
+        #expect(certificateHosts == hosts)
+        // What was accepted counts in a reconnection, which asks nobody.
+        try await link.connect(prompts: prompts(spec, reconnection: true))
+        #expect(certificateHosts == hosts)
+        await link.close()
+
+        var own = spec
+        var s3 = S3Options()
+        (s3.provider, s3.endpoint) = (.generic, "https://127.0.0.1")
+        own.options = .s3(s3)
+        let pinned = try #require(
+            try HTTPLinks(evaluate: evaluating(Recorder()), open: checking(hosts, leaf: leaf))
+                .makeLink(own, BackendContext(certificatePin: pin)) as? HTTPLink)
+        let answer = Task { [app] in
+            let (id, request) = await Task { await app.nextQuestion() }.value
+            try app.answer(id, CertificateDecision.accept)
+            return request
+        }
+        try await pinned.connect(prompts: prompts(own))
+        let request: EngineRequest = try await withDeadline(.seconds(10)) { try await answer.value }
+        #expect(certificateHosts.last == "bucket.127.0.0.1", "The pin holds for 127.0.0.1:443 only")
+        #expect(certificateHosts.count == 3, "\(request)")
+        await pinned.close()
     }
 
     @Test("Close ends a login that waits for an answer")
