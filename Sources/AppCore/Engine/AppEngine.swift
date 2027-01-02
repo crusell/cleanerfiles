@@ -55,17 +55,17 @@ import VFS
         prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
         previews = QuickLookCache(engine: jobs, connections: coordinator.connections)
-        remoteEdits = editing.flatMap { [transfers] system in
-            fileSystems.map { fileSystems in
-                RemoteEditRegistry(
-                    engine: jobs, transfers: transfers, connections: coordinator.connections, system: system,
-                    stat: { file, followsLinks in
-                        guard let connection = file.fileSystem.connectionID else {
-                            throw VFSError.unsupported(operation: "edit")
-                        }
-                        return try await fileSystems(connection).stat(file.path, followSymlinks: followsLinks)
-                    }, store: Hello.cacheDirectory.appending(path: "Remote/edit-sessions.json"))
-            }
+        if let editing, let fileSystems {
+            remoteEdits = RemoteEditRegistry(
+                engine: jobs, transfers: transfers, connections: coordinator.connections, system: editing,
+                stat: { file, followsLinks in
+                    guard let connection = file.fileSystem.connectionID else {
+                        throw VFSError.unsupported(operation: "edit")
+                    }
+                    return try await fileSystems(connection).stat(file.path, followSymlinks: followsLinks)
+                }, store: Hello.cacheDirectory.appending(path: "Remote/edit-sessions.json"))
+        } else {
+            remoteEdits = nil
         }
         router = EngineEventRouter(connections: coordinator.connections, listings: listings)
         router.jobs = transfers

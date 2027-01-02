@@ -48,7 +48,7 @@ import PaneUI
         let alert = NSAlert()
         var choices: [RemoteEditRegistry.Choice] = [.cancel]
         switch prompt {
-        case .unsent(let names, _):
+        case .unsent(let names):
             alert.messageText =
                 names.count == 1
                 ? String(localized: "remoteEdit.alert.unsent.title \(VisibleName.isolated(names[0]))", bundle: .module)

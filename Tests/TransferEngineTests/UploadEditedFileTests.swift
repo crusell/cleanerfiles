@@ -42,6 +42,8 @@ struct Unit_Transfer_UploadEditedFile {
             cachedFile: "/copy", destination: Location(fileSystem: far, path: file),
             baseline: baseline ?? self.baseline, ifRemoteChanged: policy)
         setup.asks = { $0.operation = operation }
+        // As the engine sets it.
+        setup.policy = .overwrite
         if let decision { setup.details.conflict = .init(kind: .remoteChanged, decision: decision) }
         return setup
     }
@@ -115,6 +117,33 @@ struct Unit_Transfer_UploadEditedFile {
         #expect(details.resultSnapshot == Snapshot(try await server.stat(file, followSymlinks: false)))
         #expect(details.sourceSnapshot?.size == 1000)
         #expect(recording.calls(.openWrite).isEmpty)
+    }
+
+    /// The engine ended while the store put the parts together, which it did not do. The old file has the same size.
+    @Test func anInterruptedFinishIsNotTakenForDone() async throws {
+        let store = InMemoryFileSystem(id: far, capabilities: capabilities { $0.sinkPublishesAtomically = true })
+        try await store.put(Self.old, at: "file")
+        let baseline = Snapshot(try await store.stat(file, followSymlinks: false))
+        var setup = try upload(baseline: baseline, to: store)
+        setup.details.step = .published
+        setup.details.sourceSnapshot = Snapshot(try await cache.stat(path("copy"), followSymlinks: false))
+        _ = try await setup.run()
+        #expect(try await store.content("file") == Self.edited)
+    }
+
+    /// Saved again after an upload that was interrupted.
+    @Test func whatIsLeftOfAnEarlierSaveIsNotAskedAbout() async throws {
+        let failing = FaultyFileSystem(server, faults: [.failWrite(afterBytes: 600, with: .connectionLost)])
+        let first = try upload(to: failing)
+        await #expect(throws: VFSError.connectionLost) { try await first.run(chunkSize: 100) }
+        #expect(try await server.tree().count == 2, "Something is left")
+        let later = bytes(1200, seed: 4)
+        try await cache.put(later, at: "copy")
+        var second = first.again()
+        second.destination = server
+        _ = try await second.run()
+        #expect(try await content() == later)
+        #expect(try await server.tree().count == 1)
     }
 
     @Test(arguments: [0o600, 0o640, 0o755, 0o444] as [UInt16])

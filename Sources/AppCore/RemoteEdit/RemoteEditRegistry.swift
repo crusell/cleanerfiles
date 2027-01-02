@@ -10,9 +10,8 @@ import VFS
 @MainActor @Observable public final class RemoteEditRegistry {
     /// What the user has to hear or decide, one at a time.
     public enum Prompt: Equatable, Sendable {
-        public enum Reason: Equatable, Sendable { case stop, disconnect, quit }
         /// The local copies of these files have changes that were not uploaded.
-        case unsent(names: [String], Reason)
+        case unsent(names: [String])
         /// One of an earlier run of the app.
         case recovered(name: String)
         case cannotOpen(name: String, VFSError)
@@ -81,8 +80,7 @@ import VFS
 
     /// What a file view shows at the end of a row.
     package func mark(of location: Location) -> RemoteEditMark? {
-        // Before the search, as each row asks.
-        guard !sessions.isEmpty, let session = session(of: location) else { return nil }
+        guard let session = session(of: location) else { return nil }
         return switch session.state {
         case .downloading, .uploading: .busy
         case .watching: .editing
@@ -115,7 +113,7 @@ import VFS
         do {
             session.remote = try await target(of: session.location)
             await removals[session.remote]?.value
-            let file = try await engine.fetchForEditing(session.remote, false)
+            let file = try await engine.fetchForEditing(session.remote, discardingChanges: false)
             try Task.checkCancellation()
             try take(file, for: session)
             // Before the editor can save.
@@ -229,7 +227,7 @@ import VFS
     }
 
     private func upload(_ session: RemoteEditSession) {
-        guard !session.isSubmitting, let file = session.file, let stamp = session.stamp else { return }
+        guard let file = session.file, let stamp = session.stamp else { return }
         session.state = .uploading
         if let job = session.job, let row = transfers.job(job) {
             switch row.job.state {
@@ -249,14 +247,12 @@ import VFS
         session.job = nil
         // Only when the engine has yet to read the copy, or a save in between would count as uploaded.
         session.sending = stamp
-        session.isSubmitting = true
         let spec = JobSpec(
             operation: .uploadEditedFile(
                 cachedFile: file.path(percentEncoded: false), destination: session.remote, baseline: session.baseline,
                 ifRemoteChanged: .ask),
             origin: .remoteEdit)
         Task {
-            defer { session.isSubmitting = false }
             do {
                 let job = try await transfers.submit(spec)
                 guard isOpen(session) else {
@@ -312,15 +308,12 @@ import VFS
     }
 
     private func finish(_ session: RemoteEditSession, _ job: JobID) {
-        guard !session.isFinishing else { return }
-        session.isFinishing = true
         Task {
-            defer { session.isFinishing = false }
-            guard let item = try? await transfers.topItem(of: job) else {
-                // The job stays with the session, so Retry Now asks again.
-                return set(.failed(.connectionLost), of: session)
-            }
+            let item = try? await transfers.topItem(of: job)
+            // Two events can have brought it here.
             guard isOpen(session), session.job == job else { return }
+            // The job stays with the session, so Retry Now asks again.
+            guard let item else { return set(.failed(.connectionLost), of: session) }
             session.job = nil
             // Discard Mine, from the panel.
             if item.state == .skipped { return await discardMine(session) }
@@ -353,7 +346,7 @@ import VFS
         session.discardError = nil
         session.state = .downloading
         do {
-            try take(try await engine.fetchForEditing(session.remote, true), for: session)
+            try take(try await engine.fetchForEditing(session.remote, discardingChanges: true), for: session)
         } catch {
             let error = TransferQueueModel.vfsError(error)
             guard isOpen(session) else { return }
@@ -426,13 +419,13 @@ import VFS
 
     /// Stop Editing.
     public func stop(_ session: RemoteEditSession) {
-        Task { if await settleUnsent([session], .stop) { close(session) } }
+        Task { if await settleUnsent([session]) { close(session) } }
     }
 
     /// Before the user disconnects. False if the connection is to stay.
     package func endAll(on connection: ConnectionID) async -> Bool {
         let ending = { self.sessions.filter { $0.remote.fileSystem.connectionID == connection } }
-        guard await settleUnsent(ending(), .disconnect) else { return false }
+        guard await settleUnsent(ending()) else { return false }
         for session in ending() where !session.waitsForUser { close(session) }
         return true
     }
@@ -441,7 +434,7 @@ import VFS
     public var asksBeforeQuit: Bool { sessions.contains { !$0.waitsForUser && $0.hasUnsentChanges } }
 
     /// Before the app quits. False if it is to go on. The sessions go on until `end`.
-    public func prepareToQuit() async -> Bool { await settleUnsent(sessions, .quit) }
+    public func prepareToQuit() async -> Bool { await settleUnsent(sessions) }
 
     /// The app does not quit after all.
     public func quitWasCancelled() { for session in sessions { session.discarded = nil } }
@@ -455,11 +448,11 @@ import VFS
 
     /// Asks about changes that are not uploaded, and waits for the uploads that the user wants. False if the sessions are
     /// to go on: the user has said so, or an upload has failed or has a question, which the banner then shows.
-    private func settleUnsent(_ ending: [RemoteEditSession], _ reason: Prompt.Reason) async -> Bool {
+    private func settleUnsent(_ ending: [RemoteEditSession]) async -> Bool {
         let unsent = ending.filter { !$0.waitsForUser && $0.hasUnsentChanges }
         guard !unsent.isEmpty else { return true }
         let choice = await withCheckedContinuation { continuation in
-            ask(.unsent(names: unsent.map(\.name), reason)) { continuation.resume(returning: $0) }
+            ask(.unsent(names: unsent.map(\.name))) { continuation.resume(returning: $0) }
         }
         switch choice {
         case .upload:
@@ -521,19 +514,19 @@ import VFS
         for session in stored.map(\.session) where self.session(of: session.location) == nil {
             guard session.stamp != nil, let file = session.file, let editor = session.editor else { continue }
             sessions.append(session)
-            session.state = .watching
+            let isUnsent = session.hasUnsentChanges
+            session.waitsForUser = isUnsent
+            session.state = isUnsent ? .failed(.cancelled) : .watching
             let isEdited = system.isRunning(editor)
             session.endsWhenUploaded = !isEdited
             if isEdited, let changes = try? await system.watch(file.deletingLastPathComponent()) {
                 watch(session, changes)
             }
-            guard session.hasUnsentChanges else {
+            if isUnsent {
+                ask(.recovered(name: session.name)) { [weak self] in self?.recover(session, $0) }
+            } else {
                 check(session)
-                continue
             }
-            session.waitsForUser = true
-            session.state = .failed(.cancelled)
-            ask(.recovered(name: session.name)) { [weak self] in self?.recover(session, $0) }
         }
         save()
     }

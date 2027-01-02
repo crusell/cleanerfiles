@@ -18,11 +18,14 @@ extension JobHost {
     func enqueueSubmission(of spec: JobSpec, plans: SyncPlanStore) -> Work {
         guard case .syncExecution(let id, _) = spec.operation else {
             return enqueue {
+                var spec = spec
                 var items: [PlannedItem]?
                 if case .uploadEditedFile(let cachedFile, _, _, _) = spec.operation {
                     let size = try? URL(filePath: cachedFile).resourceValues(forKeys: [.fileSizeKey]).fileSize
                     items = try spec.operation.plannedItems
                     items?[0].size = UInt64(size ?? 0)
+                    // `ifRemoteChanged` asks about the file, and nothing else is to ask.
+                    spec.conflictPolicy = .overwrite
                 }
                 return .jobID(try await $0.submit(spec, items: items))
             }

@@ -112,6 +112,7 @@ struct Unit_Engine_CacheRequests {
         let job = try await upload(file, "a", edited, with: client)
         #expect(job.state == .completed)
         #expect(job.counters.bytesTotal == 6)
+        #expect(job.spec.conflictPolicy == .overwrite, "A changed file is the only question")
         #expect(try await server.readAll(.named("a")) == edited)
         guard case .jobItems(let page) = await client.ask(.jobItems(job.id, page: 0)) else { throw VFSError.cancelled }
         let snapshot = Snapshot(try await server.stat(.named("a"), followSymlinks: false))

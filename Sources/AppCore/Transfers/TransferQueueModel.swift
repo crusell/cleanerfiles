@@ -777,7 +777,7 @@ import VFS
         if case .other("EngineService", 2, _) = error { true } else { false }
     }
 
-    private static let wrongReply = VFSError.protocolViolation(detail: "A reply of the wrong type")
+    nonisolated static let wrongReply = VFSError.protocolViolation(detail: "A reply of the wrong type")
 
     static func vfsError(_ error: any Error) -> VFSError {
         if let error = error as? VFSError { return error }

@@ -44,8 +44,6 @@ import VFS
     @ObservationIgnored var endsWhenUploaded = false
     /// The local copy whose changes the user has given up. A later save is another one.
     @ObservationIgnored var discarded: LocalStamp?
-    @ObservationIgnored var isSubmitting = false
-    @ObservationIgnored var isFinishing = false
     @ObservationIgnored var opening: Task<Void, Never>?
     @ObservationIgnored var watching: Task<Void, Never>?
     @ObservationIgnored var settling: Task<Void, Never>?
@@ -56,7 +54,7 @@ import VFS
         remote = location
     }
 
-    public var name: String { location.path.components.last?.display ?? "" }
+    public var name: String { location.path.name }
 
     /// Of the local copy. Nil if it is gone, or not there yet.
     var stamp: LocalStamp? { file.flatMap(LocalStamp.init) }

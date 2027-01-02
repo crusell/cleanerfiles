@@ -35,21 +35,20 @@ final class Unit_App_RemoteEditPane {
         let states = ConnectionStates()
         let coordinator = PromptCoordinator(
             prompts: PromptQueue(), connections: states, credentials: CredentialStore(keychain: InMemoryKeychain()))
-        let send: @Sendable (Request) async throws -> Reply = { [requests] in
-            requests.append($0)
-            return .done
+        let send: @Sendable (Request) async throws -> Reply = { [requests, gate, cache] request in
+            requests.append(request)
+            guard case .fetchToCache(let file, .edit, _) = request else { return .done }
+            while gate.values.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+            let copy = cache.appending(path: file.path.components.last!.display)
+            try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+            try Data("a".utf8).write(to: copy)
+            return .cachedFile(
+                CachedFile(
+                    path: copy.path(percentEncoded: false), snapshot: Snapshot(size: 1, modified: nil, etag: nil)))
         }
         coordinator.send = send
         let engine = JobEngine(
-            send: send, status: { .idle }, renewSession: {}, allowRelaunch: {},
-            fetchForEditing: { [gate, cache] file, _ in
-                while gate.values.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
-                let copy = cache.appending(path: file.path.components.last!.display)
-                try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-                try Data("a".utf8).write(to: copy)
-                return CachedFile(
-                    path: copy.path(percentEncoded: false), snapshot: Snapshot(size: 1, modified: nil, etag: nil))
-            })
+            send: send, status: { .idle }, renewSession: {}, allowRelaunch: {})
         let transfers = TransferQueueModel(engine: engine)
         edits = RemoteEditRegistry(
             engine: engine, transfers: transfers, connections: states,
@@ -114,10 +113,10 @@ final class Unit_App_RemoteEditPane {
         #expect(accessories().isEmpty)
         select("a.txt")
         main.model.perform(.editInExternalEditor)
-        try await eventually { self.accessories() == ["a.txt": .editTransfer] }
+        try await eventually { self.accessories() == ["a.txt": .edit(.busy)] }
         try await eventually { self.status.hasPrefix("Opening “") }
         gate.append(())
-        try await eventually { self.accessories() == ["a.txt": .editing] }
+        try await eventually { self.accessories() == ["a.txt": .edit(.editing)] }
         try await eventually { self.status.hasSuffix(" · 1 file being edited") }
         #expect(status.hasPrefix("3 items"))
         edits.stop(try #require(edits.sessions.first))
@@ -142,7 +141,7 @@ final class Unit_App_RemoteEditPane {
         try await eventually { self.edits.sessions.first?.state == .watching }
         try Data("mine".utf8).write(to: cache.appending(path: "a.txt"))
         main.model.perform(.disconnect)
-        try await eventually { self.edits.prompt == .unsent(names: ["a.txt"], .disconnect) }
+        try await eventually { self.edits.prompt == .unsent(names: ["a.txt"]) }
         edits.answer(.cancel)
         try await Task.sleep(for: .milliseconds(50))
         #expect(!requests.values.contains(.disconnect(spec.id)))

@@ -8,13 +8,24 @@ import VFS
 /// What the banner of a pane says about the files of its server that are open in an editor (design-spec.md section 16.1).
 struct RemoteEditBannerContent: Equatable {
     enum Action { case uploadNow, retryNow, stopEditing, overwrite, discardMine, showLocalCopy }
-    enum Kind { case watching, uploading, conflict, failed }
+    enum Kind {
+        case watching, uploading, conflict, failed
+
+        var actions: [Action] {
+            switch self {
+            case .watching: [.uploadNow, .stopEditing]
+            case .uploading: [.stopEditing]
+            case .conflict: [.overwrite, .discardMine]
+            case .failed: [.retryNow, .showLocalCopy, .stopEditing]
+            }
+        }
+    }
 
     struct Row: Equatable, Identifiable {
         let id: UUID
         let kind: Kind
         let text: String
-        let actions: [Action]
+        var actions: [Action] { kind.actions }
     }
 
     /// What the user should not miss.
@@ -27,14 +38,14 @@ struct RemoteEditBannerContent: Equatable {
     /// Of every folder of the server, so that a question is not missed in another folder.
     @MainActor init(_ connection: ConnectionID, edits: RemoteEditRegistry, locale: Locale = .current) {
         let rows = edits.sessions.filter { $0.location.fileSystem.connectionID == connection }.compactMap {
-            Self.row($0, upload: edits.upload(of: $0), question: edits.question(of: $0), locale: locale)
+            Self.row($0, edits, locale)
         }
         urgent = rows.filter { $0.kind == .conflict || $0.kind == .failed }
         others = rows.filter { $0.kind == .watching || $0.kind == .uploading }
     }
 
     @MainActor private static func row(
-        _ session: RemoteEditSession, upload: TransferJob?, question: Conflict?, locale: Locale
+        _ session: RemoteEditSession, _ edits: RemoteEditRegistry, _ locale: Locale
     ) -> Row? {
         func text(_ key: String.LocalizationValue) -> String {
             String(localized: key, bundle: .module, locale: locale)
@@ -53,29 +64,28 @@ struct RemoteEditBannerContent: Equatable {
                     let time = $0.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: locale))
                     return text("remoteEdit.watching \(name) \(editor) \(time)")
                 } ?? text("remoteEdit.watching \(name) \(editor)")
-            return Row(id: session.id, kind: .watching, text: line, actions: [.uploadNow, .stopEditing])
+            return Row(id: session.id, kind: .watching, text: line)
         case .uploading:
+            // Only here, or the banner would be made again for every progress of any transfer.
             let line =
-                upload?.progress.map {
+                edits.upload(of: session)?.progress.map {
                     text("remoteEdit.uploading \(name) \(bytes($0.bytesDone)) \(bytes($0.bytesTotal))")
                 } ?? text("remoteEdit.uploading \(name)")
-            return Row(id: session.id, kind: .uploading, text: line, actions: [.stopEditing])
+            return Row(id: session.id, kind: .uploading, text: line)
         case .conflict:
+            let question = edits.question(of: session)
             var line: String
             if let question, question.destination == nil {
                 line = text("remoteEdit.conflict.deleted \(name)")
             } else if let modified = question?.destination?.modified {
-                let date = Date(timeIntervalSince1970: TimeInterval(modified.seconds))
-                let time = date.formatted(
-                    Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
-                line = text("remoteEdit.conflict \(name) \(time)")
+                line = text("remoteEdit.conflict \(name) \(modified.formatted(locale, .current))")
             } else {
                 line = text("remoteEdit.conflict \(name)")
             }
             if let reason = session.discardError?.transferReason {
                 line += " " + text("remoteEdit.discardFailed \(reason)")
             }
-            return Row(id: session.id, kind: .conflict, text: line, actions: [.overwrite, .discardMine])
+            return Row(id: session.id, kind: .conflict, text: line)
         case .failed(let error):
             let line =
                 if error == .connectionLost {
@@ -85,8 +95,7 @@ struct RemoteEditBannerContent: Equatable {
                 } else {
                     text("remoteEdit.notUploaded \(name)")
                 }
-            return Row(
-                id: session.id, kind: .failed, text: line, actions: [.retryNow, .showLocalCopy, .stopEditing])
+            return Row(id: session.id, kind: .failed, text: line)
         }
     }
 }

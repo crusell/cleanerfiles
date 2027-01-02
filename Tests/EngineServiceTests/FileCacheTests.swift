@@ -108,7 +108,7 @@ final class Unit_Engine_Cache: Sendable {
         await cache.cleanUp()
         let again = try await fetch("a", size: 50, modified: 9, from: cache)
 
-        #expect(again == edited)
+        #expect(again == CachedFile(path: edited.path, snapshot: edited.snapshot, hasUnsentChanges: true))
         #expect(FileManager.default.contents(atPath: edited.path) == changed)
     }
 
@@ -119,7 +119,7 @@ final class Unit_Engine_Cache: Sendable {
         let again = try await fetch("a", modified: 2, purpose: .edit, from: cache) {
             try edited.write(to: URL(filePath: file.path))
         }
-        #expect(again == file)
+        #expect(again == CachedFile(path: file.path, snapshot: file.snapshot, hasUnsentChanges: true))
         #expect(FileManager.default.contents(atPath: file.path) == edited)
     }
 

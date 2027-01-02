@@ -44,11 +44,7 @@ public struct RemoteEditSystem {
         isRunning: @escaping @MainActor (EditorApp) -> Bool, reveal: @escaping @MainActor (URL) -> Void
     ) {
         self.init(open: open, isRunning: isRunning, reveal: reveal) { folder in
-            let path = try VFSPath(
-                components: folder.path(percentEncoded: false).utf8.split(separator: 0x2F).map {
-                    FileName(raw: Data($0))
-                })
-            return try await DirectoryWatcher(path).changes
+            try await DirectoryWatcher(vfsPath(folder.path(percentEncoded: false).utf8)).changes
         }
     }
 

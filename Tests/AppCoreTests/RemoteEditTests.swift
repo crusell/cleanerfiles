@@ -28,11 +28,9 @@ import VFS
     var file: URL { root.appending(path: "cache/notes.txt") }
 
     var engine: JobEngine {
-        var engine = JobEngine(
+        JobEngine(
             send: { try await self.send($0) }, status: { JobEngineDouble.running }, renewSession: {},
             allowRelaunch: {})
-        engine.fetchForEditing = { try await self.fetch($0, $1) }
-        return engine
     }
 
     private func fetch(_ file: Location, _ discards: Bool) async throws -> CachedFile {
@@ -47,6 +45,7 @@ import VFS
     private func send(_ request: Request) async throws -> Reply {
         requests.append(request)
         switch request {
+        case .fetchToCache(let file, .edit, let discards): return .cachedFile(try await fetch(file, discards))
         case .submit(let spec):
             if let submitError { throw submitError }
             var job = transferJob(UUID(), .queued, spec.operation)
@@ -455,7 +454,7 @@ final class Unit_App_RemoteEdit {
         let session = try await open()
         try server.write("mine")
         registry.stop(session)
-        try await until { registry.prompt == .unsent(names: ["notes.txt"], .stop) }
+        try await until { registry.prompt == .unsent(names: ["notes.txt"]) }
         registry.answer(choice)
         switch choice {
         case .upload:
@@ -491,7 +490,7 @@ final class Unit_App_RemoteEdit {
         #expect(await registry.endAll(on: ConnectionID()) && registry.sessions.count == 1)
         try server.write("mine")
         let first = Task { await registry.endAll(on: connection) }
-        try await until { registry.prompt == .unsent(names: ["notes.txt"], .disconnect) }
+        try await until { registry.prompt == .unsent(names: ["notes.txt"]) }
         registry.answer(.cancel)
         #expect(await !first.value && registry.sessions.count == 1)
         let second = Task { await registry.endAll(on: connection) }
@@ -509,7 +508,7 @@ final class Unit_App_RemoteEdit {
         #expect(FileManager.default.fileExists(atPath: store.path(percentEncoded: false)))
         try server.write("server")
         let quitting = Task { await registry.prepareToQuit() }
-        try await until { registry.prompt == .unsent(names: ["notes.txt"], .quit) }
+        try await until { registry.prompt == .unsent(names: ["notes.txt"]) }
         registry.answer(.discard)
         #expect(await quitting.value && registry.sessions.count == 1, "Until the app really quits")
         await registry.end()
@@ -538,7 +537,7 @@ final class Unit_App_RemoteEdit {
         gate.beforeShutdown = { [registry] in await registry.end() }
         try server.write("mine")
         #expect(gate.shouldTerminate() == .later && gate.shouldTerminate() == .later)
-        try await until { registry.prompt == .unsent(names: ["notes.txt"], .quit) }
+        try await until { registry.prompt == .unsent(names: ["notes.txt"]) }
         #expect(gate.question == nil && replies.values.isEmpty)
         registry.answer(choice)
         try await until { !replies.values.isEmpty }

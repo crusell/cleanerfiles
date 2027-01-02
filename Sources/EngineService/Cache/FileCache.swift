@@ -208,6 +208,10 @@ actor FileCache {
         let limit = clock.date().addingTimeInterval(-Self.lifetime)
         for folder in folders() where turns[folder] == nil {
             let entry = entry(in: folder)
+            if let entry, entry.record.lastUsed < limit, !entry.hasUnsentChanges {
+                remove(folder)
+                continue
+            }
             let replacement = entry.map { Self.replacement(of: $0.file).lastPathComponent }
             for file in contents(of: folder) where file.lastPathComponent != entry?.file.lastPathComponent {
                 let name = file.lastPathComponent
@@ -215,10 +219,7 @@ actor FileCache {
                     try? FileManager.default.removeItem(at: file)
                 }
             }
-            if let entry {
-                if entry.record.lastUsed < limit, !entry.hasUnsentChanges { remove(folder) }
-                continue
-            }
+            if entry != nil { continue }
             // Without a record nobody can tell what it is. Only what is certain goes at once.
             let changed = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             if contents(of: folder).isEmpty || changed.map({ $0 < limit }) == true { remove(folder) }

@@ -1,3 +1,4 @@
+import AppCore
 import AppKit
 
 /// What goes on with an item, in the cells of the list and the items of the icon view (ui.md section 2.5, design-spec.md
@@ -5,20 +6,16 @@ import AppKit
 package enum ItemAccessory: Equatable {
     case renaming
     /// Open in an editor.
-    case editing
-    /// The same, while the file is on its way to the Mac or to the server.
-    case editTransfer
-    /// The same, with changes that were not uploaded.
-    case editProblem
+    case edit(RemoteEditMark)
 
     /// What VoiceOver reads for the item.
     func spoken(_ name: String) -> String {
         switch self {
         case .renaming: String(localized: "rename.busy", defaultValue: "\(name), Renaming", bundle: .module)
-        case .editing: String(localized: "edit.editing", defaultValue: "\(name), Editing", bundle: .module)
-        case .editTransfer:
+        case .edit(.editing): String(localized: "edit.editing", defaultValue: "\(name), Editing", bundle: .module)
+        case .edit(.busy):
             String(localized: "edit.transfer", defaultValue: "\(name), Editing, transferring", bundle: .module)
-        case .editProblem:
+        case .edit(.problem):
             String(localized: "edit.problem", defaultValue: "\(name), Editing, changes not uploaded", bundle: .module)
         }
     }
@@ -48,9 +45,9 @@ struct ShownAccessory {
         self.accessory = accessory
         view =
             switch accessory {
-            case .editing: Self.symbol("pencil", .secondaryLabelColor)
-            case .editProblem: Self.symbol("exclamationmark.triangle.fill", .systemRed)
-            case .renaming, .editTransfer: reducesMotion ? Self.symbol("hourglass", nil) : Self.spinner()
+            case .edit(.editing): Self.symbol("pencil", .secondaryLabelColor)
+            case .edit(.problem): Self.symbol("exclamationmark.triangle.fill", .systemRed)
+            case .renaming, .edit(.busy): reducesMotion ? Self.symbol("hourglass", nil) : Self.spinner()
             }
         view.setAccessibilityElement(false)
     }

@@ -22,11 +22,13 @@ final class Unit_App_RemoteEditViews {
     init() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var jobs = engine.engine
-        jobs.fetchForEditing = { [root] file, _ in
+        jobs.send = { [root, send = jobs.send] request in
+            guard case .fetchToCache(let file, .edit, _) = request else { return try await send(request) }
             let copy = root.appending(path: file.path.components.last!.display)
             try Data("a".utf8).write(to: copy)
-            return CachedFile(
-                path: copy.path(percentEncoded: false), snapshot: Snapshot(size: 1, modified: nil, etag: nil))
+            return .cachedFile(
+                CachedFile(
+                    path: copy.path(percentEncoded: false), snapshot: Snapshot(size: 1, modified: nil, etag: nil)))
         }
         transfers = TransferQueueModel(engine: jobs)
         edits = RemoteEditRegistry(
@@ -42,19 +44,11 @@ final class Unit_App_RemoteEditViews {
 
     deinit { try? FileManager.default.removeItem(at: root) }
 
-    private func wait(until condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition() {
-            try #require(ContinuousClock.now < deadline, "The condition was not met in time")
-            try await Task.sleep(for: .milliseconds(1))
-        }
-    }
-
     private func open(_ name: String) async throws -> RemoteEditSession {
         let path = try VFSPath.root.appending(FileName(raw: Data(name.utf8)))
         edits.edit(Location(fileSystem: .connection(connection), path: path))
         let session = try #require(edits.sessions.last)
-        try await wait { session.state == .watching }
+        try await wait("the file to open") { session.state == .watching }
         return session
     }
 
@@ -120,11 +114,11 @@ final class Unit_App_RemoteEditViews {
     func alerts() {
         let cases: [(RemoteEditRegistry.Prompt, String, [String])] = [
             (
-                .unsent(names: ["a.txt"], .stop), "Upload your latest changes to “a.txt” before closing?",
+                .unsent(names: ["a.txt"]), "Upload your latest changes to “a.txt” before closing?",
                 ["Upload", "Discard", "Cancel"]
             ),
             (
-                .unsent(names: ["a", "b"], .quit), "Upload your latest changes to 2 files before closing?",
+                .unsent(names: ["a", "b"]), "Upload your latest changes to 2 files before closing?",
                 ["Upload", "Discard", "Cancel"]
             ),
             (
@@ -151,14 +145,14 @@ final class Unit_App_RemoteEditViews {
         let session = try await open("a.txt")
         try Data("mine".utf8).write(to: root.appending(path: "a.txt"))
         edits.stop(session)
-        try await wait { shown.count == 1 }
+        try await wait("the first message") { shown.count == 1 }
         edits.stop(session)
         try await Task.sleep(for: .milliseconds(20))
         #expect(shown.count == 1)
         shown[0].respond(.alertThirdButtonReturn)
         #expect(shown.count == 2 && edits.sessions.count == 1)
         shown[1].respond(.alertSecondButtonReturn)
-        try await wait { self.edits.sessions.isEmpty }
+        try await wait("the end of the session") { edits.sessions.isEmpty }
         withExtendedLifetime(prompt) {}
     }
 
