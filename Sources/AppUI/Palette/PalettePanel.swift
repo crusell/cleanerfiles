@@ -44,6 +44,7 @@ final class PalettePanel: NSPanel {
     private let parent: @MainActor () -> NSWindow?
     /// Puts the panel on the screen. Tests do not.
     private let show: @MainActor (_ panel: NSPanel, _ parent: NSWindow) -> Void
+    private let heldKey = HeldKey()
     private(set) var open: (panel: PalettePanel, model: PaletteModel)?
 
     init(
@@ -115,25 +116,34 @@ final class PalettePanel: NSPanel {
     private func take(_ event: NSEvent, _ model: PaletteModel) -> Bool {
         // An input method is choosing characters, and its keys are ↑, ↓, ↩ and Esc too.
         if (open?.panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
-        if window.model.settings.shortcuts.command(for: event) == .commandPalette {
-            close()
-            return true
-        }
-        guard let chord = KeyChord(event) else { return false }
-        switch (chord.key, chord.modifiers) {
-        case (.escape, []): close()
-        case (.up, []): move(model, by: -1)
-        case (.down, []): move(model, by: 1)
-        case (.return, []): model.run()
-        case (.return, .command): model.run(inOtherPane: true)
-        case (.tab, []): model.acceptCompletion()
-        case (.character(let digit), .command):
-            guard let place = Int(String(digit)), (1...9).contains(place) else { return false }
-            model.run(at: place - 1)
-        default: return false
-        }
+        guard let action = action(for: event, model) else { return false }
+        if !event.isARepeat || action.repeats { action.perform() }
+        // The key is still down, and its repeats would go to the window under the palette.
+        if open == nil { heldKey.wait() }
         return true
     }
+
+    private func action(for event: NSEvent, _ model: PaletteModel) -> (repeats: Bool, perform: () -> Void)? {
+        if window.model.settings.shortcuts.command(for: event) == .commandPalette { return (false, close) }
+        guard let chord = KeyChord(event) else { return nil }
+        switch (chord.key, chord.modifiers) {
+        case (.escape, []): return (false, close)
+        case (.up, []): return (true, { self.move(model, by: -1) })
+        case (.down, []): return (true, { self.move(model, by: 1) })
+        case (.return, []): return (false, { model.run() })
+        case (.return, .command): return (false, { model.run(inOtherPane: true) })
+        case (.tab, []): return (false, model.acceptCompletion)
+        case (.character(let character), .command):
+            // By the key too, as some layouts have the digits on ⇧.
+            let digit = Int(String(character)) ?? Self.numberRow.firstIndex(of: event.keyCode).map { $0 + 1 }
+            guard let digit, (1...9).contains(digit) else { return nil }
+            return (false, { model.run(at: digit - 1) })
+        default: return nil
+        }
+    }
+
+    /// The key codes of 1 to 9.
+    private static let numberRow: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 
     /// The focus stays in the field, so VoiceOver is told of the new row.
     private func move(_ model: PaletteModel, by step: Int) {
@@ -192,5 +202,26 @@ final class PaletteBackground: NSView {
         surface.frame = bounds
         surface.autoresizingMask = [.width, .height]
         subviews = [surface]
+    }
+}
+
+/// Keeps the repeats of a key that is still down from every window.
+@MainActor final class HeldKey {
+    private var monitor: Any?
+
+    func wait() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            self?.passes(event) == false ? nil : event
+        }
+    }
+
+    /// Any other event of a key ends the wait.
+    func passes(_ event: NSEvent) -> Bool {
+        guard let monitor else { return true }
+        if event.type == .keyDown, event.isARepeat { return false }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        return true
     }
 }

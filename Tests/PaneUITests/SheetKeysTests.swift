@@ -68,6 +68,15 @@ struct Unit_App_SheetKeys {
 
         app.window.endSheet(sheet)
         try await app.wait { isEnabled() }
+
+        // The command palette has the keyboard too.
+        app.model.hasPalette = true
+        #expect(!isEnabled())
+        content.tryToPerform(delete, with: nil)
+        try await app.settle()
+        #expect(app.jobs.specs.isEmpty)
+        app.model.hasPalette = false
+        #expect(isEnabled())
         content.tryToPerform(delete, with: nil)
         try await app.wait { app.jobs.specs.count == 1 }
         #expect(app.jobs.specs.map(\.operation) == [.trash(targets: [app.location("left", "a")])])

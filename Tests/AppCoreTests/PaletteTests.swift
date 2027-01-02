@@ -10,6 +10,7 @@ import VFS
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_Palette {
     private let clock = ManualClock()
+    private let base = InMemoryFileSystem(id: .local)
     private let files: ListingFileSystem
     private let window: MainWindow
     /// Those that are for the app.
@@ -19,7 +20,6 @@ struct Unit_App_Palette {
 
     /// On /home/me, which has folders and one file.
     init() async throws {
-        let base = InMemoryFileSystem(id: .local)
         for folder in [
             ["home"], ["home", "me"], ["home", "me", "Documents"], ["home", "me", "Downloads"],
             ["home", "me", ".hidden"],
@@ -58,6 +58,21 @@ struct Unit_App_Palette {
     }
 
     // MARK: - Commands
+
+    @Test("With the keyboard in a text field the Edit commands of macOS are for that field")
+    func textField() {
+        model.keyFocus = .text
+        for command in [Command.copy, .paste, .selectAll, .undo] {
+            let palette = palette("only", titles: [command: "Only"])
+            #expect(palette.selected?.state == .enabled, "\(command)")
+            palette.run()
+        }
+        #expect(performed.values == [.copy, .paste, .selectAll, .undo])
+        #expect(model.pane(.first).currentTab.selection.names.isEmpty)
+        model.keyFocus = .fileView
+        palette("only", titles: [.selectAll: "Only"]).run()
+        #expect(performed.values.count == 4)
+    }
 
     @Test("Every command is found by its name, with its shortcut, its state and the reason when it is disabled")
     func everyCommand() throws {
@@ -295,6 +310,63 @@ struct Unit_App_Palette {
         #expect(palette.groups.isEmpty)
         palette.text = "x"
         #expect(palette.pathState == .ready)
+    }
+
+    private func read(_ palette: PaletteModel, list: Int) async throws {
+        await pausePasses()
+        files.release(2, ofList: list)
+        try await until { palette.pathState == .ready }
+    }
+
+    @Test("The folder that is typed in full comes first, also one that is hidden")
+    func exactName() async throws {
+        for folder in ["data", "Data", "Data 2", ".hidden 2"] {
+            try await base.createDirectory(path("home", "me", folder))
+        }
+        for (list, name) in [(3, "Data"), (4, "data"), (5, ".hidden")] {
+            let palette = palette("~/" + name)
+            try await read(palette, list: list)
+            #expect(palette.selected?.title == name)
+        }
+    }
+
+    @Test("Return after a change of the path waits for the new list")
+    func returnAfterChange() async throws {
+        try await base.createDirectory(path("home", "me", "Doc"))
+        let palette = palette("~/Docu")
+        try await read(palette, list: 3)
+        #expect(palette.selected?.title == "Documents")
+        palette.text = "~/Doc"
+        palette.run()
+        #expect(closed.values.isEmpty)
+        await pausePasses()
+        files.release(2, ofList: 4)
+        try await until { closed.values.count == 1 }
+        #expect(model.pane(.first).currentTab.location == (try location("home", "me", "Doc")))
+    }
+
+    @Test("A typed link is offered only when it leads to a folder")
+    func links() async throws {
+        try await base.createSymlink(at: path("home", "me", "toFolder"), target: "Documents")
+        try await base.createSymlink(at: path("home", "me", "toFile"), target: "Dog.txt")
+        for (list, name, titles) in [(3, "toFolder", ["toFolder"]), (4, "toFile", [])] {
+            let palette = palette("~/" + name)
+            try await read(palette, list: list)
+            #expect(items(palette, .paths).map(\.title) == titles)
+        }
+    }
+
+    @Test("A second Return does not start a second look, and a new text ends the first")
+    func typedTwice() async throws {
+        let palette = palette("/home/me/..")
+        try await read(palette, list: 3)
+        palette.run()
+        #expect(palette.pathState == .loading)
+        palette.run()
+        palette.text = "x"
+        await mainActorTurns()
+        #expect(closed.values.isEmpty)
+        #expect(model.pane(.first).currentTab.location == (try location("home", "me")))
     }
 
     // MARK: - Servers

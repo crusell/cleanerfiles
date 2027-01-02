@@ -149,9 +149,15 @@ extension Command {
         return String(localized: "palette.inSubmenu \(Self.title(for: submenu)) \(title(in: window))", bundle: .module)
     }
 
-    /// What the menu item of macOS sends to the key window or the app.
+    /// What the menu item of macOS sends to the field, the window or the app.
     var systemAction: Selector? {
         switch self {
+        case .undo: Selector(("undo:"))
+        case .redo: Selector(("redo:"))
+        case .cut: #selector(NSText.cut(_:))
+        case .copy: #selector(NSText.copy(_:))
+        case .paste: #selector(NSText.paste(_:))
+        case .selectAll: #selector(NSText.selectAll(_:))
         case .hide: #selector(NSApplication.hide(_:))
         case .hideOthers: #selector(NSApplication.hideOtherApplications(_:))
         case .quit: #selector(NSApplication.terminate(_:))

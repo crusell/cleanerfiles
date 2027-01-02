@@ -127,7 +127,7 @@ extension WindowModel {
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
         guard state.isEnabled else { return state }
-        if hasSheet || hasPalette {
+        if isCovered {
             if [.newWindow, .connections, .help, .keyboardShortcuts].contains(command)
                 || command == .commandPalette && !hasSheet
             {

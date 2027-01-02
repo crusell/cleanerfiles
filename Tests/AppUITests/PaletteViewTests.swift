@@ -1,9 +1,10 @@
-import AppCore
 import AppKit
 import SwiftUI
 import TestSupport
 import Testing
+import VFS
 
+@testable import AppCore
 @testable import AppUI
 
 /// The panel is never put on the screen.
@@ -73,6 +74,48 @@ struct Unit_App_PalettePanel {
         #expect(presenter.open != nil, "There is no second one")
         panel.press("1", keyCode: 18, modifiers: .command)
         #expect(presenter.open == nil && window.showsHiddenFiles)
+    }
+
+    private func key(
+        _ characters: String, _ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags = [], isRepeat: Bool = false,
+        type: NSEvent.EventType = .keyDown
+    ) -> NSEvent {
+        NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: keyCode)!
+    }
+
+    @Test("A held key acts once, also after the palette has closed; only the arrows repeat")
+    func heldKeys() throws {
+        let (panel, model) = try opened("show")
+        #expect(panel.onKey?(key("\r", 36, isRepeat: true)) == true && presenter.open != nil)
+        #expect(panel.onKey?(key("p", 35, [.command, .shift], isRepeat: true)) == true && presenter.open != nil)
+        #expect(panel.onKey?(key("a", 0, isRepeat: true)) == false, "Typing repeats")
+        let first = model.selected
+        #expect(panel.onKey?(key("\u{F701}", 125, [.function, .numericPad], isRepeat: true)) == true)
+        #expect(model.selected != first)
+
+        let held = HeldKey()
+        held.wait()
+        #expect(held.passes(key("\r", 36, isRepeat: true)) == false)
+        #expect(held.passes(key("\r", 36, type: .keyUp)) == true)
+        #expect(held.passes(key("\r", 36, isRepeat: true)) == true, "Of a later press")
+    }
+
+    @Test("⌘ with a key of the number row counts on a layout where the digits need ⇧")
+    func digitsWithShift() throws {
+        let (panel, _) = try opened("hidden files")
+        panel.press("&", keyCode: 18, modifiers: .command)
+        #expect(presenter.open == nil && window.showsHiddenFiles)
+    }
+
+    @Test("Names and paths cannot reorder their row")
+    func names() {
+        let item = PaletteModel.Item(
+            id: .command(.go(Location(fileSystem: .local, path: .root))), title: "a\u{202E}b", detail: "/a\u{202E}b")
+        #expect(PaletteRow.title(of: item) == VisibleName.isolated("a\u{202E}b"))
+        #expect(PaletteRow.trailing(of: item) == VisibleName.isolated("/a\u{202E}b"))
+        #expect(!PaletteRow.label(of: item).contains("\u{202E}"))
     }
 
     @Test("⌘↩ runs in the other pane")

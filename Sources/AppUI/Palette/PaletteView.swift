@@ -43,7 +43,7 @@ struct PaletteView: View {
         if let completion = model.completion, !completion.isEmpty {
             HStack(spacing: 0) {
                 Text(verbatim: model.text).hidden()
-                Text(verbatim: completion).foregroundStyle(.tertiary)
+                Text(verbatim: VisibleName.isolated(completion)).foregroundStyle(.tertiary)
             }
             .lineLimit(1)
             .allowsHitTesting(false)
@@ -132,7 +132,7 @@ struct PaletteRow: View {
         Button(action: run) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).frame(width: 18)
-                Text(verbatim: item.title).lineLimit(1).layoutPriority(1)
+                Text(verbatim: Self.title(of: item)).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 12)
                 if let trailing = Self.trailing(of: item) {
                     Text(verbatim: trailing).font(.callout).lineLimit(1).truncationMode(.middle)
@@ -159,12 +159,20 @@ struct PaletteRow: View {
         }
     }
 
+    static func title(of item: PaletteModel.Item) -> String {
+        switch item.id {
+        // A name of a disk or a server can hold characters that reorder the row.
+        case .favourite, .command(.go), .command(.connect): VisibleName.isolated(item.title)
+        case .command: item.title
+        }
+    }
+
     /// The reason comes before the shortcut, which does nothing now.
     static func trailing(of item: PaletteModel.Item) -> String? {
-        item.state.disabledReason?.text ?? item.chord?.symbols ?? item.detail
+        item.state.disabledReason?.text ?? item.chord?.symbols ?? item.detail.map { VisibleName.isolated($0) }
     }
 
     static func label(of item: PaletteModel.Item) -> String {
-        [item.title, trailing(of: item)].compactMap(\.self).joined(separator: ", ")
+        [title(of: item), trailing(of: item)].compactMap(\.self).joined(separator: ", ")
     }
 }

@@ -151,7 +151,7 @@ import VFS
         func item(_ command: Command, in submenu: String? = nil) -> Item {
             Item(
                 id: .command(command), title: title(command, submenu),
-                chord: model.settings.shortcuts.chords(for: command).first, state: model.state(of: command))
+                chord: model.settings.shortcuts.chords(for: command).first, state: state(of: command))
         }
         let ofMenus = MenuBar.Menu.allCases.flatMap { MenuBar.groups(in: $0).joined() }.flatMap { entry in
             switch entry {
@@ -242,16 +242,32 @@ import VFS
             let path = try await folder.path(typed: parent)
             guard let fileSystem = window.services.fileSystem(id) else { return finish(.failed) }
             var names: [FileName] = []
+            var typedLink: FileName?
             let showsHidden = model.showsHiddenFiles || name.hasPrefix(".")
             for try await batch in fileSystem.list(path) {
-                // A link may lead to a file, so only one that is typed out is offered.
-                names += batch.filter {
-                    ($0.isFolder || $0.kind == .symlink && $0.name.display == name)
-                        && (showsHidden || !$0.isHidden) && $0.name.display.starts(like: name)
-                }.map(\.name)
+                for entry in batch {
+                    let isTyped = entry.name.display == name
+                    if entry.isFolder,
+                        isTyped || (showsHidden || !entry.isHidden) && entry.name.display.starts(like: name)
+                    {
+                        names.append(entry.name)
+                    } else if entry.kind == .symlink, isTyped {
+                        typedLink = entry.name
+                    }
+                }
+            }
+            // To look where every link leads would take a call for each.
+            if let typedLink,
+                try await fileSystem.stat(path.appending(typedLink), followSymlinks: true).kind == .directory
+            {
+                names.append(typedLink)
             }
             guard !Task.isCancelled else { return }
-            names.sort { $0.display.localizedStandardCompare($1.display) == .orderedAscending }
+            names.sort { first, second in
+                // Another one can differ only in case.
+                if (first.display == name) != (second.display == name) { return first.display == name }
+                return first.display.localizedStandardCompare(second.display) == .orderedAscending
+            }
             listing = (parent, Location(fileSystem: id, path: path), names)
             finish(.ready)
         } catch {
@@ -297,10 +313,11 @@ import VFS
 
     /// The selected item, or the folder that is typed when there is none. An item that is disabled stays as it is.
     public func run(inOtherPane: Bool = false) {
-        if let selected {
-            run(selected, inOtherPane: inOtherPane)
-        } else if pathState == .loading {
+        if pathState == .loading {
+            // What is selected is from the folders of an earlier text.
             runsWhenRead = inOtherPane
+        } else if let selected {
+            run(selected, inOtherPane: inOtherPane)
         } else if isPath {
             goToTypedFolder(inOtherPane: inOtherPane)
         }
@@ -313,8 +330,7 @@ import VFS
             Task { [window] in await window.open(id, in: inOtherPane ? .otherPane : .activePane) }
         case .command(let command):
             if inOtherPane { return runInOtherPane(command) }
-            guard model.state(of: command).isEnabled else { return }
-            finish(with: command)
+            if state(of: command).isEnabled { finish(with: command) }
         }
     }
 
@@ -329,6 +345,7 @@ import VFS
             guard let server = window.remote?.connection(id) else { return }
             close()
             Task { [window] in await window.open(server, isSaved: true, in: .otherPane) }
+        case _ where isForTextField(command): finish(with: command)
         default:
             model.activePane = other
             if model.state(of: command).isEnabled {
@@ -345,7 +362,17 @@ import VFS
         default: window.recentCommands.add(command)
         }
         close()
-        model.perform(command)
+        if isForTextField(command) { model.onAppCommand?(command) } else { model.perform(command) }
+    }
+
+    private func state(of command: Command) -> CommandState {
+        isForTextField(command) ? .enabled : model.state(of: command)
+    }
+
+    /// The menu items of macOS for text go to the field that had the keyboard, and the same commands of ours are for
+    /// files.
+    private func isForTextField(_ command: Command) -> Bool {
+        model.keyFocus == .text && [.undo, .redo, .cut, .copy, .paste, .selectAll].contains(command)
     }
 
     /// As Go to Folder… does, but only to a folder that is there.
@@ -353,11 +380,15 @@ import VFS
         let (folder, text) = (window.folder(model.activePane), text)
         let id = folder.tab.location.fileSystem
         guard id.isReachable(through: window.remote), let fileSystem = window.services.fileSystem(id) else { return }
+        let state = pathState
+        pathState = .loading
         listingFolder = Task { [weak self] in
-            guard let path = try? await folder.path(typed: text),
-                let entry = try? await fileSystem.stat(path, followSymlinks: true), entry.kind == .directory,
-                !Task.isCancelled, let self
-            else { return }
+            let path = try? await folder.path(typed: text)
+            var entry: Entry?
+            if let path { entry = try? await fileSystem.stat(path, followSymlinks: true) }
+            guard !Task.isCancelled, let self else { return }
+            (pathState, runsWhenRead) = (state, nil)
+            guard let path, entry?.kind == .directory else { return }
             run(self.folder(Location(fileSystem: id, path: path)), inOtherPane: inOtherPane)
         }
     }

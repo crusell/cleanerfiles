@@ -64,6 +64,8 @@ public final class WindowModel {
     public var hasSheet = false
     /// As `hasSheet`: the command palette is open over the window.
     public var hasPalette = false
+    /// No command of the menus or the file view is for the window then.
+    public var isCovered: Bool { hasSheet || hasPalette }
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
     /// Carries out a command that only the app can do, such as to open another window. Set by `MainWindows`.
