@@ -65,6 +65,8 @@ To rename or delete a list, choose **Server › Transfer Lists › Manage Lists�
 
 If the connection drops, the other side does not answer in time or is too busy, CleanerFiles tries the file again by itself. It makes up to 5 attempts, and waits about 1, 2, 4 and 8 seconds between them. An attempt that got at least 8 MiB further starts the count again. Other errors, such as a missing permission, fail at once.
 
+CleanerFiles checks the size of every copy. If the original ends before the size that its server or disk reported, the item fails, and a file that it was to replace stays as it was. A file that grows while it is copied, such as a log, is no error.
+
 A failed item does not stop the rest of the transfer. When it has ended, press **Retry** at the end of its row to try only the items that failed.
 
 If the connection drops or the transfer service stops while a question is open, the sheet closes without an answer. The question comes back when the transfer can go on.
