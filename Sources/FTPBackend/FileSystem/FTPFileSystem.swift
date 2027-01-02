@@ -312,9 +312,15 @@ final class FTPFileSystem: FileSystem {
             do {
                 let content = try await session.download(
                     "RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
-                return FTPDownload(content, failure: { [self] in await failure($0, .read, at: path) }) { [self] in
-                    // `226` does not prove that there was nothing to send.
-                    if let size = try await remoteSize(path), size > offset { throw VFSError.connectionLost }
+                return FTPDownload(content, failure: { [self] in await failure($0, .read, at: path) }) {
+                    [self] received in
+                    // `226` does not prove that all of the file has come: anyone on the way can have closed the data
+                    // connection. With TLS the end of the data does. Without a byte it can have been another connection.
+                    let tellsSize = hasMLST || session.features.supports("SIZE")
+                    guard received == 0 || !session.isSecure && tellsSize else { return }
+                    if let size = try await remoteSize(path), size > offset + received {
+                        throw VFSError.connectionLost
+                    }
                 }
             } catch VFSError.other("ftp", 554, _) where offset > 0 {
                 // ProFTPD refuses to start at the end.
@@ -632,9 +638,10 @@ extension VFSError {
         }
     }
 
-    /// A `5xx`.
+    /// A `5xx` about the command. `522` is about the data connection.
     fileprivate var isPermanentRefusal: Bool {
         switch self {
+        case .other("ftp", 522, _): false
         case .unsupported: true
         case .other("ftp", 500..., _): true
         default: false

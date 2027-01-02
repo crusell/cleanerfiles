@@ -53,6 +53,8 @@ S: 125 Data connection already open; Transfer starting.
 D: hello
 D: close
 S: 226 Transfer complete.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: EPSV
 S: 229 Entering Extended Passive Mode (|||{dataport}|)
 C: REST 2
@@ -62,6 +64,8 @@ S: 125 Data connection already open; Transfer starting.
 D: llo
 D: close
 S: 226 Transfer complete.
+C: SIZE /pub/notes.txt
+S: 213 7
 
 # A new file, first 5 bytes and then 2 more.
 C: SIZE /pub/new.txt

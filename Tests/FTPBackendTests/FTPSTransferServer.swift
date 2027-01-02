@@ -77,6 +77,7 @@ final class FTPSTransferServer: Sendable {
 
     private let isImplicit: Bool
     private let version: TLSVersion
+    private let features: [String]
     private let refusesLogin: @Sendable (Int) -> Bool
     private let ignoresLogin: @Sendable (Int) -> Bool
     private let answer: @Sendable (Int, Int) -> Answer
@@ -94,13 +95,14 @@ final class FTPSTransferServer: Sendable {
     /// the number of the control connection; true answers `PASS` with 530. `ignoresLogin` gets it too; true never
     /// answers `PASS`.
     init(
-        isImplicit: Bool = true, version: TLSVersion = .tlsv13,
+        isImplicit: Bool = true, version: TLSVersion = .tlsv13, features: [String] = [],
         refusesLogin: @escaping @Sendable (_ control: Int) -> Bool = { _ in false },
         ignoresLogin: @escaping @Sendable (_ control: Int) -> Bool = { _ in false },
         answer: @escaping @Sendable (_ control: Int, _ transfer: Int) -> Answer
     ) throws {
         self.isImplicit = isImplicit
         self.version = version
+        self.features = features
         self.refusesLogin = refusesLogin
         self.ignoresLogin = ignoresLogin
         self.answer = answer
@@ -261,7 +263,9 @@ final class FTPSTransferServer: Sendable {
             case "PASS" where server.ignoresLogin(number): break
             case "PASS": send(server.refusesLogin(number) ? "530 Login incorrect" : "230 Logged in")
             case "PBSZ", "PROT", "TYPE", "NOOP", "CWD": send("200 OK")
-            case "FEAT": send("211 No features")
+            case "FEAT":
+                let features = server.features.map { " \($0)\r\n" }.joined()
+                send(features.isEmpty ? "211 No features" : "211-Features\r\n\(features)211 End")
             case "SYST": send("215 UNIX Type: L8")
             case "PWD": send("257 \"/\"")
             case "EPSV": listen(context.eventLoop)

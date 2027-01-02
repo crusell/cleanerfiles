@@ -68,6 +68,20 @@ struct DataConnection: Sendable {
         }
     }
 
+    /// Download: the server has said that it failed. What it had sent can still be on its way, and ends by itself: then the
+    /// reader gets `error` from the reply. Only if nothing comes for the time of `interval` does this end it.
+    func endWhenIdle(_ error: VFSError, interval: Duration, by clock: any Clock<Duration>) {
+        loop.execute { [self] in
+            // Nothing can come yet, or nothing may.
+            guard handler.value.isOpen else { return handler.value.endAfterHandshake(error) }
+            _ = Task {
+                repeat {
+                    try await clock.sleep(for: interval)
+                } while try await loop.submit { [handler] in handler.value.endIfIdle(error) }.get()
+            }
+        }
+    }
+
     /// Download: the next bytes, at most 64 KiB, with TLS one record more. nil only at an orderly end of the
     /// connection, which with TLS is close_notify.
     func read() async throws -> ByteBuffer? {

@@ -69,7 +69,7 @@ var targets: [Target] = [
     // The other three for a transfer between two servers.
     module("SFTPBackend", ["SSHTransport"], tests: ["FTPBackend", "S3Backend", "TransferEngine"]),
     module("SCPBackend", ["SSHTransport"]),
-    module("FTPBackend", ["VFS"] + nio),
+    module("FTPBackend", ["VFS"] + nio, tests: ["TransferEngine"]),
     module("HTTPTransport", ["VFS"]),
     module("S3Backend", ["HTTPTransport"], tests: ["TransferEngine"]),
     // The other two for a transfer between two servers.

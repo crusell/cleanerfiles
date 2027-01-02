@@ -24,7 +24,7 @@ final class DataHandler: ChannelInboundHandler {
     private let connecting: EventLoopPromise<Void>
     private let opening: EventLoopPromise<Void>
     /// `opening` has succeeded.
-    private var isOpen = false
+    private(set) var isOpen = false
     private(set) var state = DataConnection.State()
 
     /// Download: what has arrived and was not asked for yet. While the server has not closed the connection this is at
@@ -33,6 +33,8 @@ final class DataHandler: ChannelInboundHandler {
     /// kernel is the limit then.
     private(set) var held = CircularBuffer<ByteBuffer>()
     private var reader: EventLoopPromise<ByteBuffer?>?
+    /// Download: a piece has arrived since the last `endIfIdle`.
+    private var hasArrived = false
     /// Download: the server has closed the connection in order.
     private(set) var isAtEnd = false
     /// The server has begun its part of the TLS handshake.
@@ -143,6 +145,16 @@ final class DataHandler: ChannelInboundHandler {
         errorAfterHandshake = error
     }
 
+    /// Download: `end`, if a reader has waited since the last call and nothing has come. False when the data has ended, in
+    /// this way or another.
+    func endIfIdle(_ error: VFSError) -> Bool {
+        guard self.error == nil, !isAtEnd else { return false }
+        defer { hasArrived = false }
+        if reader == nil || hasArrived { return true }
+        end(error)
+        return false
+    }
+
     // MARK: - Transfer
 
     func read() -> EventLoopFuture<ByteBuffer?> {
@@ -245,6 +257,7 @@ final class DataHandler: ChannelInboundHandler {
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         guard direction == .download, error == nil else { return }
         state.hasCarriedData = true
+        hasArrived = true
         let piece = unwrapInboundIn(data)
         if let reader {
             self.reader = nil

@@ -85,6 +85,17 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// It is about the data connection and not about the option.
+    @Test func aRefusedTLSSessionIsNoReasonForPlainLIST() async throws {
+        let refused = passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\nD: close\nS: 522 Session reuse required\n"
+        try await play(old, refused + listing("d", "LIST -a", [line(".x", 5)])) { files async throws in
+            await expect(.other(domain: "ftp", code: 522, message: "Session reuse required")) {
+                _ = try await files.entries(path("d"))
+            }
+            #expect(try await files.entries(path("d")).map(\.name.display) == [".x"])
+        }
+    }
+
     /// Some servers take `-a` for the name of a file, and say so before or after the first reply, or not at all. The
     /// names that `LIST` then leaves out count as unknown and not as absent, also while `-a` stays.
     @Test(arguments: [
@@ -332,9 +343,35 @@ struct Unit_FTP_Mapping {
 
     @Test func read() async throws {
         let retrieve = "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
-        try await play(old, passive + retrieve + passive + "C: REST 3\nS: 350 OK\n" + retrieve) { files async throws in
+        try await play(
+            old, passive + retrieve + size(7) + passive + "C: REST 3\nS: 350 OK\n" + retrieve + size(10)
+        ) { files async throws in
             #expect(try await files.readAll(file) == Data("hello\r\n".utf8))
             #expect(try await readAll(files.openRead(file, offset: 3)) == Array("hello\r\n".utf8))
+        }
+    }
+
+    /// The data connection of plain FTP can end in order before the file does, and the server says `226` all the same.
+    @Test(arguments: [0, 3]) func aShortDownloadIsALostConnection(offset: Int) async throws {
+        let get =
+            passive + (offset > 0 ? "C: REST \(offset)\nS: 350 Go on\n" : "")
+            + "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
+        // The file can have become shorter, or the server does not tell.
+        let script = get + size(8 + offset) + get + size(6 + offset) + get + "C: SIZE /d/a b\nS: 550 No\n"
+        try await play(old, script) { files async throws in
+            await expect(.connectionLost) { _ = try await readAll(files.openRead(file, offset: UInt64(offset))) }
+            for _ in 1...2 {
+                #expect(try await readAll(files.openRead(file, offset: UInt64(offset))).count == 7)
+            }
+        }
+    }
+
+    /// One command, whichever the server has. Without one nothing is listed for it.
+    @Test(arguments: [([facts, "SIZE"], mlst(size: 7)), (["MFMT"], "")])
+    func theSizeOfADownloadCostsOneCommandAtMost(_ features: [String], _ question: String) async throws {
+        let get = passive + "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
+        try await play(features, get + question) { files async throws in
+            #expect(try await files.readAll(file).count == 7)
         }
     }
 
@@ -927,6 +964,19 @@ struct Unit_FTP_Mapping {
             files in
             await expect(.permissionDenied(file)) { _ = try await files.entries(file) }
             await expect(.notADirectory(file)) { _ = try await files.entries(file) }
+        }
+    }
+
+    /// vsftpd, when all its passive ports are taken: it says one line or two and closes the connection. They come together
+    /// here, so the client has read the second one before it knows what the first one means. That is no broken protocol,
+    /// which would not be retried.
+    @Test(
+        arguments: ["C: EPSV\n", "C: EPSV\nS: 500 Unknown command\nC: PASV\n"],
+        ["", "S: 500 OOPS: priv_sock_get_int\n"])
+    func withoutAPassivePortTheServerIsBusy(_ question: String, _ second: String) async throws {
+        try await play(old, question + "S: 500 OOPS: vsf_sysutil_bind\n" + second + "S: close") { files in
+            await expect(.serverBusy()) { _ = try await files.openRead(file, offset: 0) }
+            await expect(.connectionLost) { _ = try await files.openRead(file, offset: 0) }
         }
     }
 

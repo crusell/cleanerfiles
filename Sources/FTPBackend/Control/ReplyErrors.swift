@@ -23,6 +23,10 @@ extension Reply {
     /// The reply as it is.
     var asError: VFSError { .other(domain: "ftp", code: code, message: text) }
 
+    /// vsftpd refuses `EPSV` and `PASV` with `500 OOPS: vsf_sysutil_bind` when every passive port is in use, and ends the
+    /// session (protocols.md section 6.5).
+    var saysPortsInUse: Bool { code == 500 && text.contains("OOPS: vsf_sysutil_bind") }
+
     /// Of the greeting, `USER` and `PASS`.
     func loginRefusal(of command: String) -> VFSError {
         switch code {

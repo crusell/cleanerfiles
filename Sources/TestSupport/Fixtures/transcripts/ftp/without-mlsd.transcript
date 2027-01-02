@@ -48,6 +48,8 @@ S: 150 Opening BINARY mode data connection for /pub/notes.txt (7 bytes).
 D: hello
 D: close
 S: 226 Transfer complete.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: EPSV
 S: 229 Entering Extended Passive Mode (|||{dataport}|)
 C: REST 2
@@ -57,6 +59,8 @@ S: 150 Opening BINARY mode data connection for /pub/notes.txt (7 bytes).
 D: llo
 D: close
 S: 226 Transfer complete.
+C: SIZE /pub/notes.txt
+S: 213 7
 
 # A new file, first 5 bytes and then 2 more.
 C: SIZE /pub/new.txt
