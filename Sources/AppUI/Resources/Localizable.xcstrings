@@ -4011,6 +4011,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A name is being edited" } }
       }
     },
+    "palette.reason.noAddress" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No address says how to connect" } }
+      }
+    },
     "palette.reason.noEarlierFolder" : {
       "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
       "extractionState" : "manual",

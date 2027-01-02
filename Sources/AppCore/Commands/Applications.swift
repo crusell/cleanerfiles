@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UniformTypeIdentifiers
 import VFS
 
@@ -15,16 +16,18 @@ public struct Application: Hashable, Sendable {
 
 /// The apps of Open With, the same object in all windows. It asks the system once for each type of file, because the menu
 /// is built anew at every change of the selection. AppCore does not import AppKit, so the app passes what it needs.
-@MainActor
+@MainActor @Observable
 public final class Applications {
     /// More items than this get no list, because the kind of each has to be looked at.
     static let itemLimit = 100
 
     /// Those that open files of this type, the default one first.
-    private let find: (UTType) -> [Application]
-    let open: ([URL], Application) -> Void
-    private var found: [UTType: [Application]] = [:]
-    private var kinds = KindText()
+    @ObservationIgnored private let find: (UTType) -> [Application]
+    @ObservationIgnored let open: ([URL], Application) -> Void
+    @ObservationIgnored private var found: [UTType: [Application]] = [:]
+    /// Counts the calls of `forget`, so that a menu is built again.
+    private var forgotten = 0
+    @ObservationIgnored private var kinds = KindText()
 
     public init(
         find: @escaping @MainActor (UTType) -> [Application] = { _ in [] },
@@ -35,10 +38,14 @@ public final class Applications {
     }
 
     /// The user can have installed or removed an app.
-    public func forget() { found = [:] }
+    public func forget() {
+        found = [:]
+        forgotten += 1
+    }
 
     /// Those that open every one of the items, in the order for the first.
     func applications(for entries: [Entry]) -> [Application] {
+        _ = forgotten
         var types: [UTType] = []
         for entry in entries {
             let type = type(of: entry)

@@ -71,7 +71,9 @@ struct Unit_App_MenuCommandViews {
         try await wait("The window knows") { !window.inspectorHasFocus }
     }
 
-    @Test("The reasons have texts", arguments: [CommandState.DisabledReason.onlyOnMac, .onlyTab, .onePaneShows])
+    @Test(
+        "The reasons have texts",
+        arguments: [CommandState.DisabledReason.onlyOnMac, .onlyTab, .onePaneShows, .noAddress])
     func reasons(_ reason: CommandState.DisabledReason) {
         #expect(!reason.text.isEmpty && !reason.text.contains("."))
     }

@@ -3,7 +3,8 @@ import VFS
 
 extension ConnectionSpec {
     /// The URL of an item on this server, in the form that `QuickConnect` reads. It never has a password.
-    func address(of path: VFSPath) -> String {
+    /// nil for implicit FTPS on a port of its own, which would be read as explicit FTPS.
+    func address(of path: VFSPath) -> String? {
         var port = port
         let scheme: String
         switch `protocol` {
@@ -15,6 +16,7 @@ extension ConnectionSpec {
             scheme = "ftps"
             // Only the port tells it from the explicit kind.
             port = port ?? `protocol`.defaultPort
+            guard port == `protocol`.defaultPort else { return nil }
         case .s3: scheme = "s3"
         case .webdav:
             scheme = port == 80 ? "http" : "https"
@@ -22,7 +24,9 @@ extension ConnectionSpec {
         case .smb: scheme = "smb"
         }
         if `protocol` != .ftpsImplicit, port == `protocol`.defaultPort { port = nil }
-        let user = user.map { Self.escaped($0.utf8) + "@" } ?? ""
+        // The editor keeps the name when Anonymous is turned on.
+        let isAnonymous = options.ftp?.anonymous == true
+        let user = (isAnonymous ? nil : user).map { Self.escaped($0.utf8) + "@" } ?? ""
         let host = host.contains(":") ? "[\(host)]" : host
         let folders = path.components.map { "/" + Self.escaped($0.raw) }.joined()
         return "\(scheme)://\(user)\(host)\(port.map { ":\($0)" } ?? "")\(folders.isEmpty ? "/" : folders)"

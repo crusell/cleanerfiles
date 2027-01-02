@@ -58,7 +58,7 @@ struct Unit_App_SelectByPattern {
         #expect(tab.selection.names == [name("a.jpg"), name("B.JPG")])
     }
 
-    @Test("Cancel leaves the selection, and so does a folder that the tab has left meanwhile")
+    @Test("Cancel leaves the selection, and a folder that the tab has left meanwhile has no matches")
     func cancel() throws {
         tab.selection.select(name("b.txt"))
         window.perform(.selectByPattern)
@@ -70,8 +70,33 @@ struct Unit_App_SelectByPattern {
         let model = try #require(window.patternSelection)
         model.pattern = "*.jpg"
         tab.navigate(to: try location("right"))
+        #expect(model.count == 0)
         model.select()
-        #expect(window.patternSelection == nil && tab.selection.names.isEmpty)
+        #expect(tab.selection.names.isEmpty)
+    }
+
+    @Test("Items that arrive while the sheet is open are counted and selected")
+    func itemsArrive() async throws {
+        window.perform(.selectByPattern)
+        let model = try #require(window.patternSelection)
+        model.pattern = "*.jpg"
+        #expect(model.count == 2)
+        let files = InMemoryFileSystem()
+        try await files.createDirectory(path("left"))
+        for file in ["b.jpg", "c.jpg", "d.jpg"] { try await files.writeFile(path("left", file), Data()) }
+        let changes = tab.listing.changes
+        tab.listing.list(tab.location.path, on: files)
+        try await shownNames(changes) { $0.state == .loaded }
+        let told = Recorder<Void>()
+        withObservationTracking {
+            _ = model.count
+        } onChange: {
+            told.append(())
+        }
+        tab.listingChanged()
+        #expect(told.values.count == 1 && model.count == 3)
+        model.select()
+        #expect(tab.selection.names == [name("b.jpg"), name("c.jpg"), name("d.jpg")])
     }
 
     @Test("A pattern with many stars is fast")

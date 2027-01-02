@@ -303,7 +303,8 @@ extension WindowModel {
         case .copyURL: return stateForCopyURL
         case .deselectAll: return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
         case .equalisePanes: return layout == .single ? .disabled(.onePaneShows) : .enabled
-        case .showPreviousTab, .showNextTab, .moveTabToOtherPane, .moveTabToNewWindow: return stateForTabs
+        case .showPreviousTab, .showNextTab, .moveTabToNewWindow: return stateForTabs
+        case .moveTabToOtherPane: return stateForMovingToOtherPane
         case .undo: return stateForUndo(.undo)
         case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }

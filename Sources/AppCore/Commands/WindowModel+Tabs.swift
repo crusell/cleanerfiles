@@ -4,6 +4,11 @@ extension WindowModel {
         pane(activePane).tabs.count > 1 ? .enabled : .disabled(.onlyTab)
     }
 
+    /// In the layout with one pane the tab would go where nobody sees it.
+    var stateForMovingToOtherPane: CommandState {
+        layout == .single ? .disabled(.onePaneShows) : stateForTabs
+    }
+
     /// Goes round at the ends.
     func showTab(by step: Int) {
         let pane = pane(activePane)

@@ -41,7 +41,9 @@ extension WindowModel {
         guard pasteboard.pasteboard != nil else { return .disabled(.notAvailableYet) }
         switch tab.location.fileSystem {
         case .local: return .enabled
-        case .connection(let id): return remote?.connection(id) == nil ? .disabled(.connectionUnknown) : .enabled
+        case .connection(let id):
+            guard let connection = remote?.connection(id) else { return .disabled(.connectionUnknown) }
+            return connection.address(of: tab.location.path) == nil ? .disabled(.noAddress) : .enabled
         case .archive: return .disabled(.notAvailableYet)
         }
     }
@@ -67,13 +69,6 @@ extension WindowModel {
     }
 
     func selectByPattern() {
-        let tab = tab
-        let visit = tab.visit
-        patternSelection = PatternSelection(names: tab.listing.rows.orderedNames) { names in
-            // The folder can have been moved or ejected meanwhile.
-            if tab.visit == visit { tab.selection = Selection(names: Set(names), anchor: names.first) }
-        } onClose: { [weak self] in
-            self?.patternSelection = nil
-        }
+        patternSelection = PatternSelection(tab: tab) { [weak self] in self?.patternSelection = nil }
     }
 }

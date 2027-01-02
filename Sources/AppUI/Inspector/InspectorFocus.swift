@@ -9,8 +9,9 @@ struct InspectorFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // So that it can have the keyboard also when nothing in it takes keys.
-            .focusable()
+            // So that it can have the keyboard also when nothing in it takes keys. Only for the command: a click on it
+            // would take the keyboard from the files.
+            .focusable(window.inspectorHasFocus)
             .focused($hasFocus)
             .onChange(of: window.inspectorHasFocus) { hasFocus = $1 }
             .onChange(of: hasFocus) { window.inspectorHasFocus = $1 }

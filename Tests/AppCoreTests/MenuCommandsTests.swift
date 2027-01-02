@@ -127,6 +127,37 @@ struct Unit_App_MenuCommands {
         #expect(spec.address(of: path) == text)
     }
 
+    @Test("The user that an anonymous connection keeps is not in its URL")
+    func anonymous() throws {
+        var spec = ConnectionSpec(name: "a", protocol: .ftp, host: "example.org")
+        spec.user = "jo"
+        var options = try #require(spec.options.ftp)
+        options.anonymous = true
+        spec.options = .ftp(options)
+        #expect(spec.address(of: try path("pub")) == "ftp://example.org/pub")
+    }
+
+    @Test("Implicit FTPS on another port has no URL, because it would be read as explicit")
+    func implicitFTPS() throws {
+        var spec = ConnectionSpec(name: "a", protocol: .ftpsImplicit, host: "example.org")
+        #expect(spec.address(of: .root)?.hasPrefix("ftps://") == true)
+        spec.port = 2121
+        #expect(spec.address(of: .root) == nil)
+    }
+
+    @Test("A menu that is open to a change of the installed apps is built again")
+    func appsChange() {
+        select("c.txt")
+        let changes = Recorder<Void>()
+        withObservationTracking {
+            _ = apps
+        } onChange: {
+            changes.append(())
+        }
+        window.applications?.forget()
+        #expect(changes.values.count == 1)
+    }
+
     @Test("Without the connection there is no URL of a server")
     func unknownConnection() throws {
         tab.navigate(to: try location("left", in: .connection(ConnectionID())))
@@ -165,6 +196,9 @@ struct Unit_App_MenuCommands {
         for folder in ["b", "c"] { pane.addTab(TabModel(location: try location(folder))) }
         pane.selectTab(at: 0)
         for command in commands { #expect(window.state(of: command) == .enabled, "\(command)") }
+        window.layout = .single
+        #expect(window.state(of: .moveTabToOtherPane) == .disabled(.onePaneShows))
+        window.layout = .sideBySide
         func press(_ command: Command) -> Int {
             window.perform(command)
             return pane.selectedTab
