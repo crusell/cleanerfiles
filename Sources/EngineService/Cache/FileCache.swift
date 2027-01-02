@@ -8,8 +8,10 @@ import VFS
 
 private let log = Log(.engineService)
 
-/// The files of servers that the app shows, edits or opens as archives (transfers.md section 15). Each has a folder of
-/// its own, `Remote/<ConnectionID>/<hash of the path>`, with its record beside it.
+/// The files of servers that the app shows, edits or opens as archives, and the members of archives that it shows
+/// (transfers.md section 15). Each has a folder of its own, `Remote/<ConnectionID>/<hash of the path>`, with its record
+/// beside it. A member lies with the files of the server that its archive is on, or in `Remote/Mac`, and its hash takes
+/// in the path of the archive.
 ///
 /// One actor makes all changes. What is done with one file waits for its turn; the files of others go on meanwhile.
 actor FileCache {
@@ -268,20 +270,32 @@ actor FileCache {
     // MARK: The disk
 
     private func place(of location: Location) throws -> (folder: URL, file: URL) {
-        guard case .connection(let connection) = location.fileSystem else {
-            throw VFSError.unsupported(operation: "fetchToCache")
+        let paths: [VFSPath]
+        switch location.fileSystem {
+        case .connection: paths = [location.path]
+        case .archive(let container):
+            // An archive in an archive is not opened.
+            if case .archive = container.fileSystem { throw VFSError.unsupported(operation: "fetchToCache") }
+            paths = [container.path, location.path]
+        case .local: throw VFSError.unsupported(operation: "fetchToCache")
         }
         guard let name = location.path.components.last else { throw VFSError.isADirectory(location.path) }
-        let folder = root.appending(path: connection.uuidString, directoryHint: .isDirectory)
-            .appending(path: Self.hash(of: location.path), directoryHint: .isDirectory)
+        // Only an archive on this Mac has no connection.
+        let owner = location.fileSystem.connectionID?.uuidString ?? "Mac"
+        let folder = root.appending(path: owner, directoryHint: .isDirectory)
+            .appending(path: Self.hash(of: paths), directoryHint: .isDirectory)
         // The Mac stores no name that is not UTF-8.
         let text = String(decoding: name.raw, as: UTF8.self)
         return (folder, folder.appending(component: text, directoryHint: .notDirectory))
     }
 
-    private static func hash(of path: VFSPath) -> String {
+    /// A name holds no NUL, so one between the paths keeps a member apart from every file and every other member.
+    private static func hash(of paths: [VFSPath]) -> String {
         var digest = Digest(.sha256)
-        for name in path.components { digest.update(Data("/".utf8) + name.raw) }
+        for (index, path) in paths.enumerated() {
+            if index > 0 { digest.update(Data([0])) }
+            for name in path.components { digest.update(Data("/".utf8) + name.raw) }
+        }
         return digest.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -352,7 +366,7 @@ actor FileCache {
         }
     }
 
-    /// With the folder of its connection, if nothing else is in that.
+    /// With the folder above it, if nothing else is in that.
     private func remove(_ folder: URL) {
         do {
             try FileManager.default.removeItem(at: folder)
@@ -363,7 +377,7 @@ actor FileCache {
         rmdir(folder.deletingLastPathComponent().path(percentEncoded: false))
     }
 
-    /// Of all connections.
+    /// Of all connections and of the archives on this Mac.
     private func folders() -> [URL] {
         contents(of: root).flatMap { connection in
             contents(of: connection).map {

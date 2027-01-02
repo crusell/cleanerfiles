@@ -3,8 +3,18 @@ import Foundation
 import Synchronization
 import VFS
 
-/// An archive file in one state: its index, which is built once for all who need it, and its reader.
+/// An archive file in one state: its index, which is built once for all who need it, and its readers.
 final class OpenArchive: Sendable {
+    /// Who reads. Each has a reader on a thread of its own, so that a long call for one does not hold up the other.
+    enum Role { case browse, transfer }
+
+    private final class Reader: Sendable {
+        let queue = ArchiveQueue()
+        let entries: Mutex<EntryReader>
+
+        init(_ file: ArchiveFile, _ key: IndexCache.Key) { entries = Mutex(EntryReader(file, key)) }
+    }
+
     private enum Phase {
         case building, complete
         case failed(any Error)
@@ -27,22 +37,30 @@ final class OpenArchive: Sendable {
     let key: IndexCache.Key
     let index = ArchiveIndex()
     private let file: ArchiveFile
-    private let queue = ArchiveQueue()
+    private let buildQueue = ArchiveQueue()
     private let state = Mutex(State())
-    private let reader: Mutex<EntryReader>
+    private let browseReader: Reader
+    private let transferReader: Reader
+    private let onRead: @Sendable (Role) -> Void
 
-    init(_ file: ArchiveFile, _ key: IndexCache.Key) {
+    /// `onRead` is called in each reading call, for tests.
+    init(_ file: ArchiveFile, _ key: IndexCache.Key, onRead: @escaping @Sendable (Role) -> Void = { _ in }) {
         self.file = file
         self.key = key
-        reader = Mutex(EntryReader(file, key))
+        self.onRead = onRead
+        browseReader = Reader(file, key)
+        transferReader = Reader(file, key)
     }
+
+    /// How many wait for the index.
+    var watcherCount: Int { state.withLock { $0.watchers.count } }
 
     /// Starts to fill the index, once.
     @discardableResult
     func build(with indexer: ArchiveIndexer, onBatch: @escaping @Sendable () -> Void) -> Task<Void, Never> {
         let build = Task {
             do {
-                try await queue.run { [self] isCancelled in
+                try await buildQueue.run { [self] isCancelled in
                     let announce = { [self] in
                         state.withLock { state in
                             for watcher in state.watchers.values { watcher.yield() }
@@ -77,10 +95,14 @@ final class OpenArchive: Sendable {
     }
 
     /// Up to `count` bytes of an entry from an offset, empty at its end.
-    func read(_ place: EntryReader.Place, at offset: UInt64, upTo count: Int, password: Secret?) async throws -> Data {
-        try await queue.run { [self] isCancelled in
-            try reader.withLock {
-                try $0.read(place, at: offset, upTo: count, password: password, isCancelled: isCancelled)
+    func read(
+        _ place: EntryReader.Place, as role: Role, at offset: UInt64, upTo count: Int, password: Secret?
+    ) async throws -> Data {
+        let reader = role == .browse ? browseReader : transferReader
+        return try await reader.queue.run { [onRead] isCancelled in
+            try reader.entries.withLock {
+                onRead(role)
+                return try $0.read(place, at: offset, upTo: count, password: password, isCancelled: isCancelled)
             }
         }
     }
