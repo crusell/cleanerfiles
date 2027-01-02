@@ -191,6 +191,21 @@ struct Unit_Sync_ExecutionPlan {
         #expect(look(5, time(noon, .minute)).isSame(as: look(5, time(noon + 59))))
         #expect(!look(5, time(noon, .minute)).isSame(as: look(5, time(noon + 61))))
         #expect(look(5, time(noon, zoneKnown: false)).isSame(as: look(5, time(noon + 2))))
+        // The listing of an FTP server is in a zone that nobody knows, and `MDTM` is in UTC.
+        for hours in [-14, -5.5, 1, 2, 14] {
+            let listed = time(noon + Int64(hours * 3_600), .minute, zoneKnown: false)
+            #expect(look(5, listed).isSame(as: look(5, time(noon + 59))))
+            #expect(look(5, time(noon + 59)).isSame(as: look(5, listed)))
+            #expect(!look(5, listed).isSame(as: look(5, time(noon + 600))))
+            #expect(!look(5, listed).isSame(as: look(6, time(noon + 59))))
+        }
+        #expect(!look(5, time(noon + 15 * 3_600, .minute, zoneKnown: false)).isSame(as: look()))
+        let day = time(noon, .day, zoneKnown: false)
+        #expect(look(5, day).isSame(as: look(5, time(noon + 37 * 3_600))))
+        #expect(!look(5, day).isSame(as: look(5, time(noon + 39 * 3_600))))
+        // Two listings are in the same zone, whichever it is.
+        let first = time(noon, .minute, zoneKnown: false)
+        #expect(!look(5, first).isSame(as: look(5, time(noon + 3_600, .minute, zoneKnown: false))))
         #expect(!look(5, time(noon), "\"a\"").isSame(as: look(5, time(noon), "\"b\"")))
         #expect(look(5, time(noon), "W/\"a\"").isSame(as: look(5, time(noon), "\"a\"")))
         // What only one of them has.

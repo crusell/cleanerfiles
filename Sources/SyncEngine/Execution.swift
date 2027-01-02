@@ -184,9 +184,16 @@ extension String {
 
 extension Timestamp {
     /// Of one item of one side. Both come from the same clock, so that there is no tolerance unless one of them is from a
-    /// listing with minutes or without a zone.
+    /// listing with minutes or without a zone. FTP lists in a zone that it does not name, and `MDTM` answers in UTC.
     fileprivate func isSame(as other: Timestamp) -> Bool {
-        if isCoarse || other.isCoarse || !zoneKnown || !other.zoneKnown {
+        if zoneKnown != other.zoneKnown {
+            // Of a time with only a day nothing shows which part of the difference is the zone.
+            if precision == .day || other.precision == .day {
+                return [.equal, .undetermined].contains(order(comparedTo: other))
+            }
+            return FileComparison.isZoneOffset(self, other)
+        }
+        if isCoarse || other.isCoarse || !zoneKnown {
             return abs(nanoseconds(since: other)) <= tolerance(comparedTo: other)
         }
         guard precision == .nanosecond, other.precision == .nanosecond else { return seconds == other.seconds }

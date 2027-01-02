@@ -79,7 +79,7 @@ struct FileComparison: Sendable {
     }
 
     /// A whole number of half hours, up to 14 hours, can be nothing but the offset of a time zone or of daylight saving.
-    private static func isZoneOffset(_ first: Timestamp, _ other: Timestamp) -> Bool {
+    static func isZoneOffset(_ first: Timestamp, _ other: Timestamp) -> Bool {
         let distance = abs(first.nanoseconds(since: other))
         let step = 1_800 * Timestamp.second
         let steps = (distance + step / 2) / step
