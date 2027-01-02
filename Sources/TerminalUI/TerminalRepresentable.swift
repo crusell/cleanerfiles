@@ -23,7 +23,7 @@ final class TerminalContainer: NSView {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if !modifiers.contains(.command) {
             screen.view.keyDown(with: event)
-        } else if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "k" {
+        } else if modifiers == .command, event.characters(byApplyingModifiers: .command)?.lowercased() == "k" {
             screen.clearScrollback()
         } else {
             return super.performKeyEquivalent(with: event)

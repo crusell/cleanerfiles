@@ -46,12 +46,14 @@ import VFS
 
     /// What the server runs in place of the login shell: the same shell, in the folder. If it cannot go there, the shell
     /// says so and starts where a login does. nil for a folder with a control character in its name, which is not handed
-    /// to a shell (security.md section 4.2).
+    /// to a shell (security.md section 4.2), and for one on Windows, whose shell has no `exec`.
     ///
     /// `sh` is asked for because the login shell can be one that reads `cd` and `$SHELL` in another way.
     static func command(in folder: VFSPath) -> [UInt8]? {
         let path = folder.components.flatMap { [UInt8(ascii: "/")] + $0.raw }
         guard !path.contains(where: { $0 < 0x20 || $0 == 0x7F }) else { return nil }
+        // Windows, where the first folder is a drive.
+        if let drive = folder.components.first?.raw, drive.count == 2, drive.last == UInt8(ascii: ":") { return nil }
         let script =
             Array("cd ".utf8) + quoted(path.isEmpty ? [UInt8(ascii: "/")] : path, special: "'")
             + Array(#"; exec "${SHELL:-sh}" -l"#.utf8)

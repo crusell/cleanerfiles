@@ -190,9 +190,18 @@ struct TerminalSize: Equatable, Sendable {
     private static var environment: [String: String] {
         [
             "HOME": NSHomeDirectory(), "USER": NSUserName(), "LOGNAME": NSUserName(), "PATH": "/usr/bin:/bin",
-            "TERM": "xterm-256color",
+            "TERM": "xterm-256color", "LANG": language,
         ]
     }
+
+    /// The ssh configuration of macOS sends it to the server, which may have none of its own. An app has none either.
+    private static let language: String = {
+        let locale = Locale.current
+        let name = "\(locale.language.languageCode?.identifier ?? "")_\(locale.region?.identifier ?? "").UTF-8"
+        guard let known = newlocale(LC_CTYPE_MASK, name, nil) else { return "en_US.UTF-8" }
+        freelocale(known)
+        return name
+    }()
 
     /// Copies with a NUL after each, and nil at the end.
     private static func vector(_ strings: [[UInt8]]) -> UnsafeMutablePointer<UnsafeMutablePointer<CChar>?> {

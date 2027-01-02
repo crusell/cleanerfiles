@@ -17,14 +17,19 @@ import VFS
 
     public init() {
         var options = TerminalOptions.default
+        (options.cols, options.rows) = (size.columns, size.rows)
         options.scrollback = 10_000
         options.termName = "xterm-256color"
         options.cursorStyle = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .steadyBlock : .blinkBlock
         terminal = EmulatorView(
-            frame: NSRect(x: 0, y: 0, width: 640, height: 400),
+            // Without a frame it has the size of the options, until the panel gives it one.
+            frame: .zero,
             font: .monospacedSystemFont(ofSize: 12, weight: .regular), options: options)
         terminal.nativeForegroundColor = .labelColor
         terminal.nativeBackgroundColor = .textBackgroundColor
+        // ⌥ types `|` and `@` on many keyboards.
+        terminal.optionAsMetaKey = false
+        terminal.optionAsMetaKeyForFunctionalKeys = true
         terminal.terminalDelegate = self
     }
 

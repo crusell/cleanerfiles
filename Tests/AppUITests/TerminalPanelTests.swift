@@ -149,10 +149,13 @@ struct Unit_App_TerminalPanel {
         test.panel.press("c", keyCode: 8, modifiers: .command)
         test.panel.press("k", keyCode: 40, modifiers: .command)
         #expect(screen.typed == ["\t", "r"] && screen.clears == 1)
+        // The same key on a Russian keyboard.
+        test.panel.press("\u{43B}", keyCode: 40, modifiers: .command)
+        #expect(screen.clears == 2)
         test.panel.makeFirstResponder(nil)
         test.panel.press("r", keyCode: 15, modifiers: .control)
         test.panel.press("k", keyCode: 40, modifiers: .command)
-        #expect(screen.typed.count == 2 && screen.clears == 1)
+        #expect(screen.typed.count == 2 && screen.clears == 2)
     }
 
     @Test("Without a session the panel says what to do, or that the server has no shell", arguments: [true, false])

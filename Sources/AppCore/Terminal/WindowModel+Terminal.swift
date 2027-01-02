@@ -36,6 +36,24 @@ extension WindowModel {
             openTerminal()
         }
         bottomPanel.tab = .terminal
-        bottomPanelHasFocus = true
+        if terminal != nil { bottomPanelHasFocus = true } else { leaveEmptyTerminal() }
+    }
+
+    /// The session that shows.
+    public func closeTerminal() {
+        guard let terminal else { return }
+        let hadFocus = bottomPanelHasFocus
+        terminals?.close(terminal)
+        if hadFocus, self.terminal == nil {
+            bottomPanelHasFocus = true
+            leaveEmptyTerminal()
+        }
+    }
+
+    /// Nothing in it takes the keyboard.
+    private func leaveEmptyTerminal() {
+        guard bottomPanelHasFocus else { return }
+        bottomPanelHasFocus = false
+        onFocusFileView?()
     }
 }

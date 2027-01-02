@@ -24,6 +24,11 @@ import VFS
         self.remote = remote
         self.makeScreen = makeScreen
         remote.states.onLoss = { [weak self] in self?.connectionLost($0) }
+        remote.states.onRenewal = { [weak self] in
+            // The engine has forgotten what the old session told it.
+            self?.announced = []
+            self?.tellEngine()
+        }
     }
 
     /// In this window.
@@ -63,7 +68,9 @@ import VFS
 
     private func start(_ session: TerminalSession) async {
         do {
-            if remote.state(of: session.connection) != .connected {
+            if remote.state(of: session.connection) != .connected,
+                try await !remote.coordinator.goOn(session.connection, in: session.window)
+            {
                 try await remote.connectAgain(session.connection, in: session.window)
             }
             guard

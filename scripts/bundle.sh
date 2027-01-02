@@ -42,6 +42,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cp scripts/Info.plist "$APP/Contents/Info.plist"
 cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
 cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
+# MIT asks for its text in every copy.
+cp .build/checkouts/SwiftTerm/LICENSE "$APP/Contents/Resources/SwiftTerm-LICENCE.txt"
 # Where Bundle.module of each module looks. The build folder may also have the one of the tests.
 for resources in "$BIN"/*.bundle; do
     case "$resources" in */CleanerFiles_TestSupport.bundle | */\*.bundle) ;; *) cp -R "$resources" "$APP/Contents/Resources/" ;; esac

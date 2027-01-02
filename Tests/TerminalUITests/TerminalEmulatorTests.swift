@@ -46,6 +46,22 @@ struct Unit_App_TerminalEmulator {
         try await until("The new size") { text(emulator).contains("\(size.rows) \(size.columns)") }
     }
 
+    @Test("The program starts with the size that the view has, and a locale with UTF-8")
+    func start() async throws {
+        let emulator = TerminalEmulator()
+        let (columns, rows) = (emulator.size.columns, emulator.size.rows)
+        #expect(emulator.terminal.terminalContentSnapshot(region: .viewport)?.dimensions.cols == columns)
+        try emulator.run(sh("stty size; echo \"<$LANG>\"; locale charmap")) { _ in }
+        try await until("The locale") { text(emulator).contains("UTF-8\n") }
+        #expect(text(emulator).contains("\(rows) \(columns)"))
+    }
+
+    @Test("Option types the characters of the keyboard, and stays Meta for the arrows")
+    func option() {
+        let terminal = TerminalEmulator().terminal
+        #expect(!terminal.optionAsMetaKey && terminal.optionAsMetaKeyForFunctionalKeys)
+    }
+
     @Test("Clearing the scrollback keeps the screen")
     func clear() async throws {
         let emulator = TerminalEmulator()

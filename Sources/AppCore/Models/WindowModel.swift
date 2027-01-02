@@ -226,7 +226,8 @@ public final class WindowModel {
     func moveFocus(by step: Int) {
         let regions =
             (showsSidebar ? [Region.sidebar] : []) + visiblePanes.map(Region.pane)
-            + (bottomPanel.tab == nil ? [] : [.bottomPanel]) + (showsInspector ? [.inspector] : [])
+            + (bottomPanel.tab == nil || bottomPanel.tab == .terminal && terminal == nil ? [] : [.bottomPanel])
+            + (showsInspector ? [.inspector] : [])
         let focused: Region =
             sidebarHasFocus
             ? .sidebar

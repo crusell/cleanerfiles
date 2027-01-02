@@ -61,7 +61,7 @@ private struct TerminalHeader: View {
             if let terminals = window.terminals, let session = window.terminal {
                 let sessions = terminals.sessions(in: window.id)
                 if sessions.count > 1 { picker(of: sessions, in: terminals, shown: session) }
-                button("terminal.close", "trash") { terminals.close(session) }
+                button("terminal.close", "trash") { window.closeTerminal() }
             }
             button("terminal.new", "plus") { window.perform(.openTerminalHere) }
                 .disabled(!window.state(of: .openTerminalHere).isEnabled)

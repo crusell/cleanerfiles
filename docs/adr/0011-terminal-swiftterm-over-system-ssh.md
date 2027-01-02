@@ -83,6 +83,8 @@ Not tested: a Developer ID build, sleep and wake. The rest is in [ADR 0005](0005
 | tayloraswift/swift-png | not checked | Not fetched: only for the trait `PortableGraphics`, which we turn off |
 | swiftlang/swift-docc-plugin | not checked | Not fetched: no target uses it |
 
+Its licence text is in the app as `Contents/Resources/SwiftTerm-LICENCE.txt`, put there by `scripts/bundle.sh`.
+
 A build plugin of SwiftTerm runs a small generator at each build, which writes its version and terminal description as source code.
 
 The view calls its delegate on the main actor, also for output that is fed from another thread. Clipboard access has two ways in: OSC 52, which asks the delegate, and the Kitty protocol (OSC 5522), which uses the general pasteboard unless the delegate says that it has no such capability. Ours refuses both.

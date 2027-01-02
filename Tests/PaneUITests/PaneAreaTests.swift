@@ -160,5 +160,27 @@ struct Unit_App_PaneArea {
         #expect(area.model.keyFocus == .text)
         area.window.makeFirstResponder(nil)
         #expect(area.model.keyFocus == .elsewhere)
+        // As the terminal does: its keys must not act on files.
+        let terminal = TextClient()
+        area.window.contentView?.addSubview(terminal)
+        area.window.makeFirstResponder(terminal)
+        #expect(area.model.keyFocus == .text)
     }
+}
+
+/// Takes text, but is no `NSText`.
+private final class TextClient: NSView, @MainActor NSTextInputClient {
+    override var acceptsFirstResponder: Bool { true }
+    func insertText(_ string: Any, replacementRange: NSRange) {}
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}
+    func unmarkText() {}
+    func selectedRange() -> NSRange { NSRange() }
+    func markedRange() -> NSRange { NSRange() }
+    func hasMarkedText() -> Bool { false }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        nil
+    }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect { .zero }
+    func characterIndex(for point: NSPoint) -> Int { 0 }
 }

@@ -291,6 +291,52 @@ struct Unit_App_TerminalSessions {
         test.window.activePane = .second
         test.window.perform(.showTerminal)
         #expect(test.window.bottomPanel.tab == .terminal && test.model.sessions.isEmpty)
+        // There is nothing in it that takes the keyboard.
+        #expect(!test.window.bottomPanelHasFocus)
+        test.window.perform(.focusNextRegion)
+        #expect(!test.window.bottomPanelHasFocus)
+    }
+
+    @Test("Closing the last session gives the keyboard back to the pane, and closing another one does not")
+    func closeWithFocus() async throws {
+        let test = try await Terminals()
+        try await test.open()
+        try await test.open(isFirst: false)
+        var focused = 0
+        test.window.onFocusFileView = { focused += 1 }
+        test.window.closeTerminal()
+        #expect(focused == 0 && test.window.bottomPanelHasFocus && test.model.sessions.count == 1)
+        test.window.closeTerminal()
+        #expect(focused == 1 && !test.window.bottomPanelHasFocus && test.model.sessions.isEmpty)
+        try await test.engineHearsOfTheEnd()
+    }
+
+    @Test("A new session of the engine hears of the terminals that run")
+    func renewal() async throws {
+        let test = try await Terminals()
+        let session = try await test.open()
+        test.app.base.connections.engineChanged(to: .idle)
+        try await test.engine.next(.terminalOpened(test.spec.id)).reply(.done)
+        #expect(session.state == .running)
+        #expect(test.requests.count { $0 == .terminalOpened(test.spec.id) } == 2)
+    }
+
+    @Test("Reconnect shows a question that waits in the background")
+    func reconnectAsks() async throws {
+        let test = try await Terminals()
+        let session = try await test.open()
+        test.app.report(test.spec, .reconnecting(attempt: 1))
+        try await test.engineHearsOfTheEnd()
+        let reply = test.app.base.ask(.password, test.spec)
+        try await until { test.app.base.coordinator.needsAttention(test.spec.id) }
+        test.model.reconnect(session)
+        try await until { test.app.base.queue.prompt(in: test.window.id) != nil }
+        // The same login goes on.
+        let call = try await test.engine.next(.connect(test.spec, certificatePin: test.app.pin))
+        reply.cancel()
+        test.app.report(test.spec, .connected)
+        call.reply(.done)
+        try await test.start(try #require(test.window.terminal))
     }
 
     // MARK: - The folder
@@ -331,5 +377,7 @@ struct Unit_App_TerminalSessions {
         #expect(try command([0xFF, 0x41])?.contains(0xFF) == true)
         #expect(try command([UInt8]("a\nb".utf8)) == nil)
         #expect(try command([0x1B]) == nil)
+        // A drive, as the SFTP server of Windows names it. Its shell knows no `exec`.
+        #expect(try command([UInt8]("C:".utf8)) == nil)
     }
 }
