@@ -8,6 +8,11 @@ import VFS
     func run(_ arguments: [[UInt8]], onEnd: @escaping @MainActor (Int32) -> Void) throws(VFSError)
     /// Hangs up. What the screen shows stays, and nothing can be typed any more.
     func end()
+    /// Called with true when the shell shows an empty prompt, and with false when that is over. Only a shell that reports
+    /// its prompts (shell integration) makes it known.
+    var onPrompt: (@MainActor (Bool) -> Void)? { get set }
+    /// Gives the program what the user would type.
+    func type(_ bytes: [UInt8])
 }
 
 /// One shell on a server, in the terminal panel of one window.
@@ -34,7 +39,17 @@ import VFS
     public let folder: VFSPath
     public let screen: any TerminalScreen
     public internal(set) var state = State.opening
+    /// Its shell reports its prompts, so the session can follow the pane.
+    public private(set) var hasShellIntegration = false
+    /// Goes to each folder of the server that the active pane shows.
+    public var followsPane = false
     let window: WindowID
+
+    private var isAtPrompt = false
+    /// From the `cd` of `follow` to the next prompt.
+    private var isMoving = false
+    /// Where the pane went in that time.
+    private var next: VFSPath?
 
     init(connection: ConnectionSpec, folder: VFSPath, window: WindowID, screen: any TerminalScreen) {
         self.connection = connection.id
@@ -42,6 +57,31 @@ import VFS
         self.folder = folder
         self.window = window
         self.screen = screen
+        screen.onPrompt = { [weak self] in self?.promptChanged(to: $0) }
+    }
+
+    /// The pane shows this folder. Does nothing while a command of the user runs or is being typed.
+    func follow(to folder: VFSPath) {
+        guard followsPane, state == .running else { return }
+        if isAtPrompt { move(to: folder) } else if isMoving { next = folder }
+    }
+
+    private func promptChanged(to isAtPrompt: Bool) {
+        self.isAtPrompt = isAtPrompt
+        guard isAtPrompt else { return }
+        hasShellIntegration = true
+        isMoving = false
+        if let folder = next {
+            next = nil
+            follow(to: folder)
+        }
+    }
+
+    private func move(to folder: VFSPath) {
+        guard let path = Self.shellPath(of: folder) else { return }
+        isMoving = true
+        // ^U first, for what was typed before the prompt came and the app cannot see.
+        screen.type([0x15] + Array("cd ".utf8) + Self.quoted(path, special: #"'\!"#) + [0x0D])
     }
 
     /// What the server runs in place of the login shell: the same shell, in the folder. If it cannot go there, the shell
@@ -50,15 +90,18 @@ import VFS
     ///
     /// `sh` is asked for because the login shell can be one that reads `cd` and `$SHELL` in another way.
     static func command(in folder: VFSPath) -> [UInt8]? {
+        guard let path = shellPath(of: folder) else { return nil }
+        let script = Array("cd ".utf8) + quoted(path, special: "'") + Array(#"; exec "${SHELL:-sh}" -l"#.utf8)
+        // `\` is special between the quotes of fish, and `!` between those of tcsh.
+        return Array("exec sh -c ".utf8) + quoted(script, special: #"'\!"#)
+    }
+
+    private static func shellPath(of folder: VFSPath) -> [UInt8]? {
         let path = folder.components.flatMap { [UInt8(ascii: "/")] + $0.raw }
         guard !path.contains(where: { $0 < 0x20 || $0 == 0x7F }) else { return nil }
         // Windows, where the first folder is a drive.
         if let drive = folder.components.first?.raw, drive.count == 2, drive.last == UInt8(ascii: ":") { return nil }
-        let script =
-            Array("cd ".utf8) + quoted(path.isEmpty ? [UInt8(ascii: "/")] : path, special: "'")
-            + Array(#"; exec "${SHELL:-sh}" -l"#.utf8)
-        // `\` is special between the quotes of fish, and `!` between those of tcsh.
-        return Array("exec sh -c ".utf8) + quoted(script, special: #"'\!"#)
+        return path.isEmpty ? [UInt8(ascii: "/")] : path
     }
 
     /// Between single quotes, and each special byte outside them with a backslash.

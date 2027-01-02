@@ -626,7 +626,7 @@ A debug engine has one more difference: if the folder `debug-home` exists in the
 | FTP data connections | Passive, `EPSV` first, reply address ignored | Active mode per connection |
 | HTTP redirects to another origin | Not followed | No |
 | Terminal: a server writes the clipboard by escape sequence | Off | Yes, in Settings (product owner, 2027-01-02) |
-| Terminal: a server reads the clipboard by escape sequence, inline images | Off | No: the clipboard can hold passwords |
+| Terminal: a server reads the clipboard by escape sequence, inline images | Off. SwiftTerm 1.99.6 still decodes a sixel image, up to its fixed limits of 64 MiB of input and 64 MiB of pixels, and then drops it | No: the clipboard can hold passwords |
 | Terminal: pasting text that contains a newline | Asks for confirmation | Yes |
 | Logging of hosts, users, paths | Hashed in the system log | No |
 | Telemetry, system profiling in the update check | None | No |

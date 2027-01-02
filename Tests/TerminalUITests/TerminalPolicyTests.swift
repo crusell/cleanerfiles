@@ -1,3 +1,4 @@
+import AppCore
 import AppKit
 import TestSupport
 import Testing
@@ -5,7 +6,7 @@ import Testing
 @testable import SwiftTerm
 @testable import TerminalUI
 
-/// What a server may do in the terminal (security.md section 15).
+/// What a server and a paste may do in the terminal (security.md section 15). Every pasteboard is the test's own.
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_TerminalPolicy {
@@ -48,7 +49,7 @@ struct Unit_App_TerminalPolicy {
         other.feed(text: sequence)
         try await until("The image") { hasImage(other) }
 
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         emulator.view.setFrameSize(NSSize(width: 800, height: 400))
         emulator.terminal.feed(text: sequence + "done")
         try await until("The text") { text(emulator).contains("done") }
@@ -61,7 +62,7 @@ struct Unit_App_TerminalPolicy {
         let file = FileManager.default.temporaryDirectory.appending(path: "tty-graphics-protocol-\(UUID().uuidString)")
         try #require(Data(base64Encoded: Self.png)).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         emulator.view.setFrameSize(NSSize(width: 800, height: 400))
         let path = Data(file.path.utf8).base64EncodedString()
         emulator.terminal.feed(text: "\u{1B}_Ga=T,f=100,t=\(medium);\(path)\u{1B}\\")
@@ -73,7 +74,7 @@ struct Unit_App_TerminalPolicy {
 
     @Test("A program that asks hears of no images")
     func noImageSupport() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         // A Kitty query, the device attributes, where 4 is for sixels, and the cursor as the last answer.
         let script =
             #"stty raw -echo; printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[c\033[6n'; answer=; "#
@@ -85,5 +86,249 @@ struct Unit_App_TerminalPolicy {
         #expect(answers.contains("<^[?") && !answers.contains("_G"))
         let attributes = try #require(answers.split(separator: "c").first).split(separator: ";")
         #expect(!attributes.contains("4"))
+    }
+
+    // MARK: - The clipboard
+
+    /// An emulator on a pasteboard with "secret", in a window that never shows.
+    @MainActor private final class Fixture {
+        let settings = SettingsModel()
+        let pasteboard = NSPasteboard.withUniqueName()
+        let window = NSWindow(
+            contentRect: NSRect(x: -20_000, y: -20_000, width: 800, height: 400), styleMask: .titled,
+            backing: .buffered, defer: false)
+        private(set) var questions: [(text: String, paste: @MainActor () -> Void)] = []
+        private(set) var emulator: TerminalEmulator!
+
+        init() {
+            emulator = makeEmulator(settings, pasteboard: pasteboard) { [unowned self] text, _, paste in
+                questions.append((text, paste))
+            }
+            copy("secret")
+            // So that SwiftTerm itself could not get to one of the user either.
+            emulator.terminal.selectionPasteboard = pasteboard
+            emulator.terminal.primarySelectionPasteboard = pasteboard
+            emulator.terminal.findPasteboard = pasteboard
+            window.isReleasedWhenClosed = false
+            window.contentView = emulator.view
+        }
+
+        func close() {
+            emulator.end()
+            window.close()
+            pasteboard.releaseGlobally()
+        }
+
+        var clipboard: String? { pasteboard.string(forType: .string) }
+        /// What the screen shows, without the ends of its lines.
+        var text: String { (emulator.view.accessibilityValue() as? String ?? "").replacing("\n", with: "") }
+
+        func copy(_ text: String) {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        }
+
+        func paste(_ text: String) {
+            copy(text)
+            emulator.terminal.paste(self)
+        }
+
+        func show(_ output: String) { emulator.show(Array(output.utf8)[...]) }
+
+        /// A program that shows every byte it gets.
+        func start() throws {
+            let script = "stty raw -echo; echo ready; exec cat -v"
+            try emulator.run(["/bin/sh", "-c", script].map { Array($0.utf8) }) { _ in }
+        }
+    }
+
+    /// Until the emulator has heard of a setting.
+    private func turns() async { for _ in 0..<10 { await Task.yield() } }
+
+    private func base64(_ text: String) -> String { Data(text.utf8).base64EncodedString() }
+
+    private func kitty(_ command: String) -> String { "\u{1B}]5522;\(command)\u{1B}\\" }
+
+    private func write52(_ text: String) -> String { "\u{1B}]52;c;\(base64(text))\u{7}" }
+
+    private func write5522(_ text: String, type: String = "text/plain") -> String {
+        kitty("type=write") + kitty("type=wdata:mime=\(base64(type));\(base64(text))") + kitty("type=wdata")
+    }
+
+    /// Asks for the clipboard in both ways, and for the cursor as the last answer.
+    private var reads: String {
+        "\u{1B}]52;c;?\u{7}" + kitty("type=read;\(base64("."))") + kitty("type=read;\(base64("text/plain"))")
+            + "\u{1B}[6n"
+    }
+
+    @Test("By default the clipboard sequences change nothing and get nothing")
+    func clipboardRefused() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.show(write52("bad") + write5522("bad") + reads)
+        try await until("The last answer") { test.text.contains("R") }
+        #expect(test.clipboard == "secret")
+        #expect(test.text.contains("type=read:status=ENOSYS") && test.text.contains("type=write:status=ENOSYS"))
+        #expect(!test.text.contains(base64("secret")) && !test.text.contains("]52;"))
+    }
+
+    @Test("With the setting they write text and still get nothing, until it is off again", arguments: [false, true])
+    func clipboardWritten(byKitty: Bool) async throws {
+        let test = Fixture()
+        defer { test.close() }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.settings.serversWriteClipboard = true
+        await turns()
+        test.show(byKitty ? write5522("new") : write52("new"))
+        try await until("The text") { test.clipboard == "new" }
+        if byKitty { try await until("The answer") { test.text.contains("type=write:status=DONE") } }
+        test.show(reads)
+        try await until("The last answer") { test.text.contains("R") }
+        #expect(test.text.contains("type=read:status=ENOSYS"))
+        #expect(!test.text.contains(base64("new")) && !test.text.contains("]52;") && test.clipboard == "new")
+
+        test.settings.serversWriteClipboard = false
+        await turns()
+        test.show(write52("bad") + write5522("bad"))
+        try await until("The refusal") { test.text.contains("type=write:status=ENOSYS") }
+        #expect(test.clipboard == "new")
+    }
+
+    @Test("Only text gets on the clipboard")
+    func clipboardTextOnly() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.settings.serversWriteClipboard = true
+        await turns()
+        test.show("\u{1B}]52;c;/w==\u{7}" + write5522("<b>bad</b>", type: "text/html"))
+        try await until("The answer") { test.text.contains("type=write:status=") }
+        #expect(test.clipboard == "secret" && !test.text.contains("DONE"))
+    }
+
+    @Test("Copy puts the selection on the clipboard")
+    func copy() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        test.show("hello")
+        try await until("The text") { test.text.hasPrefix("hello") }
+        test.emulator.terminal.selectAll(nil)
+        test.emulator.terminal.copy(self)
+        #expect(test.clipboard?.hasPrefix("hello") == true)
+    }
+
+    // MARK: - Pasting
+
+    @Test("Text with the end of a line is pasted only after a question", arguments: ["ls\n", "a\rb", "a\r\nb"])
+    func pasteAsks(_ lines: String) async throws {
+        let test = Fixture()
+        defer { test.close() }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.paste("one")
+        try await until("One line") { test.text.contains("one") }
+        #expect(test.questions.isEmpty)
+        test.paste(lines)
+        #expect(test.questions.map(\.text) == [lines])
+        test.show("\u{1B}[6n")
+        try await until("The answer") { test.text.contains("R") }
+        #expect(!test.text.contains("^M"))
+        test.questions[0].paste()
+        try await until("The lines") { test.text.contains("^M") }
+    }
+
+    @Test("The setting turns the question off")
+    func pasteWithoutQuestion() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.settings.confirmsTerminalPaste = false
+        test.paste("a\nb")
+        try await until("The lines") { test.text.contains("a^Mb") }
+        #expect(test.questions.isEmpty)
+    }
+
+    @Test("A paste cannot end the brackets around it, and after the end of the program there is none")
+    func pasteIsClean() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        test.paste("a\nb")
+        #expect(test.questions.isEmpty, "Nothing runs")
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.show("\u{1B}[?2004h")
+        test.paste("x\u{1B}[201~y")
+        try await until("The text") { test.text.contains("^[[201~") }
+        #expect(test.text.components(separatedBy: "^[[201~").count == 2)
+    }
+
+    // MARK: - Find
+
+    @Test("Find searches the scrollback, and its end gives the keyboard back")
+    func find() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        test.show("needle\r\n" + (0..<500).map { "line \($0)\r\n" }.joined())
+        try await until("The lines") { test.text.contains("line 499") }
+        test.window.makeFirstResponder(test.emulator.view)
+        test.emulator.find()
+        let editor = try #require(test.window.firstResponder as? NSTextView)
+        #expect(editor.isDescendant(of: test.emulator.view))
+        editor.selectAll(nil)
+        editor.insertText("needle", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await until("The match") { test.emulator.terminal.getSelection() == "needle" }
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(test.window.firstResponder === test.emulator.view)
+    }
+
+    // MARK: - Shell integration
+
+    @Test("The reports of a shell are read, whatever the pieces they come in")
+    func marks() {
+        let output = Array(
+            ("text \u{1B}[31m\u{1B}]0;133;A\u{7}\u{1B}]133;A\u{7}$ \u{1B}]133;B\u{7}ls\r\n\u{1B}]133;C;cmd=ls\u{1B}\\"
+                + "\u{1B}]133;D;0\u{1B}\\\u{1B}]133;A;k=s\u{7}\u{1B}]133;A;k=i;aid=1\u{1B}\\\u{1B}]133\u{7}").utf8)
+        for size in [1, 2, 7, output.count] {
+            var reader = PromptReader()
+            var marks: [PromptReader.Mark] = []
+            for start in stride(from: 0, to: output.count, by: size) {
+                marks += reader.read(output[start..<min(start + size, output.count)])
+            }
+            #expect(marks == [.prompt, .notPrompt, .notPrompt, .prompt], "\(size)")
+        }
+    }
+
+    @Test("The shell is at its prompt until something is typed, and again after the command")
+    func prompt() {
+        let test = Fixture()
+        defer { test.close() }
+        var told: [Bool] = []
+        test.emulator.onPrompt = { told.append($0) }
+        let prompt = "\u{1B}]133;A\u{7}$ "
+        test.show("$ ")
+        #expect(told.isEmpty)
+        test.show(prompt)
+        // What the terminal itself answers is not typed.
+        test.show("\u{1B}[6n\u{1B}[c")
+        #expect(told == [true])
+        test.emulator.terminal.send(txt: "l")
+        #expect(told == [true, false])
+        test.show(prompt)
+        #expect(told == [true, false], "Drawn again")
+        test.emulator.terminal.send(txt: "s\r")
+        test.show("\u{1B}]133;C\u{7}")
+        test.emulator.terminal.send(txt: "q")
+        test.show("\u{1B}]133;D\u{7}" + prompt)
+        #expect(told == [true, false, true])
+        // A shell that reports nothing but its prompts.
+        test.emulator.type(Array("cd 'a'\r".utf8))
+        test.show(prompt)
+        #expect(told == [true, false, true, false, true])
     }
 }

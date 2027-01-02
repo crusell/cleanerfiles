@@ -1,9 +1,18 @@
+import AppCore
 import AppKit
 import SwiftTerm
 import TestSupport
 import Testing
 
 @testable import TerminalUI
+
+/// With a pasteboard of its own: no test touches that of the user.
+@MainActor func makeEmulator(
+    _ settings: SettingsModel = SettingsModel(), pasteboard: NSPasteboard = .withUniqueName(),
+    confirmPaste: @escaping TerminalEmulator.ConfirmPaste = { _, _, _ in }
+) -> TerminalEmulator {
+    TerminalEmulator(settings: settings, pasteboard: pasteboard, confirmPaste: confirmPaste)
+}
 
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
@@ -22,7 +31,7 @@ struct Unit_App_TerminalEmulator {
 
     @Test("It shows what a program prints, gives it what is typed, and keeps the text after the end")
     func program() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         var status: Int32?
         try emulator.run(sh("echo ready; read line; echo \"got $line\"; exit 3")) { status = $0 }
         try await until("The first line") { text(emulator).contains("ready") }
@@ -36,7 +45,7 @@ struct Unit_App_TerminalEmulator {
 
     @Test("The program follows the size of the view")
     func size() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         try emulator.run(sh("trap 'stty size' WINCH; echo ready; while :; do sleep 0.05; done")) { _ in }
         defer { emulator.end() }
         try await until("The start") { text(emulator).contains("ready") }
@@ -48,7 +57,7 @@ struct Unit_App_TerminalEmulator {
 
     @Test("The program starts with the size that the view has, and a locale with UTF-8")
     func start() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         let (columns, rows) = (emulator.size.columns, emulator.size.rows)
         #expect(emulator.terminal.terminalContentSnapshot(region: .viewport)?.dimensions.cols == columns)
         try emulator.run(sh("stty size; echo \"<$LANG>\"; locale charmap")) { _ in }
@@ -58,13 +67,13 @@ struct Unit_App_TerminalEmulator {
 
     @Test("Option types the characters of the keyboard, and stays Meta for the arrows")
     func option() {
-        let terminal = TerminalEmulator().terminal
+        let terminal = makeEmulator().terminal
         #expect(!terminal.optionAsMetaKey && terminal.optionAsMetaKeyForFunctionalKeys)
     }
 
     @Test("Clearing the scrollback keeps the screen")
     func clear() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         emulator.terminal.feed(text: (0..<500).map { "line \($0)\r\n" }.joined())
         try await until("The lines") { text(emulator).contains("line 499") }
         #expect(text(emulator).contains("line 1\n"))
@@ -74,7 +83,7 @@ struct Unit_App_TerminalEmulator {
 
     @Test("Output from another thread, with every sequence that calls back, reaches the main actor")
     func background() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         try #require(emulator.kittyClipboardCapabilities(source: emulator.terminal).isEmpty)
         let view = emulator.terminal
         await Task.detached {
@@ -91,7 +100,7 @@ struct Unit_App_TerminalEmulator {
 
     @Test("A server neither reads nor writes the clipboard")
     func clipboard() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         // First, so that no sequence below could get to the pasteboard of the user.
         try #require(emulator.kittyClipboardCapabilities(source: emulator.terminal).isEmpty)
         #expect(emulator.clipboardRead(source: emulator.terminal) == nil)
@@ -109,7 +118,7 @@ struct Unit_App_TerminalEmulator {
 
     @Test("Assistive apps get a text area with the text")
     func accessibility() async throws {
-        let emulator = TerminalEmulator()
+        let emulator = makeEmulator()
         emulator.terminal.feed(text: "hello")
         try await until("The text") { text(emulator).hasPrefix("hello") }
         #expect(emulator.view.isAccessibilityElement() && emulator.view.accessibilityRole() == .textArea)

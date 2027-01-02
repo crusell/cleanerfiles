@@ -87,7 +87,7 @@ Its licence text is in the app as `Contents/Resources/SwiftTerm-LICENCE.txt`, pu
 
 A build plugin of SwiftTerm runs a small generator at each build, which writes its version and terminal description as source code.
 
-The view calls its delegate on the main actor, also for output that is fed from another thread. Clipboard access has two ways in: OSC 52, which asks the delegate, and the Kitty protocol (OSC 5522), which uses the general pasteboard unless the delegate says that it has no such capability. Ours refuses both.
+The view calls its delegate on the main actor, also for output that is fed from another thread. Clipboard access has two ways in: OSC 52, which asks the delegate, and the Kitty protocol (OSC 5522), which uses the general pasteboard unless the delegate says that it has no such capability, or writes the content itself. Ours answers no read, and writes text itself if the user allows it.
 
 ## Sources
 
