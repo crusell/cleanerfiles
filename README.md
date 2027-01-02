@@ -21,7 +21,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Design | Done: [architecture](docs/architecture.md), [interface](docs/ui.md), [security](docs/security.md) |
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
-| Archives: listing and reading files in zip, tar and 7z, also zips with a password (no interface yet) | Done |
+| Archives: listing, reading and copying files out of zip, tar and 7z, also zips with a password, also archives on a server (no interface yet) | Done |
 | Saved connections: the Connections window with SFTP, SCP, FTP and FTPS forms, groups, Test Connection, Connect, import and export, and import of the hosts of `~/.ssh/config` | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it, which starts it again after a crash (no interface uses it yet) | Done |

@@ -80,6 +80,26 @@ struct Unit_App_SettingsWindow {
         try await wait("The error") { panel.elements.texts.contains { $0.contains("could not be read") } }
     }
 
+    @Test("The button opens the sheet of the known hosts once, and Done closes it")
+    func manageKnownHosts() async throws {
+        let fixture = try await ConnectionsFixture()
+        fixture.engine.answer = { _ in .knownHosts([]) }
+        let window = NSWindow.neverShown(SettingsTabContent(tab: .connections, windows: fixture.windows))
+        // A sheet needs a window that is on the screen.
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        defer { window.close() }
+        try window.elements.press(button: "Manage Known Hosts…")
+        try await wait("The sheet") { window.attachedSheet?.elements.hasButton("Done") == true }
+        window.attachedSheet?.alphaValue = 0
+        #expect(window.sheets.count == 1)
+        try window.attachedSheet?.elements.press(button: "Done")
+        try await wait("The end of the sheet") { window.sheets.isEmpty }
+        for _ in 0..<50 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(window.sheets.isEmpty)
+    }
+
     @Test("The question names the number of hosts")
     func question() {
         #expect(SettingsTexts.text("knownHosts.confirm \(1)") == "Forget the key of this host?")

@@ -55,6 +55,7 @@ final class EngineSession: Sendable {
                 if state.hasEnded { return false }
                 engine.store(hello)
                 pools.begin(session: session, transport: transport, settings: hello.settings)
+                engine.archives.begin(session: session, prompts: prompts)
                 jobs.begin(hello, session: session, transport: transport)
                 return true
             }
@@ -88,7 +89,7 @@ final class EngineSession: Sendable {
             run(id, reply) { [self] in try await list(location, for: id) }
         case .stat(let location, let followSymlinks):
             run(id, reply) {
-                let fileSystem = try await engine.fileSystem(location.fileSystem)
+                let fileSystem = try await engine.browseFileSystem(location.fileSystem, looksAtServer: false)
                 return .entry(try await fileSystem.stat(location.path, followSymlinks: followSymlinks))
             }
         case .capabilities(let location):
@@ -115,7 +116,7 @@ final class EngineSession: Sendable {
             }
         case .removeFromCache(let location, let purpose, let discardingChanges):
             run(id, reply) {
-                try await engine.cache?.remove(location, for: purpose, discardingChanges: discardingChanges)
+                try await engine.removeFromCache(location, for: purpose, discardingChanges: discardingChanges)
                 return .done
             }
         case .openTerminalInfo: unsupported("openTerminalInfo")
@@ -172,7 +173,7 @@ final class EngineSession: Sendable {
         case .prepareShutdown:
             accept(id, reply) {
                 // The connections that stand are closed after the queue, which may still need them for its end.
-                let closing = pools.beginShutdown()
+                let closing = engine.beginClosingSessions()
                 return jobs.shutDown(andThen: closing)
             }
         }
@@ -189,6 +190,7 @@ final class EngineSession: Sendable {
         // Nothing is added after `hasEnded`.
         engine.plans.removeAll(of: ObjectIdentifier(self))
         engine.pools.detach(session: ObjectIdentifier(self))
+        engine.archives.detach(session: ObjectIdentifier(self))
         engine.jobs.detach(session: ObjectIdentifier(self))
     }
 
@@ -248,7 +250,8 @@ final class EngineSession: Sendable {
     /// Sends each batch as soon as it arrives, so that a folder fills progressively.
     private func list(_ location: Location, for id: RequestID) async throws -> Reply {
         var batchCount = 0
-        for try await batch in try await engine.fileSystem(location.fileSystem).list(location.path) {
+        let fileSystem = try await engine.browseFileSystem(location.fileSystem, looksAtServer: true)
+        for try await batch in fileSystem.list(location.path) {
             for start in stride(from: 0, to: batch.count, by: Self.batchLimit) {
                 try Task.checkCancellation()
                 let entries = Array(batch[start..<min(start + Self.batchLimit, batch.count)])

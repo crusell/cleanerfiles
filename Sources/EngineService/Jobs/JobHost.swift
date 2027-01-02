@@ -341,7 +341,13 @@ final class JobHost: Sendable {
             guard case .jobItems(let page) = try await read({ .jobItems(try await $0.items(of: id, page: 0)) }),
                 let item = page.items.first
             else { throw Self.unknownJob }
-            result = item.state == .done ? .success(()) : .failure(item.lastError ?? Self.notOpen)
+            result =
+                switch item.state {
+                case .done: .success(())
+                // The user can cancel it in the queue.
+                case .cancelled: .failure(VFSError.cancelled)
+                default: .failure(item.lastError ?? Self.notOpen)
+                }
         } catch {
             result = .failure(error)
         }
