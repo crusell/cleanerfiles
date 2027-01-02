@@ -30,7 +30,7 @@ struct ConnectionEditorFooter: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            if editor.draft.protocol.hasForm {
+            if editor.draft.protocol.canBeTested {
                 test
             }
             Spacer()

@@ -284,7 +284,7 @@ struct ConnectionListView: View {
     private var footer: some View {
         HStack(spacing: 12) {
             Menu {
-                ForEach(ConnectionProtocol.withForm, id: \.self) { kind in
+                ForEach(ConnectionProtocol.allCases, id: \.self) { kind in
                     Button(ConnectionEditorTexts.name(kind)) { model.add(kind) }
                 }
                 Divider()

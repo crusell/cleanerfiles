@@ -10,7 +10,7 @@ public enum QuickConnect: Equatable, Sendable {
     case connection(ConnectionSpec)
     /// A URL whose host, port, user or path cannot be used.
     case invalidURL
-    /// A URL of a scheme that no connection has. smb:// too, until M3-T27.
+    /// A URL of a scheme that no connection has.
     case unsupportedScheme
 
     public init(_ text: String) {
@@ -131,6 +131,7 @@ public enum QuickConnect: Equatable, Sendable {
         case "ftps": `protocol` = port == 990 ? .ftpsImplicit : .ftpsExplicit
         case "s3": `protocol` = .s3
         case "https", "http", "davs", "dav": `protocol` = .webdav
+        case "smb": `protocol` = .smb
         default: return .unsupportedScheme
         }
 
@@ -162,7 +163,20 @@ public enum QuickConnect: Equatable, Sendable {
             connection = connection.derivingHost
             guard connection.invalidFields().isEmpty else { return .invalidURL }
             return .connection(connection)
-        case .sftp, .scp, .smb, .ftp: break
+        // The first component is the share, in which the rest is the folder. Split before the "%" escapes are decoded,
+        // so that an escaped "/" stays in the share name, which refuses it.
+        case .smb(var smb):
+            let components = path.dropFirst().split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let share = (components.first.map(String.init) ?? "").removingPercentEncoding,
+                let folder = (components.dropFirst().first.map(String.init) ?? "").removingPercentEncoding
+            else { return .invalidURL }
+            smb.share = share
+            connection.options = .smb(smb)
+            if !folder.isEmpty, folder != "/" { connection.initialPath = "/" + folder }
+            connection = connection.derivingHost
+            guard connection.invalidFields().isEmpty, (try? connection.initialFolder) != nil else { return .invalidURL }
+            return .connection(connection)
+        case .sftp, .scp, .ftp: break
         }
         // An FTP address without a user means an anonymous login.
         if user == nil, var ftp = connection.options.ftp {

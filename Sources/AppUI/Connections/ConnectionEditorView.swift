@@ -102,14 +102,15 @@ struct ConnectionEditorView: View {
     }
 
     @ViewBuilder private var banners: some View {
-        let isEditable = editor.draft.protocol.hasForm
-        if editor.draft.protocol == .scp || !isEditable || editor.couldNotStore {
+        let isMounted = editor.draft.protocol.isMountedBySystem
+        if editor.draft.protocol == .scp || isMounted || editor.couldNotStore {
             Section {
                 if editor.draft.protocol == .scp {
                     banner("connections.editor.banner.scp", symbol: "info.circle")
                 }
-                if !isEditable {
-                    banner("connections.editor.banner.notEditable", symbol: "info.circle")
+                // No password field, and no encryption symbol: the app cannot tell (DS 10.2).
+                if isMounted {
+                    banner("connections.editor.banner.smb", symbol: "info.circle")
                 }
                 if editor.couldNotStore {
                     banner("connections.editor.banner.notStored", symbol: "exclamationmark.triangle.fill")

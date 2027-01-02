@@ -127,7 +127,7 @@ import VFS
 
     /// Does nothing when the editor has values that cannot be tested.
     public func startTest() {
-        guard let editor, editor.draft.protocol.hasForm, editor.isComplete else { return }
+        guard let editor, editor.draft.protocol.canBeTested, editor.isComplete else { return }
         // What `finish` does at once. The test does not have to wait for the saving.
         editor.commitAll()
         test.start(editor.draft)

@@ -36,10 +36,6 @@ extension Unit_App_ConnectionEditor {
 
     @Test("S3 and WebDAV have a form, with their fields in order and a URL in place of host and port")
     func httpForms() {
-        for proto in [ConnectionProtocol.s3, .webdav] {
-            #expect(proto.hasForm && ConnectionProtocol.withForm.contains(proto))
-        }
-        #expect(!ConnectionProtocol.smb.hasForm)
         let head: [Field] = [.name, .protocol, .group]
         let folders: [Field] = [.initialPath, .localFolder, .reconnectAutomatically, .maxTransferSessions]
         #expect(

@@ -128,7 +128,44 @@ struct Unit_App_QuickConnect {
         #expect(QuickConnect(text) == .invalidURL)
     }
 
-    @Test(arguments: ["smb://host/share", "gopher://host", "x-y+z.1://host"])
+    /// macOS mounts the share (local-files.md section 12.1). Without a share it shows the shares of the server.
+    @Test(
+        arguments: [
+            ("smb://example.org", nil, "", nil, nil),
+            ("smb://example.org/", nil, "", nil, nil),
+            ("smb://example.org/Public", nil, "Public", nil, nil),
+            ("smb://example.org/Public/", nil, "Public", nil, nil),
+            ("smb://example.org/Public/Reports/2026", nil, "Public", "/Reports/2026", nil),
+            ("SMB://WORK%3Bjo@example.org:4450/Public", "WORK;jo", "Public", nil, 4450),
+            ("smb://example.org/My%20Share/a%20%25b", nil, "My Share", "/a %b", nil),
+            ("smb://[fd00::1]/Public", nil, "Public", nil, nil),
+        ] as [(String, String?, String, String?, UInt16?)])
+    func anSMBAddressNamesTheShareAndTheFolderInIt(
+        text: String, user: String?, share: String, folder: String?, port: UInt16?
+    ) throws {
+        let connection = try parsed(text)
+
+        var smb = SMBOptions()
+        smb.share = share
+        #expect(connection.protocol == .smb && connection.options == .smb(smb))
+        #expect(connection.host == (text.contains("fd00") ? "fd00::1" : "example.org"))
+        #expect(connection.name == connection.host)
+        #expect(connection.user == user && connection.port == port)
+        #expect(connection.initialPath == folder)
+    }
+
+    @Test func theTypedPasswordOfAnSMBAddressIsDiscarded() throws {
+        let connection = try parsed("smb://jo:\(Self.secret)@example.org/Public")
+        #expect(connection.user == "jo")
+        #expect(!String(reflecting: connection).contains(Self.secret))
+    }
+
+    @Test(arguments: ["smb:///Public", "smb://example.org/a%2Fb", "smb://example.org/../x", "smb://example.org/%zz"])
+    func anSMBAddressWithoutAHostOrWithABadShareIsInvalid(text: String) {
+        #expect(QuickConnect(text) == .invalidURL)
+    }
+
+    @Test(arguments: ["gopher://host", "x-y+z.1://host"])
     func anotherSchemeIsUnsupported(text: String) {
         #expect(QuickConnect(text) == .unsupportedScheme)
     }
@@ -283,7 +320,7 @@ struct Unit_App_QuickConnect {
         #expect(model.choice == .init(connection: choice.connection, isSaved: false, saves: true))
     }
 
-    @Test(arguments: ["sftp://", "smb://host/share"])
+    @Test(arguments: ["sftp://", "gopher://host/share"])
     func aURLThatCannotBeOpenedHasNoChoice(text: String) {
         let saved = saved
         let model = QuickConnectModel(saved: { saved })

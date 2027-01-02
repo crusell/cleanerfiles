@@ -1,15 +1,8 @@
 import VFS
 
 extension ConnectionProtocol {
-    /// The editor has a form for its options. Only these can be added and tested.
-    public var hasForm: Bool {
-        switch self {
-        case .sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav: true
-        case .smb: false
-        }
-    }
-
-    public static var withForm: [ConnectionProtocol] { allCases.filter(\.hasForm) }
+    /// Test Connection would mount an SMB share (ui.md section 7).
+    public var canBeTested: Bool { !isMountedBySystem }
 }
 
 /// The fields of the connection editor in display order (protocols.md sections 2.1, 3.7, 4.7, 6.9, 7.7 and 8.7; ui.md
@@ -17,7 +10,7 @@ extension ConnectionProtocol {
 public enum ConnectionEditorField: String, CaseIterable, Sendable, Identifiable {
     case name, `protocol`, group
     case provider, url, endpoint, region
-    case host, port, user
+    case host, port, share, user
     case authentication, httpAuthentication, anonymous, privateKeyPath, password, passphrase
     case bucket
     case initialPath, localFolder
@@ -40,7 +33,7 @@ public enum ConnectionEditorField: String, CaseIterable, Sendable, Identifiable 
 
     public var control: Control {
         switch self {
-        case .name, .host, .user, .jumpHost, .serverTimeZone, .url, .endpoint, .region, .bucket: .text
+        case .name, .host, .user, .jumpHost, .serverTimeZone, .url, .endpoint, .region, .bucket, .share: .text
         case .port: .integer(1...65535)
         case .maxTransferSessions: .integer(ConnectionSpec.transferSessionRange)
         case .protocol, .group, .authentication, .mode, .encoding, .listCommand, .provider, .httpAuthentication,
@@ -59,7 +52,7 @@ public enum ConnectionEditorField: String, CaseIterable, Sendable, Identifiable 
     public var section: Section {
         switch self {
         case .name, .protocol, .group: .identity
-        case .host, .port, .user, .provider, .url, .endpoint, .region: .server
+        case .host, .port, .share, .user, .provider, .url, .endpoint, .region: .server
         case .authentication, .httpAuthentication, .anonymous, .privateKeyPath, .password, .passphrase:
             .authentication
         case .bucket, .initialPath, .localFolder: .folders
@@ -70,17 +63,20 @@ public enum ConnectionEditorField: String, CaseIterable, Sendable, Identifiable 
         }
     }
 
-    /// In display order, for the options and authentication of this connection. SMB has only the common fields. An
-    /// anonymous login has no user and no password. S3 and WebDAV have a URL instead of host and port.
+    /// In display order, for the options and authentication of this connection. An anonymous login has no user and no
+    /// password. S3 and WebDAV have a URL instead of host and port. macOS mounts an SMB share and asks for its password,
+    /// and nothing of the app reconnects it or opens sessions (ui.md section 7).
     public static func fields(of connection: ConnectionSpec) -> [ConnectionEditorField] {
         let authentication = connection.options.ssh?.authentication
         let ftp = connection.options.ftp
         let (s3, webdav) = (connection.options.s3 != nil, connection.options.webdav != nil)
         let byURL = connection.protocol.isAddressedByURL
+        let bySystem = connection.protocol.isMountedBySystem
         return allCases.filter { field in
             switch field {
-            case .name, .protocol, .group, .initialPath, .localFolder, .reconnectAutomatically, .maxTransferSessions:
-                true
+            case .name, .protocol, .group, .initialPath, .localFolder: true
+            case .reconnectAutomatically, .maxTransferSessions: !bySystem
+            case .share: bySystem
             case .host, .port: !byURL
             case .user: ftp?.anonymous != true
             case .anonymous, .mode, .encoding, .serverTimeZone, .listCommand, .keepAliveDuringTransfers: ftp != nil

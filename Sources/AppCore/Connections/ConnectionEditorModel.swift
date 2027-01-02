@@ -101,6 +101,7 @@ public final class ConnectionEditorModel {
         case .endpoint: spec.options.s3?.effectiveEndpoint ?? ""
         case .region: spec.options.s3?.region ?? ""
         case .bucket: spec.options.s3?.bucket ?? ""
+        case .share: if case .smb(let smb) = spec.options { smb.share } else { "" }
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
             .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers,
             .provider, .httpAuthentication, .pathStyle, .sendACLHeaders, .useSessionToken, .profile:
@@ -131,6 +132,11 @@ public final class ConnectionEditorModel {
         case .endpoint: spec.options.changeS3 { $0.endpoint = text }
         case .region: spec.options.changeS3 { $0.change(region: text) }
         case .bucket: spec.options.changeS3 { $0.bucket = text }
+        case .share:
+            if case .smb(var smb) = spec.options {
+                smb.share = text
+                spec.options = .smb(smb)
+            }
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
             .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers,
             .provider, .httpAuthentication, .pathStyle, .sendACLHeaders, .useSessionToken, .profile:

@@ -1596,13 +1596,6 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
       }
     },
-    "connections.editor.banner.notEditable" : {
-      "comment" : "Connection editor.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The settings of this protocol cannot be edited yet." } }
-      }
-    },
     "connections.editor.banner.notStored" : {
       "comment" : "Connection editor.",
       "extractionState" : "manual",
@@ -1615,6 +1608,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP can’t list folders on its own. Browsing uses the SSH shell; resume is unavailable." } }
+      }
+    },
+    "connections.editor.banner.smb" : {
+      "comment" : "Connection editor: information banner of an SMB connection, which macOS mounts",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "macOS connects to the server and asks for the password." } }
       }
     },
     "connections.editor.banner.unencrypted" : {
@@ -1925,6 +1925,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone" } }
       }
     },
+    "connections.editor.field.share" : {
+      "comment" : "Connection editor: label of the SMB share to open",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Share" } }
+      }
+    },
     "connections.editor.field.url" : {
       "comment" : "Connection editor: label of the address of a WebDAV server",
       "extractionState" : "manual",
@@ -2114,6 +2121,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone must be the identifier of a time zone, such as Europe/Stockholm or UTC" } }
       }
     },
+    "connections.editor.invalid.share" : {
+      "comment" : "Connection editor: the SMB share name is not valid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A share name can’t contain “/” or be “.” or “..”." } }
+      }
+    },
     "connections.editor.invalid.url" : {
       "comment" : "Connection editor: the WebDAV URL is not valid",
       "extractionState" : "manual",
@@ -2196,6 +2210,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needed" } }
+      }
+    },
+    "connections.editor.placeholder.share" : {
+      "comment" : "Connection editor: placeholder of the empty share field of SMB, whose shares macOS then shows",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Choose when connecting" } }
       }
     },
     "connections.editor.placeholder.url" : {

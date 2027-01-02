@@ -135,11 +135,9 @@ struct Unit_App_ConnectionEditorView {
         #expect(screen.texts.contains("Encrypted"))
     }
 
-    @Test("Protocol offers SFTP, SCP, FTP, FTPS, S3 and WebDAV, and SCP has no Ask Each Time")
+    @Test("Protocol offers SFTP, SCP, FTP, FTPS, S3, WebDAV and SMB, and SCP has no Ask Each Time")
     func choices() {
-        let editable: [ConnectionProtocol] = [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav]
-        #expect(ConnectionFieldView.protocols(with: .sftp) == editable)
-        #expect(ConnectionFieldView.protocols(with: .smb) == editable + [.smb])
+        #expect(ConnectionFieldView.protocols == [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav, .smb])
         #expect(ConnectionFieldView.authentications(of: .sftp).count == 4)
         #expect(!ConnectionFieldView.authentications(of: .scp).contains(.askEachTime))
     }
@@ -302,7 +300,7 @@ struct Unit_App_ConnectionEditorView {
         #expect(ConnectionEditorTexts.field(markedBy: .timedOut) == nil)
     }
 
-    @Test("SCP and a protocol without a form have their banner")
+    @Test("SCP and SMB have their banner")
     func protocolBanners() async throws {
         let fixture = try await ConnectionsFixture()
         let scp = try await fixture.editor(connection(.scp, .agent))
@@ -311,10 +309,11 @@ struct Unit_App_ConnectionEditorView {
 
         let other = try await fixture.editor(ConnectionSpec(protocol: .smb, host: "smb.example.org"))
         let screen = EditorScreen(fixture, other)
-        #expect(screen.texts.contains("The settings of this protocol cannot be edited yet."))
+        #expect(screen.texts.contains("macOS connects to the server and asks for the password."))
+        #expect(screen.texts.contains("Share") && !screen.texts.contains("Password"))
         #expect(!screen.texts.contains("Encrypted"))
         #expect(screen.popUps("Protocol") == ["SMB"])
-        // Nothing can be tested without a form, and it has no port of its own.
+        // A test would mount the share. S3 has no port of its own.
         #expect(scpScreen.panel.elements.hasButton("Test Connection"))
         #expect(!screen.panel.elements.hasButton("Test Connection"))
         #expect(ConnectionEditorTexts.placeholder(.port, of: .s3) == nil)

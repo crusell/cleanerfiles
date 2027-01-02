@@ -128,7 +128,8 @@ struct Unit_App_ConnectionEditor {
         }
         // Those of FTP, S3 and WebDAV are in ConnectionEditorFTPTests and ConnectionEditorHTTPTests.
         #expect(
-            texts.count + toggles.count + 3 + Self.ftpFields.count + Self.httpFields.count == Field.allCases.count)
+            texts.count + toggles.count + 3 + Self.ftpFields.count + Self.httpFields.count + Self.smbFields.count
+                == Field.allCases.count)
         #expect(model.draft.protocol == .sftp && model.draft.groupID == nil && model.ssh?.authentication == .agent)
         #expect(model.invalid.isEmpty)
     }
@@ -136,11 +137,13 @@ struct Unit_App_ConnectionEditor {
     @Test("Every stored value of a connection has a field, apart from identity, place, star and sync")
     func everyOption() throws {
         var (ftp, s3, webDAV) = (ConnectionSpec.populated(), ConnectionSpec.populated(), ConnectionSpec.populated())
+        var smb = ConnectionSpec.populated()
+        (smb.protocol, smb.options) = (.smb, .smb(SMBOptions()))
         (ftp.protocol, ftp.options) = (.ftp, .ftp(FTPOptions()))
         (s3.protocol, s3.options) = (.s3, .s3(S3Options()))
         (webDAV.protocol, webDAV.options) = (.webdav, .webdav(WebDAVOptions()))
         var names: Set<String> = ["httpAuthentication"]
-        for spec in [ConnectionSpec.populated(), ftp, s3, webDAV] {
+        for spec in [ConnectionSpec.populated(), ftp, s3, webDAV, smb] {
             let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec))
             var keys = Set(try #require(encoded as? [String: Any]).keys)
             keys.formUnion(try #require((encoded as? [String: Any])?["options"] as? [String: Any]).keys)
@@ -167,7 +170,6 @@ struct Unit_App_ConnectionEditor {
             spec.options = .scp(options.ssh)
             #expect(Field.fields(of: spec) == common + [.authentication] + extra + folders + ssh)
         }
-        #expect(Field.fields(of: ConnectionSpec(protocol: .smb, host: "h")) == common + folders)
     }
 
     // MARK: - Editing

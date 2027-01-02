@@ -113,7 +113,7 @@ struct ConnectionFieldView: View {
             LabeledContent(label) {
                 HStack(spacing: 8) {
                     Picker(label, selection: Binding(get: { editor.draft.protocol }, set: { editor.choose($0) })) {
-                        ForEach(Self.protocols(with: editor.draft.protocol), id: \.self) {
+                        ForEach(Self.protocols, id: \.self) {
                             Text(verbatim: ConnectionEditorTexts.name($0)).tag($0)
                         }
                     }
@@ -203,11 +203,7 @@ struct ConnectionFieldView: View {
         .accessibilityHint(message ?? "")
     }
 
-    /// The protocols that have a form, and the one of an imported record of another kind.
-    static func protocols(with current: ConnectionProtocol) -> [ConnectionProtocol] {
-        let editable = ConnectionProtocol.withForm
-        return editable.contains(current) ? editable : editable + [current]
-    }
+    static var protocols: [ConnectionProtocol] { ConnectionProtocol.allCases }
 
     static func authentications(of protocol: ConnectionProtocol) -> [SSHAuthentication] {
         [.password, .key, .agent, .askEachTime].filter(`protocol`.allows)

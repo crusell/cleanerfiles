@@ -26,7 +26,6 @@ extension Unit_App_ConnectionEditor {
 
     @Test("FTP and both FTPS have a form, with their fields in order", arguments: ftpProtocols)
     func ftpForm(_ protocol: ConnectionProtocol) {
-        #expect(`protocol`.hasForm && ConnectionProtocol.withForm.contains(`protocol`))
         let head: [Field] = [.name, .protocol, .group, .host, .port]
         let folders: [Field] = [.initialPath, .localFolder, .reconnectAutomatically, .maxTransferSessions]
         let options: [Field] = [.mode, .encoding, .serverTimeZone, .listCommand, .keepAliveDuringTransfers]

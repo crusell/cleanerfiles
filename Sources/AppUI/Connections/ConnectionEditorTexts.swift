@@ -53,6 +53,7 @@ enum ConnectionEditorTexts {
         case .region: text("connections.editor.field.region")
         case .httpAuthentication: text("connections.editor.field.httpAuthentication")
         case .bucket: text("connections.editor.field.bucket")
+        case .share: text("connections.editor.field.share")
         case .pathStyle: text("connections.editor.field.pathStyle")
         case .sendACLHeaders: text("connections.editor.field.sendACLHeaders")
         case .useSessionToken: text("connections.editor.field.useSessionToken")
@@ -70,6 +71,7 @@ enum ConnectionEditorTexts {
                 ?? text("connections.editor.placeholder.endpoint")
         case .region where s3 != nil: return text("connections.editor.placeholder.needed")
         case .bucket: return text("connections.editor.placeholder.bucket")
+        case .share: return text("connections.editor.placeholder.share")
         case .url: return text("connections.editor.placeholder.url")
         case .user where connection.protocol.isAddressedByURL:
             return text("connections.editor.placeholder.needed")
@@ -117,6 +119,7 @@ enum ConnectionEditorTexts {
         case .endpoint: text("connections.editor.invalid.endpoint")
         case .region: text("connections.editor.invalid.region")
         case .bucket: text("connections.editor.invalid.bucket")
+        case .share: text("connections.editor.invalid.share")
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
             .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers,
             .provider, .httpAuthentication, .pathStyle, .sendACLHeaders, .useSessionToken, .profile:
