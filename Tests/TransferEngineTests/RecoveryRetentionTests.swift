@@ -198,15 +198,15 @@ struct Unit_Transfer_RecoveryRetention: SchedulerFixtures {
             #expect(
                 try await scene.server.tree("to") == [".X.cfmpart": .file(partial), ".Y.cfmpart": .file(partial)])
             test.time.advance(by: .seconds(10))
-            try await test.queue.addFailedJobs(999)
+            try await test.queue.addFailedJobs(998)
             #expect(try await test.queue.jobIDs().contains(oldest))
 
-            // It is the first to go, but there is no room for it without the oldest either.
+            // It stays although it is the only completed one, because the app still wants its items.
             let completed = try await test.queue.submit(spec(), items: [])
             #expect(await test.queue.wait { (try? $0.jobIDs().contains(oldest)) == false })
             #expect(await isIdle(test))
             #expect(try await test.queue.jobIDs().count == 1000)
-            #expect(try await !test.queue.jobIDs().contains(completed))
+            #expect(try await test.queue.jobIDs().contains(completed))
             #expect(try await test.queue.jobIDs().contains(second))
             #expect(try await scene.server.tree("to") == [".Y.cfmpart": .file(partial)])
             await #expect(throws: JournalError.unknownJob(oldest)) { try await test.queue.retryFailed(oldest) }
@@ -250,9 +250,8 @@ struct Unit_Transfer_RecoveryRetention: SchedulerFixtures {
             try await test.queue.cancel(oldest)
             #expect(await test.queue.wait { $0.runs.isEmpty })
             test.time.advance(by: .seconds(10))
-            try await test.queue.addFailedJobs(1000)
-            let completed = try await test.queue.submit(spec(), items: [])
-            #expect(await test.queue.wait { (try? $0.jobIDs().contains(completed)) == false })
+            try await test.queue.addFailedJobs(999)
+            _ = try await test.queue.submit(spec(), items: [])
             for _ in 0..<1000 { await Task.yield() }
             #expect(try await test.queue.jobIDs().count == 1001)
             #expect(try await test.queue.jobIDs().contains(oldest))

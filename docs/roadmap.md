@@ -1512,7 +1512,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [x] `swift test --filter TransferEngineTests` passes with a test in which a job that failed first is followed by 1,200 completed ones: 1,000 terminal jobs are left, the failed one is among them with its partial data, and Retry resumes it.
   - [x] With more than 1,000 jobs that did not complete, the oldest of them leave, so the limit holds.
-- **Result**: Done on 2027-01-02. When 1,000 jobs that did not complete are kept, a job that completes leaves the history at once.
+- **Result**: Done on 2027-01-02. The 100 jobs that ended last are kept in any state, because Undo reads the items of a job that has just completed.
 - **Out of scope**: Another limit; one job for all items of a drag.
 
 #### M3-T30: What the fault tests of FTP have shown about the queue and the pool
