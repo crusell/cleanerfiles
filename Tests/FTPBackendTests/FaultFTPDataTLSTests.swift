@@ -64,12 +64,13 @@ struct Fault_FTP_DataTLS {
         #expect(result.state == .completed)
     }
 
-    /// The `STOR` has made an empty temporary file. The connection was lost before the queue could note it, so the next run
-    /// takes it for the file of somebody else and asks (transfers.md section 7.2).
-    @Test func anUploadAsksAfterAReset() async throws {
+    /// The `STOR` has made an empty temporary file and its answer was lost. The next run takes that for its own and does not
+    /// ask (transfers.md section 7.2).
+    @Test func anUploadGoesOnAfterAReset() async throws {
         let result = try await copy(fromMemory: true, onOpen: Self.resetData)
         #expect(result.errors == [.connectionLost])
-        #expect(result.question == .partialExists)
+        #expect(result.question == nil)
+        #expect(result.state == .completed)
     }
 
     private static func resetData() async throws {

@@ -1516,13 +1516,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M3-T30: What the fault tests of FTP have shown about the queue and the pool
 
-- **Goal**: A copy that is shorter than its source is found on every backend, and a lost connection costs no needless question or attempt.
-- **Modules and files**: `Sources/TransferEngine/Execution/`; `Sources/EngineService/Pool/`; `Tests/TransferEngineTests/`, `Tests/EngineServiceTests/`, `Tests/FTPBackendTests/FaultFTPDataTLSTests.swift`; `docs/transfers.md`, `docs/protocols.md` section 2.3.
+- **Goal**: A copy that is shorter than its source is found on every backend, and a lost connection costs no needless attempt.
+- **Modules and files**: `Sources/TransferEngine/Execution/`; `Sources/EngineService/Pool/`; `Tests/TransferEngineTests/`, `Tests/EngineServiceTests/`; `docs/transfers.md`, `docs/protocols.md` section 2.3.
 - **Depends on**: M5-T12.
-- **Read first**: `transfers.md` sections 5, 7.2, 8 and 9; `protocols.md` section 2.3.
+- **Read first**: `transfers.md` sections 5, 8 and 9; `protocols.md` section 2.3.
 - **Acceptance criteria**:
   - [ ] The verification level `size` compares the finished file also with the size that the source reported, not only with the bytes read: a source that ends early fails the item, and a source that has grown or has no known size does not.
-  - [ ] An upload that is lost right after its temporary file was made starts again without the question `partialExists` when that file is empty and has the name that this item gave it. `Fault_FTP_DataTLS.anUploadAsksAfterAReset` is changed to show this. A foreign temporary file still raises the question.
   - [ ] The pool does not give out an FTP session again that is known to be lost, as after a `522` or after `serverBusy` for a passive port. `Fault_FTP_Pool` then counts one failed attempt instead of two.
 - **Out of scope**: Watching an idle session for its loss.
 
@@ -1973,9 +1972,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M5-T09, M3-T19.
 - **Read first**: `protocols.md` sections 2.2 (URL schemes), 6.6 and 6.9; `security.md` sections 5.5, 7.4 and 15; `ui.md` sections 7 and 8; DS 10.2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` covers every FTP option of `protocols.md` section 6.9 with its default; `ftps://` with port 990 selects implicit FTPS in quick connect.
+  - [x] `swift test --filter 'Unit_App_ConnectionEditor'` covers every FTP option of `protocols.md` section 6.9 with its default; `ftps://` with port 990 selects implicit FTPS in quick connect.
   - [x] `swift test --filter 'Unit_App_UnencryptedWarning'` passes: the warning precedes the first password for plain FTP; the acknowledgement is stored with the connection and is not exported; anonymous FTP shows only the indicator; the indicator cannot be dismissed.
-  - [ ] `swift test --filter 'Integration_FTP_Pool'` passes: three transfer sessions log in without a new `needCredential`; idle sessions send `NOOP` at the injected keep-alive interval; after `disconnected` the engine holds no password (test hook).
+  - [x] `swift test --filter 'Integration_FTP_Pool'` passes: three transfer sessions log in without a new `needCredential`; idle sessions send `NOOP` at the injected keep-alive interval; after `disconnected` the engine holds no password (test hook).
   - [ ] Manual check: the milestone's exit check with `ftpes://127.0.0.1:2127`.
 - **Note from `M3-T10`**: The pool gives its one browse session to all requests at the same time and does not look at `maxConcurrentOperations`. For FTP that relies on `FTPSession`, which queues commands and sends one at a time, so a long listing holds up a `stat`. Test it through the pool with a listing and a `stat` at once.
 - **Note from `M5-T05`**: the listing parser takes a `String.Encoding` and a `TimeZone`; map the values of `ftp.encoding` and `ftp.serverTimeZone` to them.
@@ -1984,7 +1983,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Note from `M2-T13`**: a copy from one folder to another of the same connection fails with `unsupported`, because a run opens one session per file system and an FTP session cannot read and write at the same time. Open a second session for it and count a second transfer slot, also where the connection has only one slot. The same holds for legacy SCP.
 - **Note from `M3-T19`**: Test Connection is offered only for protocols with a form (`ConnectionProtocol.hasForm` in `Sources/AppCore/Connections/ConnectionEditorField.swift`), because the editor cannot show the options of any other. The Connections window shows the certificate question of its own test, in the sheet that the main windows use (`PromptSheetPresenter`), so FTPS needs only its form and its value in `hasForm`. The port placeholder 22 is for SFTP and SCP only; FTP and FTPS have none yet.
 - **Done**: `FTPOptions` in `VFS`, the FTP form with its banner, the warning sheet, the indicator in the path bar, `FTPLinks` and `FTPLink` in the pool, and a second session for a copy within one connection. The indicator gets its fact from `ConnectionSpec.isUnencrypted` of the spec that the app asked the engine to connect; the engine does not report it.
-- **What is left**: `Integration_FTP_Pool` has not run against `vsftpd-tls12`; `Unit_Engine_FTPPool` proves the same rules against a server in the test process. `ftps://` with port 990 is chosen by the URL parser of quick connect (`M3-T20`); here only the connection that it has to make is tested. At the screen nothing was looked at: the sheet, the banner and the indicator in light, dark and with Increase Contrast, and VoiceOver. Linux has not run.
+- **What is left**: `ftps://` with port 990 is chosen by the URL parser of quick connect and tested in `Unit_App_QuickConnect` (`M3-T20`). At the screen nothing was looked at: the sheet, the banner and the indicator in light, dark and with Increase Contrast, and VoiceOver. Linux has not run.
 - **Limit**: a server that allows a user only two control connections refuses the second session of a copy within the connection, and the copy fails at once with `unsupported`. For the next minute no further login is tried for such a copy.
 - **Note from `M4-T03`**: a sync looks at each item again with `stat` and compares it with the listing. Without `MLST` the listing has the time of `LIST` without a zone and `stat` that of `MDTM` in UTC, so on a server that does not list in UTC every file is skipped as `changedSinceComparison` unless `ftp.serverTimeZone` is right. Settle this, and add an integration test of a one-way sync from and to a server with `MLSD` and one with only `LIST`.
 - **Out of scope**: Client certificates, proxies, ASCII mode, FXP (deferred).
