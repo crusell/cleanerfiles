@@ -71,6 +71,8 @@ git clone https://github.com/crusell/cleanerfiles.git && cd cleanerfiles
 scripts/bundle.sh && open build/CleanerFiles.app
 ```
 
+An app built like this cannot remember passwords and asks for them each time. For that macOS wants a provisioning profile of the team that signs the app; `PROVISIONING_PROFILE=<file> scripts/bundle.sh` embeds it. The identifiers in `scripts/Entitlements/CleanerFiles-profile.entitlements` and the access group in `CredentialStore.swift` are those of this project's team.
+
 Both panes show the home folder. To start in other folders:
 
 ```bash

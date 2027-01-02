@@ -18,6 +18,15 @@ struct Unit_Security_BundleScript {
         #expect(result.output.contains("BUNDLE_APP"))
     }
 
+    /// Before anything is built. An ad hoc signature with the entitlement would keep the app from starting.
+    @Test(arguments: [("-", "/dev/null", "needs a real identity"), ("No Such Identity", "/nowhere", "is not a file")])
+    func refusesAProfileItCannotUse(identity: String, profile: String, message: String) throws {
+        let result = try run(
+            Self.script, environment: ["CODESIGN_IDENTITY": identity, "PROVISIONING_PROFILE": profile])
+        #expect(result.status == 2)
+        #expect(result.output.contains(message), "\(result.output)")
+    }
+
     /// The script unsets the flag itself, so here a stand-in for `swift` gives it executables that have it anyway.
     @Test func refusesExecutablesBuiltWithTheFlag() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "cfm-\(UUID().uuidString)")
@@ -70,7 +79,7 @@ struct Unit_Security_BundleScript {
         #expect(
             result.resources == [
                 "AppIcon.icns", "CleanerFiles_AppUI.bundle", "CleanerFiles_PaneUI.bundle",
-                "swift-nio-ssl_NIOSSL.bundle", "swift-nio_NIOPosix.bundle",
+                "SwiftTerm-LICENCE.txt", "swift-nio-ssl_NIOSSL.bundle", "swift-nio_NIOPosix.bundle",
             ])
     }
 

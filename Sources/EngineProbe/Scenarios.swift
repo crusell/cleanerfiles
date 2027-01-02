@@ -1,5 +1,6 @@
 #if DEBUG
     import AppCore
+    import Credentials
     import EngineClient
     import EngineProtocol
     import Foundation
@@ -64,6 +65,8 @@
                 try await Jobs.list(hello, jobs: jobs, sources: sources)
             case .syncPlan:
                 try await Sync.plan(hello)
+            case .keychain(let account):
+                try Reporter.line("keychain", ["message": await KeychainCheck.lookUp(account)])
             }
         }
 

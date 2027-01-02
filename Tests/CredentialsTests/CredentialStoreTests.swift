@@ -163,7 +163,8 @@ struct Unit_App_CredentialsLifecycle {
         #expect(saved[kSecAttrDescription as String] as? String == "SFTP password")
         #expect(saved[synchronizableKey] as? Bool == false)
         #expect(
-            saved[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+            saved[kSecAttrAccessible as String] as? String
+                == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     }
 
     /// Also the row of a rejected secret: only a save replaces it.
@@ -181,7 +182,8 @@ struct Unit_App_CredentialsLifecycle {
         #expect(saved[kSecAttrLabel as String] as? String == "CleanerFiles: Renamed")
         #expect(saved[kSecAttrDescription as String] as? String == "FTP password")
         #expect(
-            saved[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+            saved[kSecAttrAccessible as String] as? String
+                == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     }
 
     @Test func deletingAConnectionRemovesAllItsItemsOnly() async throws {
