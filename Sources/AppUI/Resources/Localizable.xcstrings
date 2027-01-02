@@ -5194,6 +5194,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "When CleanerFiles quits" } }
       }
     },
+    "settings.confirmsTerminalPaste" : {
+      "comment" : "Setting of the terminal",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ask before pasting several lines" } }
+      }
+    },
+    "settings.confirmsTerminalPaste.detail" : {
+      "comment" : "Below the setting Ask before pasting several lines",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A shell can run each line as a command at once." } }
+      }
+    },
     "settings.density" : {
       "comment" : "Setting: how tightly the rows of a list are packed.",
       "extractionState" : "manual",
@@ -5404,6 +5418,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Files transferred at the same time" } }
       }
     },
+    "settings.serversWriteClipboard" : {
+      "comment" : "Setting of the terminal",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Allow servers to write to the clipboard" } }
+      }
+    },
+    "settings.serversWriteClipboard.detail" : {
+      "comment" : "Below the setting Allow servers to write to the clipboard",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Programs in the terminal can then replace what you have copied. They can never read it." } }
+      }
+    },
     "settings.showsHiddenFiles" : {
       "comment" : "Setting with a switch.",
       "extractionState" : "manual",
@@ -5500,6 +5528,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Shortcuts" } }
+      }
+    },
+    "settings.tab.terminal" : {
+      "comment" : "Tab of the Settings window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Terminal" } }
       }
     },
     "settings.tab.transfers" : {
@@ -6041,6 +6076,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server didn’t open the session, or the connection was lost." } }
       }
     },
+    "terminal.follow" : {
+      "comment" : "Checkbox in the header of the terminal: the shell goes to each folder that the active pane shows",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Follow active pane" } }
+      }
+    },
+    "terminal.follow.help" : {
+      "comment" : "Tooltip of Follow active pane",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "When the active pane shows another folder of this server, the terminal goes there too, unless a command is running." } }
+      }
+    },
+    "terminal.follow.unavailable" : {
+      "comment" : "Tooltip of Follow active pane while it is disabled",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs a shell that reports its prompts (shell integration). The shell of this session has not done so." } }
+      }
+    },
     "terminal.new" : {
       "comment" : "Label of the button that opens another terminal session in the folder of the active pane.",
       "extractionState" : "manual",
@@ -6060,6 +6116,34 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Terminal for “%@”" } }
+      }
+    },
+    "terminal.paste.cancel" : {
+      "comment" : "Button that does not paste",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "terminal.paste.confirm" : {
+      "comment" : "Button that pastes several lines into the terminal",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paste" } }
+      }
+    },
+    "terminal.paste.text" : {
+      "comment" : "Alert before several lines are pasted into the terminal",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The shell can run each line as a command at once." } }
+      }
+    },
+    "terminal.paste.title %lld" : {
+      "comment" : "Alert before several lines are pasted into the terminal. The number of lines, two or more",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paste %lld lines into the terminal?" } }
       }
     },
     "terminal.reconnect" : {

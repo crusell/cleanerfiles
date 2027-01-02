@@ -21,10 +21,7 @@ struct TerminalPanel: View {
                     TerminalRepresentable(
                         screen, label: String(localized: "terminal.title", bundle: .module),
                         hasFocus: window.bottomPanelHasFocus,
-                        isReserved: { [weak window] event in
-                            guard let chord = KeyChord(event) else { return false }
-                            return window?.settings.shortcuts.chords(for: .showTerminal).contains(chord) == true
-                        },
+                        route: { [weak window] in window?.route($0) ?? .terminal },
                         onFocusChange: { [weak window] in window?.bottomPanelHasFocus = $0 }
                     )
                     .padding(.horizontal, 12)
@@ -45,6 +42,21 @@ struct TerminalPanel: View {
     }
 }
 
+extension WindowModel {
+    /// Show Terminal leaves the terminal, and the keys of the tabs change between its sessions.
+    fileprivate func route(_ event: NSEvent) -> TerminalKey {
+        guard let chord = KeyChord(event) else { return .terminal }
+        func isChord(of command: Command) -> Bool { settings.shortcuts.chords(for: command).contains(chord) }
+        if isChord(of: .showTerminal) { return .menu }
+        // With ⌘ it belongs to the menus.
+        guard !chord.modifiers.contains(.command) else { return .terminal }
+        let step = isChord(of: .showNextTab) ? 1 : isChord(of: .showPreviousTab) ? -1 : 0
+        guard step != 0 else { return .terminal }
+        showTerminalSession(by: step)
+        return .done
+    }
+}
+
 private struct TerminalHeader: View {
     let window: WindowModel
 
@@ -59,6 +71,7 @@ private struct TerminalHeader: View {
             }
             Spacer(minLength: 0)
             if let terminals = window.terminals, let session = window.terminal {
+                FollowToggle(session: session)
                 let sessions = terminals.sessions(in: window.id)
                 if sessions.count > 1 { picker(of: sessions, in: terminals, shown: session) }
                 button("terminal.close", "trash") { window.closeTerminal() }
@@ -106,6 +119,19 @@ private struct TerminalHeader: View {
         }
         .buttonStyle(.borderless)
         .help(Text(title, bundle: .module))
+    }
+}
+
+private struct FollowToggle: View {
+    @Bindable var session: TerminalSession
+
+    private var isPossible: Bool { session.hasShellIntegration && session.state == .running }
+
+    var body: some View {
+        Toggle(isOn: $session.followsPane) { Text("terminal.follow", bundle: .module) }
+            .toggleStyle(.checkbox)
+            .disabled(!isPossible)
+            .help(Text(isPossible ? "terminal.follow.help" : "terminal.follow.unavailable", bundle: .module))
     }
 }
 

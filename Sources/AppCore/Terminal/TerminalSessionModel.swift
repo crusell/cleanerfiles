@@ -42,6 +42,13 @@ import VFS
 
     public func show(_ session: TerminalSession) { shown[session.window] = session.id }
 
+    /// The active pane of the window shows this folder.
+    func paneShows(_ location: Location, in window: WindowID) {
+        for session in sessions(in: window) where location.fileSystem == .connection(session.connection) {
+            session.follow(to: location.path)
+        }
+    }
+
     /// The window shows it. Nothing happens if the connection is not known.
     func open(_ connection: ConnectionID, in folder: VFSPath, window: WindowID) {
         guard let spec = remote.connection(connection) else { return }

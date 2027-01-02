@@ -65,7 +65,9 @@ struct Unit_App_Help {
         window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
         window.inspector = InspectorModel(window: window, services: .system, connections: nil)
         var paths: Set<String> = []
-        window.terminals = TerminalSessionModel(remote: window.remote!) { TerminalEmulator() }
+        window.terminals = TerminalSessionModel(remote: window.remote!) {
+            TerminalEmulator(settings: SettingsModel(), pasteboard: .withUniqueName()) { _, _, _ in }
+        }
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
             func add(_ command: Command, _ parents: [String]) {

@@ -33,7 +33,8 @@ final class Unit_App_Settings {
             "\(model.emphasisesActivePane)", "\(model.showsTabBar)", "\(model.springLoadingDelay as Int?)",
             "\(model.whenFileExists)", "\(model.transferSessions)", "\(model.verifiesUploads)",
             "\(model.preservesModified)", "\(model.preservesPermissions)", "\(model.warnsBeforeUnencrypted)",
-            "\(model.editor as EditorApp?)", "\(model.engine)",
+            "\(model.editor as EditorApp?)", "\(model.engine)", "\(model.confirmsTerminalPaste)",
+            "\(model.serversWriteClipboard)",
         ]
     }
 
@@ -66,6 +67,8 @@ final class Unit_App_Settings {
         settings.engine.keepAliveSeconds = 60
         settings.engine.reconnectAttempts = 0
         settings.engine.idleDisconnectSeconds = nil
+        settings.confirmsTerminalPaste = false
+        settings.serversWriteClipboard = true
     }
 
     // MARK: - The values
@@ -81,6 +84,7 @@ final class Unit_App_Settings {
         #expect(!settings.verifiesUploads && settings.preservesModified && !settings.preservesPermissions)
         #expect(settings.warnsBeforeUnencrypted && settings.editor == nil)
         #expect(settings.engine == EngineSettings())
+        #expect(settings.confirmsTerminalPaste && !settings.serversWriteClipboard)
     }
 
     @Test("Every setting is stored when it changes and is there in the next run")
@@ -98,7 +102,7 @@ final class Unit_App_Settings {
         let standard = values(settings)
         changeAll()
         let names = defaults.persistentDomain(forName: suite)?.keys.sorted() ?? []
-        #expect(names.count == 27)
+        #expect(names.count == 29)
         for name in names { defaults.set(["no such value"], forKey: name) }
         #expect(values(SettingsModel(defaults)) == standard)
         for name in names { defaults.set(-1, forKey: name) }

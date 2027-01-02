@@ -23,7 +23,7 @@ struct Unit_App_SettingsWindow {
             .general: "New windows open with", .appearance: "Emphasise the active pane",
             .panes: "Always show tab bar", .transfers: "When a file exists", .connections: "Unknown host keys",
             .editing: "Edit files with",
-            .shortcuts: "Preset",
+            .terminal: "Allow servers to write to the clipboard", .shortcuts: "Preset",
         ]
         for tab in SettingsWindow.Tab.allCases {
             let texts = texts(tab, fixture)

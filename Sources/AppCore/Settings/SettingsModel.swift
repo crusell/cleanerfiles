@@ -77,6 +77,13 @@ import Observation
     /// The app for Edit in External Editor. nil for the one that edits files of the kind by default.
     public var editor: EditorApp? { didSet { store(editor, .editor) } }
 
+    // MARK: - Terminal
+
+    /// Before a text of more than one line is pasted.
+    public var confirmsTerminalPaste: Bool { didSet { store(confirmsTerminalPaste, .confirmsTerminalPaste) } }
+    /// Whether a server may put text on the clipboard. None can read it (security.md section 15).
+    public var serversWriteClipboard: Bool { didSet { store(serversWriteClipboard, .serversWriteClipboard) } }
+
     // MARK: - Shortcuts
 
     public var shortcutPreset: ShortcutPreset {
@@ -119,6 +126,8 @@ import Observation
         preservesPermissions = value(.preservesPermissions)
         warnsBeforeUnencrypted = value(.warnsBeforeUnencrypted)
         editor = value(.editor)
+        confirmsTerminalPaste = value(.confirmsTerminalPaste)
+        serversWriteClipboard = value(.serversWriteClipboard)
         let (preset, overrides) = (value(.shortcutPreset), value(.shortcutOverrides))
         shortcutPreset = preset
         shortcutOverrides = overrides
@@ -151,6 +160,8 @@ extension SettingKey where Value == Bool {
     static var preservesModified: Self { Self("transfers.preservesModified", true) }
     static var preservesPermissions: Self { Self("transfers.preservesPermissions", false) }
     static var warnsBeforeUnencrypted: Self { Self("connections.warnsBeforeUnencrypted", true) }
+    static var confirmsTerminalPaste: Self { Self("terminal.confirmsPaste", true) }
+    static var serversWriteClipboard: Self { Self("terminal.serversWriteClipboard", false) }
     static var resumesInterruptedTransfers: Self { Self("transfers.resumesInterrupted", true) }
     static var quarantinesDownloads: Self { Self("transfers.quarantinesDownloads", true) }
 }

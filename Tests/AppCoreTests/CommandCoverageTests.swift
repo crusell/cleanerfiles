@@ -99,6 +99,8 @@ private let all: [Command] = {
 private final class NoScreen: TerminalScreen {
     func run(_ arguments: [[UInt8]], onEnd: @escaping @MainActor (Int32) -> Void) {}
     func end() {}
+    var onPrompt: (@MainActor (Bool) -> Void)?
+    func enter(_ line: [UInt8]) -> Bool { false }
 }
 
 /// A window on /left, where "a" is selected, and /right, with one tab more in the first pane, as the app builds it.

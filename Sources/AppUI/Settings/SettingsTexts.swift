@@ -13,6 +13,7 @@ enum SettingsTexts {
         case .transfers: text("settings.tab.transfers")
         case .connections: text("settings.tab.connections")
         case .editing: text("settings.tab.editing")
+        case .terminal: text("settings.tab.terminal")
         case .shortcuts: text("settings.tab.shortcuts")
         }
     }

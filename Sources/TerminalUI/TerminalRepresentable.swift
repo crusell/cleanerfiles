@@ -8,22 +8,43 @@ import SwiftUI
     /// Called when the view gets the keyboard and when it loses it.
     var onFocusChange: (@MainActor (Bool) -> Void)? { get set }
     func clearScrollback()
+    /// Shows the field to search what the view has shown.
+    func find()
 }
 
-/// Gives the keys to the terminal in it while that has the focus, before the menus get them: all without ⌘, and ⌘K.
+/// Who gets a key that is pressed in the terminal.
+public enum TerminalKey {
+    case terminal, menu
+    /// It has been dealt with.
+    case done
+}
+
+/// Gives the keys to the terminal in it while that has the focus, before the menus get them: all without ⌘, and ⌘K and
+/// ⌘F.
 final class TerminalContainer: NSView {
     var screen: (any TerminalHosting)?
-    /// The chords of Show Terminal, which leave the terminal.
-    var isReserved: @MainActor (NSEvent) -> Bool = { _ in false }
+    var route: @MainActor (NSEvent) -> TerminalKey = { _ in .terminal }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard let screen, event.type == .keyDown, window?.firstResponder === screen.view, !isReserved(event) else {
-            return super.performKeyEquivalent(with: event)
-        }
+        // The field of the search is in the view too.
+        guard let screen, event.type == .keyDown, let responder = window?.firstResponder as? NSView,
+            responder.isDescendant(of: screen.view)
+        else { return super.performKeyEquivalent(with: event) }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let key = event.characters(byApplyingModifiers: .command)?.lowercased()
+        if modifiers == .command, key == "f" {
+            screen.find()
+            return true
+        }
+        guard responder === screen.view else { return super.performKeyEquivalent(with: event) }
+        switch route(event) {
+        case .terminal: break
+        case .menu: return super.performKeyEquivalent(with: event)
+        case .done: return true
+        }
         if !modifiers.contains(.command) {
             screen.view.keyDown(with: event)
-        } else if modifiers == .command, event.characters(byApplyingModifiers: .command)?.lowercased() == "k" {
+        } else if modifiers == .command, key == "k" {
             screen.clearScrollback()
         } else {
             return super.performKeyEquivalent(with: event)
@@ -37,17 +58,17 @@ public struct TerminalRepresentable: NSViewRepresentable {
     private let screen: any TerminalHosting
     private let label: String
     private let hasFocus: Bool
-    private let isReserved: @MainActor (NSEvent) -> Bool
+    private let route: @MainActor (NSEvent) -> TerminalKey
     private let onFocusChange: @MainActor (Bool) -> Void
 
-    /// `label` is for assistive apps. The keys that are reserved do not go to the program.
+    /// `label` is for assistive apps.
     public init(
         _ screen: any TerminalHosting, label: String, hasFocus: Bool,
-        isReserved: @escaping @MainActor (NSEvent) -> Bool, onFocusChange: @escaping @MainActor (Bool) -> Void
+        route: @escaping @MainActor (NSEvent) -> TerminalKey, onFocusChange: @escaping @MainActor (Bool) -> Void
     ) {
         self.screen = screen
         self.label = label
-        self.isReserved = isReserved
+        self.route = route
         self.hasFocus = hasFocus
         self.onFocusChange = onFocusChange
     }
@@ -66,7 +87,7 @@ public struct TerminalRepresentable: NSViewRepresentable {
         let view = screen.view
         view.setAccessibilityLabel(label)
         (container as? TerminalContainer)?.screen = screen
-        (container as? TerminalContainer)?.isReserved = isReserved
+        (container as? TerminalContainer)?.route = route
         if coordinator.shown !== view {
             // The one that leaves says nothing about the focus, which stays in the panel.
             coordinator.shown?.removeFromSuperview()
