@@ -20,6 +20,12 @@ import VFS
         (options.cols, options.rows) = (size.columns, size.rows)
         options.scrollback = 10_000
         options.termName = "xterm-256color"
+        // No inline images (security.md section 15): Kitty's, those of OSC 1337, and sixels, which have only the limit of
+        // what is shown.
+        options.kittyGraphics.storageLimitBytesPerScreen = 0
+        options.inlineImages.maximumPixelDimension = 0
+        options.inlineImages.maximumDisplayDimension = 0
+        options.enableSixelReported = false
         options.cursorStyle = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .steadyBlock : .blinkBlock
         terminal = EmulatorView(
             // Without a frame it has the size of the options, until the panel gives it one.
