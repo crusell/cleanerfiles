@@ -4,6 +4,8 @@
 
 Accepted, 2026-12-28. The Finder Sync part is pending spike S7 (Finder Sync reliability on macOS 27 and the extension sandbox requirement).
 
+Amended 2027-01-02 (product owner): both extensions, and the URL scheme that serves them, come in release 2. Their scope does not change. Release 1 offers "Open in CleanerFiles" as a Finder service of the main app (roadmap task `M2-T29`).
+
 ## Context
 
 Two related questions needed an answer for v1.

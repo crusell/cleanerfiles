@@ -64,9 +64,9 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | M5 FTP and FTPS | FTP, explicit FTPS and implicit FTPS connections browse and transfer, with TLS session reuse on data connections and the certificate trust sheet. | 13 |
 | M6 S3 and WebDAV | S3 (AWS and compatibles) and WebDAV connections browse and transfer; S3 multipart uploads resume. | 14 |
 | M7 Archives, terminal, legacy SCP | Archives open as read-only folders; an SSH terminal opens in the bottom panel; servers without SFTP work in limited SCP mode. | 11 |
-| M8 iCloud sync and extensions | Connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app; the ten UI smoke tests run. | 9 |
+| M8 iCloud sync and extensions | Release 1: passwords are kept in the Keychain; the ten UI smoke tests run (`M8-T08` to `M8-T10`). Release 2: connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app (`M8-T01` to `M8-T07`). | 10 |
 | M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 13 |
-| Total | | 159 |
+| Total | | 160 |
 
 ```mermaid
 flowchart TD
@@ -107,7 +107,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
 | S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; `M6-T07` tried AWS and B2; open for R2 and a session token at AWS. S11 passed |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
-| S6, S7 | M8 | milestones 1 to 3 are built | Not started |
+| S6, S7 | `M8-T01` to `M8-T07` (release 2) | release 1 is built | S6: the development round passed, the Developer ID round is open. S7 not started |
 
 ## 3. Task template
 
@@ -2421,6 +2421,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 ## Milestone 8: iCloud sync and extensions
 
+**Two releases (product owner, 2027-01-02; section 6, Q17).** `M8-T01` to `M8-T07` belong to release 2 and block nothing in release 1. Release 1 has `M8-T08` without the extensions, `M8-T09` and `M8-T10`. Of the exit criteria below, release 1 needs the UI smoke tests only.
+
 **Goal.** Synchronise connections, favourites and sync presets through the user's CloudKit private database and their secrets through iCloud Keychain, and add the `cleanerfiles` URL scheme with the Share extension and, if spike S7 passed, the Finder Sync extension. This milestone uses the identifiers of `architecture.md` section 1.1 and needs a Developer ID provisioning profile, which the product owner creates for team `W6GD3S4634`. It also introduces the only Xcode project, `Extensions/CleanerFilesExtensions.xcodeproj` (`M8-T08`, which is built before `M8-T06` and `M8-T07` although it is numbered after them), and with it the ten UI smoke tests (`M8-T09`). Its two-Mac checks use the second Mac that the product owner provides (section 6, Q8).
 
 **Exit criteria.**
@@ -2432,6 +2434,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - [ ] Manual check: sharing a file from Finder's share sheet to "Send to CleanerFiles" opens the Send sheet in the app.
 
 #### M8-T01: CloudKit synchronisation of the connection store
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: Connections with "Sync with iCloud" on, and the groups, favourite folders and sync presets that belong to them, are mirrored to the CloudKit private database and back.
 - **Modules and files**: `Sources/ConnectionStore/Sync/` (the sync interface left by `M3-T09`; its CloudKit implementation with `CKSyncEngine`, or the operation-based fallback if S6 chose it, the custom zone `Connections`, the four record types with the fields of `security.md` section 12.1, `cloud-state.json`, sending 2 s after the last edit, fetch on launch, on wake, on activation and on push; the fake backend from `M0-S6` behind the same interface; the rule that decides which groups, favourites and presets sync); `Tests/ConnectionStoreTests/` (adopts the CloudKit fake test from `M0-S6`).
@@ -2446,6 +2450,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T02: Sync conflicts, deletions and account changes
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: Concurrent edits, deletions and iCloud account changes are handled predictably and without data loss on the local Mac.
 - **Modules and files**: `Sources/ConnectionStore/Sync/` (conflict rule, tombstones, zone-deleted and account-changed handling, quota and network errors as a visible sync state); `Tests/ConnectionStoreTests/`.
 - **Depends on**: M8-T01.
@@ -2458,6 +2464,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: Field-level merging (not in v1).
 
 #### M8-T03: Synchronizable Keychain items
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: Secrets of synced connections are stored as synchronizable Keychain items and follow the documented lifecycle when sync is turned on or off.
 - **Modules and files**: `Sources/Credentials/` (synchronizable variants of the item operations, conversion between local and synchronizable items, the rules for sync on, sync off and connection deletion); `Tests/CredentialsTests/`.
@@ -2472,6 +2480,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T04: iCloud settings, entitlements and provisioning
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: The app is signed with the iCloud, push and keychain entitlements, and the user can turn sync on per connection and see its state.
 - **Modules and files**: `scripts/Entitlements/` (entitlement files per signed item as in `security.md` section 13, with the CloudKit container `iCloud.org.crusell.cleanerfiles` and the keychain access group `W6GD3S4634.org.crusell.cleanerfiles`; push registration); `scripts/embedded.provisionprofile` (the Developer ID provisioning profile) and the step in `scripts/bundle.sh` that copies it to `Contents/embedded.provisionprofile` when the file is present and the identity is not ad hoc; `scripts/check-entitlements` and `scripts/Entitlements/allowlist.json` from `M1-T02`, extended with the iCloud, push and keychain entries; `Sources/AppUI/` ("Sync with iCloud" switch in the editor's iCloud section, the iCloud group in the Connections tab of Settings with account state and sync state, `ui.md` sections 7 and 9.9); `Tests/AppCoreTests/`; `Tests/EngineClientTests/` and `Sources/EngineProbe/` (the keychain test).
 - **Depends on**: M8-T02, M8-T03, M4-T12, M0-S6 (its signing checklist says how the script embeds the profile). The product owner provides the provisioning profile.
@@ -2484,6 +2494,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: The release signing pipeline (`M9-T08`).
 
 #### M8-T05: The `cleanerfiles` URL scheme and handoff files
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: The app handles `cleanerfiles://open` and `cleanerfiles://send`, and reads handoff files from the app group container safely.
 - **Modules and files**: `Sources/AppCore/URLScheme/` (URL parsing and validation, `Command.go` for `open`, the handoff file type and reader, deletion after reading, removal of handoff files older than 1 hour at launch); `Sources/AppUI/` (`onOpenURL` wiring, window selection or creation); `scripts/Info.plist` (the URL type `cleanerfiles`) and `scripts/Entitlements/` (the app group entitlement, in the identifier form that S7 found to work); `Tests/AppCoreTests/`.
@@ -2498,6 +2510,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T06: Share extension and the Send sheet
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: "Send to CleanerFiles" in the system share sheet hands files to the app, which asks for a destination and uploads them.
 - **Modules and files**: `Extensions/ShareExtension/` (sandboxed extension target `org.crusell.cleanerfiles.ShareExtension` in `Extensions/CleanerFilesExtensions.xcodeproj`, that writes the handoff file and opens `cleanerfiles://send?id=<UUID>`; contains only the shared handoff type); `Sources/AppCore/Send/` (`SendModel`: destination from saved connections, favourites and recent folders; one copy job on confirm); `Sources/AppUI/Send/` (the Send sheet); the extension's String Catalog; `Tests/AppCoreTests/`.
 - **Depends on**: M8-T05, M3-T21, M8-T08.
@@ -2509,6 +2523,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: A connection list or remote browser inside the extension (not in v1).
 
 #### M8-T07: Finder Sync extension, or its replacement
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: "Open in CleanerFiles" is available from Finder's toolbar and context menu if spike S7 passed; otherwise the documented replacement is built.
 - **Modules and files**: `Extensions/FinderSyncExtension/` (sandboxed `FIFinderSync` target `org.crusell.cleanerfiles.FinderSync` in `Extensions/CleanerFilesExtensions.xcodeproj`, with one toolbar item and one context-menu item that opens `cleanerfiles://open?path=`; monitored directories `/` and mounted volumes); or, if S7 failed, the fallback named in ADR 0015's "Spike result" (a Services menu entry declared in the app's Info.plist that calls the same URL handler); the extension's String Catalog.
@@ -2524,8 +2540,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M8-T08: The extensions' Xcode project and its place in the bundle script
 
 - **Goal**: `Extensions/CleanerFilesExtensions.xcodeproj` exists with the two extensions as empty sandboxed shells and the UI smoke test bundle, and `scripts/bundle.sh` builds the extensions, copies them into the app and signs them. This task is built before `M8-T06` and `M8-T07`.
+- **Release 1** (section 6, Q17): only the project with the target and scheme `UISmokeTests`, its set-up and the placeholder test, that is, the fourth criterion and the fifth with one target. The two extension targets, the steps of `scripts/bundle.sh` for them and the other criteria come with release 2.
 - **Modules and files**: `Extensions/CleanerFilesExtensions.xcodeproj` (targets `ShareExtension`, `FinderSyncExtension` and the XCUITest bundle `UISmokeTests` with no host app; no app target; `SWIFT_VERSION = 6`, arm64 only, deployment target 27.0, warnings as errors; a local package reference to the root package for the shared handoff type only; schemes `Extensions` and `UISmokeTests`); `Extensions/ShareExtension/`, `Extensions/FinderSyncExtension/` (an `Info.plist` and a principal class that does nothing yet); `Extensions/UISmokeTests/` (the set-up that reads `build/bundle.env`, registers the bundle with `lsregister -f` and launches it by bundle identifier, and one placeholder test that asserts the main window exists); `scripts/bundle.sh` (when `Extensions/CleanerFilesExtensions.xcodeproj` exists: `xcodebuild build -scheme Extensions` into `.build/extensions`, copy the two `.appex` bundles to `Contents/PlugIns/`, sign each with its entitlements file before the app); `scripts/Entitlements/` (one file per extension: sandbox and the app group) and `allowlist.json`; `.gitignore` already covers `xcuserdata`.
-- **Depends on**: M8-T05, M0-S7 (its "Spike result" in ADR 0015 says whether script-embedded extensions load and which fallback applies), M0-S13 (launch of the script-built bundle from XCUITest).
+- **Depends on**: M0-S13 for release 1. For release 2 also M8-T05, M0-S7 (its "Spike result" in ADR 0015 says whether script-embedded extensions load and which fallback applies), M0-S13 (launch of the script-built bundle from XCUITest).
 - **Read first**: `architecture.md` section 3; ADR 0015 (decision 6 and "Spike result"); ADR 0016 (decision 4); `ui.md` section 12; `security.md` section 13 (extension rows); `testing.md` sections 13 and 18.
 - **Acceptance criteria**:
   - [ ] `scripts/bundle.sh` succeeds and `find build/CleanerFiles.app/Contents/PlugIns -name '*.appex'` lists two extensions; `codesign --verify --strict` passes for each and for the app.
@@ -2548,6 +2565,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Without the native servers, tests 6, 7 and 10 are skipped with that reason and the other seven pass.
   - [ ] The manual journey steps in `M1-T16`, `M1-T19`, `M2-T20`, `M2-T21`, `M2-T22`, `M3-T11`, `M3-T20` and `M3-T21` are marked in this file as "automated by `M8-T09`".
 - **Out of scope**: An eleventh test; drag and drop, context menus and the extensions under XCUITest (manual checklist, `testing.md` section 13). Fallback (risk R20): a test that cannot be made stable keeps its `Unit_App_` suite and manual step, and `testing.md` section 13 is corrected.
+
+#### M8-T10: Saved passwords: Keychain entitlement and provisioning profile
+
+- **Goal**: The app can store secrets in the data protection keychain, as `M3-T08` built it. Without the entitlement macOS refuses every item, so this part of `M8-T04` stays in release 1; iCloud and push do not.
+- **Modules and files**: `scripts/Entitlements/` (`com.apple.application-identifier`, `com.apple.developer.team-identifier` and `keychain-access-groups` with `W6GD3S4634.org.crusell.cleanerfiles`, for the app only, used when a profile is embedded; no iCloud and no push entitlement); `scripts/bundle.sh` (copies the provisioning profile to `Contents/embedded.provisionprofile`; its path comes from the environment, because a development profile names devices and is never in the repository; without a profile or with an ad hoc signature the bundle is as before); `scripts/check-entitlements` and `scripts/Entitlements/allowlist.json`; `Tests/EngineClientTests/` and `Sources/EngineProbe/` (the keychain test).
+- **Depends on**: M3-T08, M0-S6 (development round). The product owner creates the Developer ID profile for the last criterion; the development profile exists.
+- **Read first**: `security.md` sections 5.2, 13 and 14; ADR 0012 and ADR 0004 ("Spike result" for S6); `testing.md` section 18.
+- **Acceptance criteria**:
+  - [ ] `scripts/check-entitlements` passes on a bundle with a profile: the app has the three entitlements above and nothing else, the engine and `cfm-askpass` have none. It passes on an ad hoc bundle without a profile as well.
+  - [ ] `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_Engine_KeychainIsolation'` passes on a bundle with the entitlement, as described in `M8-T04`: local items only, each with a unique test account, removed also when the test fails; the engine process gets none of them.
+  - [ ] Manual check: a password saved with a connection is used after the app has been quit and opened again, without a question.
+  - [ ] Manual check on the notarised build, with `M9-T08`: the same with the Developer ID profile.
+- **Out of scope**: Synchronizable items, CloudKit, push and the iCloud settings (`M8-T01` to `M8-T04`, release 2).
 
 ## Milestone 9: Hardening and release
 
@@ -2579,7 +2609,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: The app is fully usable with VoiceOver and the keyboard, and honours the system display settings.
 - **Modules and files**: `Sources/AppCore/Accessibility/` (announcements produced from model changes); `Sources/PaneUI/`, `Sources/AppUI/`, `Sources/TerminalUI/` (labels, values, row state words, custom actions, tab-group roles, reduced transparency, increased contrast and reduced motion variants); `Tests/AppCoreTests/`, `Tests/PaneUITests/`.
-- **Depends on**: M7-T07, M8-T06, M8-T09.
+- **Depends on**: M7-T07, M8-T09.
 - **Read first**: `ui.md` sections 10, 11.1 and 3.4; DS 23.1, 23.2, 23.3 and 23.4; mockup `14-appearances-and-states.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_Announcements'` passes: folder loaded (final count only), pane switched, transfer finished, connection lost and restored, and conflict raised each produce exactly one announcement with the DS 23.1 priority.
@@ -2660,7 +2690,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: One script, run on the product owner's Mac as the sibling apps' releases are, produces a signed, notarised, stapled zip and disk image from a tagged commit and verifies them.
 - **Modules and files**: `scripts/release.sh` (modelled on the siblings' script: calls `scripts/bundle.sh` with `BUNDLE_APP=build/release/CleanerFiles.app`, the identity "Developer ID Application: Cristoffer Crusell (W6GD3S4634)" and `SIGN_FLAGS="-o runtime --timestamp"`, without the siblings' universal `BUILD_FLAGS`; fails on `get-task-allow`, on `EngineProbe` in the bundle and on the marker text `CFM_ADHOC_PEERS` in the app or engine executable; `notarytool submit --wait` with the keychain profile `cshot-notary`; `stapler staple`; `ditto -c -k --keepParent` to `CleanerFiles-<version>.zip`; a disk image `CleanerFiles-<version>.dmg` with an Applications shortcut that opens its window on mount, built, signed, notarised and stapled as in the siblings' script; verification with `codesign --verify --strict` on every nested item, `spctl`, `stapler validate` and `scripts/check-entitlements`; unversioned copies `CleanerFiles.dmg` and `CleanerFiles.zip`; `--no-notarize` for a rehearsal that signs ad hoc when the identity is missing; `CODESIGN_IDENTITY` as an override); `docs/RELEASING.md` (the siblings' structure: one-time setup with the certificate, `xcrun notarytool store-credentials cshot-notary --apple-id <apple-id> --team-id W6GD3S4634` and the Sparkle key; the steps of each release, ending with the tag `v<version>` and the GitHub release assets).
-- **Depends on**: M8-T04, M8-T07. Releases are made only on the product owner's Mac (section 6, Q3 and Q9): the Developer ID certificate and the notarisation profile are in its login keychain, and there is no release workflow.
+- **Depends on**: M8-T10. Releases are made only on the product owner's Mac (section 6, Q3 and Q9): the Developer ID certificate and the notarisation profile are in its login keychain, and there is no release workflow.
 - **Read first**: `security.md` sections 13, 13.1 and 14; ADR 0004 (decisions 6, 8 and 9); ADR 0016; `testing.md` sections 16 (row "Notarized build") and 18; the sibling files `scripts/release.sh` and `docs/RELEASING.md` of CleanerBar, as models.
 - **Acceptance criteria**:
   - [ ] `scripts/release.sh --no-notarize` on a Mac without the Developer ID identity performs every step except notarisation with an ad hoc signature and writes the zip and the disk image into `build/release/`; the script reads no credential from the environment, names the notarisation profile only by its keychain profile name and prints no secret.
@@ -2850,6 +2880,7 @@ The product owner answered these questions on 2026-12-28. Q12 was added after sp
 | Q13 | Is SMB in v1? | Yes, as a saved connection type that macOS mounts; no SMB code of our own. | 2026-12-28 | ADR 0020; `local-files.md` section 12.1. New tasks `M3-T26` and `M3-T27`. |
 | Q14 | Can transfers to many folders be prepared, started together and saved for later? | Yes, in v1. | 2026-12-28 | `transfers.md` section 5.1; DS 12.2. New tasks `M2-T25` and `M2-T26`. |
 | Q15 | Can RAR archives, `.r00` volumes, split 7z, ISO and CAB be opened? | Yes, read-only, in v1. Not encrypted RAR or 7z: libarchive cannot read them. | 2026-12-28 | ADR 0010; `protocols.md` sections 9.1 and 9.2. New task `M7-T12`. |
+| Q17 | Are iCloud sync and the Finder and Share extensions in the first release? | No, they come in release 2. Saved passwords stay in release 1. "Open in CleanerFiles" in Finder's Services menu (`M2-T29`) stays as well. | 2027-01-02 | Milestone 8; `architecture.md` section 1; ADR 0012; ADR 0015. New task `M8-T10`. |
 
 ### 6.2 Still open
 
@@ -2911,7 +2942,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Drag and drop, pasteboard, file promises | `M2-T23`, `M3-T24` | `M2-T23`, `M3-T24`, `M9-T10` (manual checklist) |
 | Connection manager, editor, quick connect | `M3-T09`, `M3-T19`, `M3-T20`, `M3-T27`, `M5-T13`, `M6-T14` | `M3-T19`, `M3-T20`, `M3-T27` |
 | Connection pool, keep-alive, reconnection | `M3-T10`, `M5-T13` | `M3-T10`, `M3-T22`, `M5-T12`, `M6-T08` |
-| Credentials in the Keychain; credential prompts | `M3-T08`, `M3-T11`, `M6-T14`, `M8-T03` | `M3-T08`, `M3-T11`, `M9-T06` |
+| Credentials in the Keychain; credential prompts | `M3-T08`, `M3-T11`, `M6-T14`, `M8-T10`, `M8-T03` (release 2) | `M3-T08`, `M3-T11`, `M9-T06` |
 | Host-key trust and certificate trust | `M3-T07`, `M3-T11`, `M5-T10` | `M3-T07`, `M3-T22` (F14), `M5-T12` and `M6-T13` (F13) |
 | Folder sync | `M4-T01` to `M4-T04` | `M4-T02` (properties), `M4-T03` (integration), `M9-T05` (P12) |
 | Remote editing | `M4-T05` | `M4-T05` |
@@ -2919,8 +2950,8 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Built-in SSH terminal | `M7-T06`, `M7-T07` | `M7-T06`, `M7-T07` |
 | Quick Look | `M1-T19` (local), `M3-T23` (remote) | `M1-T19`, `M3-T23` |
 | Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T16` | The same tasks |
-| Finder Sync and Share extensions | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
-| iCloud sync of connections | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
+| Finder Sync and Share extensions (release 2) | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
+| iCloud sync of connections (release 2) | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
 | Onboarding and Full Disk Access guide | `M9-T01` | `M0-S5`, `M9-T01` |
 | Accessibility and localisation | `M9-T02`, `M9-T03` | The same tasks |
 | Logging, redaction, error presentation, diagnostics | `M1-T03`, `M9-T04` | `M9-T06` |
