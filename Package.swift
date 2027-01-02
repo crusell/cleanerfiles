@@ -91,7 +91,9 @@ var targets: [Target] = [
 #else
     targets += [
         [.binaryTarget(name: "CArchive", path: "Vendor/CArchive.xcframework")],
-        module("ArchiveBackend", ["VFS", "CArchive"]),
+        // The three to copy hostile archives to a disk with a real job.
+        module(
+            "ArchiveBackend", ["VFS", "CArchive"], tests: ["TransferEngine", "LocalFS", "EngineProtocol"]),
         module(
             "EngineService",
             [

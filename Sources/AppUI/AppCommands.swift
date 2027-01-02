@@ -11,15 +11,26 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
-    /// Only SwiftUI can open a window, and the app delegate has no environment.
-    private func connectNewWindow() {
+    /// Only SwiftUI can open a window, and neither the app delegate nor a window model has the environment.
+    private func connectWindows() {
         windows.onNewWindow = { [openWindow, weak windows] in
             if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
+        }
+        windows.onAppCommand = { [help, openWindow, openSettings] command in
+            switch command {
+            case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
+            case .help, .keyboardShortcuts:
+                help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
+                openWindow(id: HelpWindow.sceneID)
+            case .connections: openWindow(id: ConnectionsWindow.sceneID)
+            case .settings: openSettings()
+            default: command.systemAction.map { _ = NSApplication.shared.sendAction($0, to: nil, from: nil) }
+            }
         }
     }
 
     var body: some Commands {
-        let _ = connectNewWindow()
+        let _ = connectWindows()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.
@@ -46,20 +57,10 @@ struct AppCommands: Commands {
 
     private func perform(_ command: Command) {
         switch command {
-        case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
-        case .help, .keyboardShortcuts:
-            help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
-            openWindow(id: HelpWindow.sceneID)
-        case .connections: openWindow(id: ConnectionsWindow.sceneID)
-        case .settings: openSettings()
+        case _ where window != nil: window?.perform(command)
         // Another window, such as the About panel, has no model.
-        case .closeTab where window == nil, .closeWindow where window == nil:
-            NSApplication.shared.keyWindow?.performClose(nil)
-        case .showTransfers:
-            window?.perform(command)
-            // The panel that a key opens takes the focus (ui.md section 3.4).
-            if window?.bottomPanel.tab != nil { window?.bottomPanelHasFocus = true }
-        default: window?.perform(command)
+        case .closeTab, .closeWindow: NSApplication.shared.keyWindow?.performClose(nil)
+        default: windows.onAppCommand?(command)
         }
     }
 }
@@ -100,22 +101,11 @@ struct MenuItems: View {
     private func button(_ command: Command) -> some View {
         let state = state(of: command)
         return Toggle(
-            title(of: command), isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
+            command.title(in: window), isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
         )
         .keyboardShortcut(settings.shortcuts.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
         .help(help(for: command, state))
-    }
-
-    /// File must not say Move to Trash where the command deletes for good.
-    private func title(of command: Command) -> String {
-        // A favourite server is named by its connection.
-        if case .connect(let id) = command, let connection = window?.remote?.connection(id) {
-            return VisibleName.isolated(connection.name)
-        }
-        guard command == .trashOrDelete else { return command.title }
-        let tab = window.map { $0.pane($0.activePane).currentTab }
-        return Command.title(for: command.id, hasTrash: tab?.movesToTrash != false)
     }
 
     /// Tells folders of the same name apart.
@@ -140,6 +130,37 @@ extension Command {
         if case .go(let location) = self { return location.path.name }
         if case .openTransferList(let name) = self { return VisibleName.isolated(name) }
         return Self.title(for: id)
+    }
+
+    /// As the menu bar names it for `window`. File must not say Move to Trash where the command deletes for good.
+    @MainActor func title(in window: WindowModel?) -> String {
+        // A favourite server is named by its connection.
+        if case .connect(let id) = self, let connection = window?.remote?.connection(id) {
+            return VisibleName.isolated(connection.name)
+        }
+        guard self == .trashOrDelete else { return title }
+        let tab = window.map { $0.pane($0.activePane).currentTab }
+        return Self.title(for: id, hasTrash: tab?.movesToTrash != false)
+    }
+
+    /// The same outside the menu, where the name of its submenu has to be there too.
+    @MainActor func title(in window: WindowModel?, submenu: String?) -> String {
+        guard let submenu else { return title(in: window) }
+        return String(localized: "palette.inSubmenu \(Self.title(for: submenu)) \(title(in: window))", bundle: .module)
+    }
+
+    /// What the menu item of macOS sends to the key window or the app.
+    var systemAction: Selector? {
+        switch self {
+        case .hide: #selector(NSApplication.hide(_:))
+        case .hideOthers: #selector(NSApplication.hideOtherApplications(_:))
+        case .quit: #selector(NSApplication.terminate(_:))
+        case .minimise: #selector(NSWindow.performMiniaturize(_:))
+        case .zoom: #selector(NSWindow.performZoom(_:))
+        case .enterFullScreen: #selector(NSWindow.toggleFullScreen(_:))
+        case .customiseToolbar: #selector(NSWindow.runToolbarCustomizationPalette(_:))
+        default: nil
+        }
     }
 
     /// Of a command, or of a submenu of the menu bar.

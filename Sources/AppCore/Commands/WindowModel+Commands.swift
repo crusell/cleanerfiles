@@ -71,7 +71,14 @@ extension WindowModel {
         case .calculateSize:
             inspectorVisible = true
             inspector?.calculateSize()
-        case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+        case .showTransfers:
+            bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+            // The panel that a key opens takes the focus (ui.md section 3.4).
+            bottomPanelHasFocus = bottomPanel.tab != nil
+        case .newWindow, .connections, .settings, .help, .keyboardShortcuts, .hide, .hideOthers, .quit, .minimise,
+            .zoom,
+            .enterFullScreen, .customiseToolbar:
+            onAppCommand?(command)
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
             .deleteImmediately, .copy, .cut, .paste, .moveItemHere, .copyPath:
             fileCommands.perform(command)

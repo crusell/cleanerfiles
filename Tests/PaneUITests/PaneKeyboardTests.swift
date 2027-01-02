@@ -221,6 +221,33 @@ struct Unit_App_PaneKeyboard {
         expect(pane, "e", anchor: "e")
     }
 
+    @Test("A second shortcut of a command that only the app carries out does what the menu item does")
+    func secondShortcutOfTheApp() async {
+        let pane = await pane(.list)
+        defer { pane.close() }
+        let performed = Recorder<Command>()
+        pane.model.onAppCommand = { performed.append($0) }
+        let shortcuts = ShortcutsModel(settings: pane.model.settings)
+        /// ⌘J and F5, which Finder-like leaves free, after those that it has.
+        func addShortcuts(to command: Command) {
+            shortcuts.restoreDefaults()
+            shortcuts.preset = .finder
+            for chord in [KeyChord(.command, "j"), KeyChord([], .function(5))] {
+                shortcuts.record(command)
+                shortcuts.press(chord)
+            }
+        }
+        let commands: [Command] = [.newWindow, .connections, .settings, .help, .keyboardShortcuts]
+        for command in commands {
+            addShortcuts(to: command)
+            pane.press(.f5)
+        }
+        #expect(performed.values == commands)
+        addShortcuts(to: .showTransfers)
+        pane.press(.f5)
+        #expect(pane.model.bottomPanel.tab == .transfers && pane.model.bottomPanelHasFocus)
+    }
+
     @Test(
         "In the Commander-like preset Space and Insert mark the row and go to the next, and an arrow selects one again",
         arguments: fileViewModes, [TestKey.space, .help])

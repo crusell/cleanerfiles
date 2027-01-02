@@ -454,9 +454,10 @@ extension TransferQueue {
         }
         // Whatever the cancelled call says.
         if error != nil, run.hasStalled { error = VFSError.timedOut }
+        let isFromArchive = if case .archive = run.lane.source { true } else { false }
         let outcome = Self.outcome(
             of: error, stop: run.control.stop, phase: run.phase, isExpanded: item.isExpanded,
-            isConnected: isConnected(run.lane.fileSystems), isPerformed: isPerformed)
+            isConnected: isConnected(run.lane.fileSystems), isPerformed: isPerformed, isFromArchive: isFromArchive)
         var result = Run.Result(
             state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone, details: details)
         if isPerformed {

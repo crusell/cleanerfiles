@@ -30,6 +30,18 @@ The row is not there at the top of the startup disk or of a server, in column vi
 2. Type a path. `~` stands for your home folder and `..` for the enclosing folder. A path that does not start with `/` or `~` starts at the folder you are in.
 3. Press Return to go there, or Esc to cancel.
 
+## Find a command, server or folder by typing
+
+1. Choose **View › Command Palette…**
+2. Type a part of its name. The palette finds commands, your saved servers, favourites, folders you opened lately and open tabs.
+3. Press Return to run or open the selected result, or click one. The up and down arrow keys select another.
+
+- Hold Command and press Return to use the other pane.
+- Hold Command and press 1 to 9 to take a result by its place.
+- A command that cannot run now is dimmed, and the palette says why.
+- Start with `/` or `~` to go to a path. Press Tab to complete the name of a folder.
+- Press Esc or click outside to close the palette.
+
 ## Select items
 
 - Press the up and down arrow keys to move the selection. Hold Shift to extend it.

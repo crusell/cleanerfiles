@@ -326,8 +326,9 @@ import VFS
             close()
             model.pane(other).currentTab.open(location)
         case .connect(let id):
+            guard let server = window.remote?.connection(id) else { return }
             close()
-            Task { [window] in await window.open(.server(id), in: .otherPane) }
+            Task { [window] in await window.open(server, isSaved: true, in: .otherPane) }
         default:
             model.activePane = other
             if model.state(of: command).isEnabled {
@@ -344,7 +345,7 @@ import VFS
         default: window.recentCommands.add(command)
         }
         close()
-        window.perform(command)
+        model.perform(command)
     }
 
     /// As Go to Folder… does, but only to a folder that is there.

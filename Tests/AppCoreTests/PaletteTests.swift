@@ -12,6 +12,7 @@ struct Unit_App_Palette {
     private let clock = ManualClock()
     private let files: ListingFileSystem
     private let window: MainWindow
+    /// Those that are for the app.
     private let performed = Recorder<Command>()
     private let closed = Recorder<Void>()
     private let windows: MainWindows
@@ -30,10 +31,9 @@ struct Unit_App_Palette {
         files = ListingFileSystem(base)
         windows = MainWindows(arguments: [], services: testServices(files, home: try path("home", "me"))) { _ in }
         window = windows.window(windows.nextWindow())
-        windows.onCommand = { [performed] command, window in
-            performed.append(command)
-            window.perform(command)
-        }
+        windows.onAppCommand = { [performed] in performed.append($0) }
+        // The listings of the two panes, so that the first of the palette is the third.
+        for list in 1...2 { await files.waitUntilAsked(forBatch: 1, ofList: list) }
     }
 
     private var model: WindowModel { window.model }
@@ -105,7 +105,7 @@ struct Unit_App_Palette {
     @Test("What can run comes first, and a command of macOS after ours")
     func rankingOfState() {
         let titles: [Command: String] = [
-            .hide: "Hide App", .showHiddenFiles: "Show Hidden Files", .batchRename: "Hidden",
+            .hide: "Quxe", .showHiddenFiles: "Show Quxen", .batchRename: "Quxen",
         ]
         #expect(
             items(palette("qux", titles: titles), .commands).map(\.title) == ["Show Quxen", "Quxe", "Quxen"])
@@ -120,12 +120,12 @@ struct Unit_App_Palette {
     @Test("A result runs as the menu item does, after the palette has closed")
     func run() {
         let palette = palette("hidden", titles: [.showHiddenFiles: "Show Hidden Files"])
-        palette.onClose = { [performed, closed] in
-            #expect(performed.values.isEmpty)
+        palette.onClose = { [closed, model] in
+            #expect(!model.showsHiddenFiles)
             closed.append(())
         }
         palette.run()
-        #expect(performed.values == [.showHiddenFiles] && closed.values.count == 1 && model.showsHiddenFiles)
+        #expect(closed.values.count == 1 && model.showsHiddenFiles)
     }
 
     @Test("A disabled command does nothing, and the palette stays")
@@ -134,7 +134,7 @@ struct Unit_App_Palette {
         #expect(palette.selected?.state == .disabled(.noEarlierFolder))
         palette.run()
         palette.run(inOtherPane: true)
-        #expect(performed.values.isEmpty && closed.values.isEmpty && model.activePane == .first)
+        #expect(closed.values.isEmpty && model.activePane == .first)
     }
 
     @Test("⌘↩ runs a command in the other pane")
@@ -142,7 +142,7 @@ struct Unit_App_Palette {
         model.pane(.second).currentTab.navigate(to: try location("home"))
         let palette = palette("only", titles: [.back: "Only"])
         palette.run(inOtherPane: true)
-        #expect(performed.values == [.back] && closed.values.count == 1)
+        #expect(closed.values.count == 1)
         #expect(model.activePane == .second)
         #expect(model.pane(.second).currentTab.location == (try location("home", "me")))
     }
@@ -150,7 +150,7 @@ struct Unit_App_Palette {
     @Test("The arrow keys move through all groups and stop at the ends, and ⌘1 to ⌘9 choose by place")
     func moving() throws {
         model.pane(.first).addTab(TabModel(location: try location("home", "reload")))
-        let palette = palette("reload", titles: [.reload: "Reload", .back: "Reload Back"])
+        let palette = palette("reload", titles: [.newWindow: "Reload", .back: "Reload Back"])
         #expect(palette.groups.map(\.id) == [.commands, .folders])
         #expect(palette.selected?.title == "Reload")
         palette.moveSelection(by: -1)
@@ -163,7 +163,7 @@ struct Unit_App_Palette {
         palette.run(at: 9)
         #expect(closed.values.isEmpty)
         palette.run(at: 0)
-        #expect(performed.values == [.reload])
+        #expect(performed.values == [.newWindow])
     }
 
     @Test("Without a text there are the commands that were run last, and the recent folders but the one that shows")
@@ -195,7 +195,7 @@ struct Unit_App_Palette {
         model.pane(.second).addTab(TabModel(location: other))
         #expect(items(palette("notes"), .folders).map(\.detail) == ["/x/Notes", "/y/Notes"])
         palette("notes").run()
-        #expect(performed.values == [.go(notes)] && model.pane(.first).currentTab.location == notes)
+        #expect(model.pane(.first).currentTab.location == notes)
 
         let palette = palette("notes")
         palette.moveSelection(by: 1)
@@ -213,21 +213,21 @@ struct Unit_App_Palette {
         await clock.waitForSleeper()
         clock.advance(by: .milliseconds(149))
         await mainActorTurns()
-        #expect(files.listCount == 0, "\(clock.sleeps)")
+        #expect(files.listCount == 2)
         clock.advance(by: .milliseconds(1))
-        await files.waitUntilAsked(forBatch: 1)
+        await files.waitUntilAsked(forBatch: 1, ofList: 3)
 
         palette.text = "~/Do"
-        await files.waitUntilCancelled()
-        #expect(files.listCount == 1)
+        await files.waitUntilCancelled(list: 3)
+        #expect(files.listCount == 3)
         await pausePasses()
-        files.release(2, ofList: 2)
+        files.release(2, ofList: 4)
         try await until { palette.pathState == .ready }
-        #expect(files.listCount == 2)
+        #expect(files.listCount == 4)
         #expect(items(palette, .paths).map(\.title) == ["Documents", "Downloads"], "No file")
         #expect(palette.completion == "cuments")
         palette.run()
-        #expect(performed.values == [.go(try location("home", "me", "Documents"))])
+        #expect(model.pane(.first).currentTab.location == (try location("home", "me", "Documents")))
     }
 
     @Test("Return before the folder was read goes to the best folder as soon as it is there")
@@ -236,7 +236,7 @@ struct Unit_App_Palette {
         palette.run(inOtherPane: true)
         #expect(closed.values.isEmpty)
         await pausePasses()
-        files.release(2)
+        files.release(2, ofList: 3)
         try await until { closed.values.count == 1 }
         #expect(model.pane(.second).currentTab.location == (try location("home", "me", "Documents")))
     }
@@ -245,13 +245,13 @@ struct Unit_App_Palette {
     func accept() async throws {
         let palette = palette("~")
         await pausePasses()
-        files.release(2)
+        files.release(2, ofList: 3)
         try await until { palette.pathState == .ready }
         #expect(items(palette, .paths).map(\.title) == ["~", "Documents", "Downloads"])
         palette.acceptCompletion()
         #expect(palette.text == "~/")
         await pausePasses()
-        files.release(2, ofList: 2)
+        files.release(2, ofList: 4)
         try await until { palette.pathState == .ready }
         palette.moveSelection(by: 1)
         palette.acceptCompletion()
@@ -262,7 +262,7 @@ struct Unit_App_Palette {
     func hidden() async throws {
         let palette = palette("/home/me/.")
         await pausePasses()
-        files.release(2)
+        files.release(2, ofList: 3)
         try await until { palette.pathState == .ready }
         #expect(items(palette, .paths).map(\.title) == [".hidden"])
     }
@@ -271,7 +271,7 @@ struct Unit_App_Palette {
     func typed() async throws {
         let missing = palette("/home/nothing")
         await pausePasses()
-        files.release(2)
+        files.release(2, ofList: 3)
         try await until { missing.pathState == .ready }
         missing.run()
         await mainActorTurns()
@@ -279,18 +279,18 @@ struct Unit_App_Palette {
 
         let palette = palette("/home/me/..")
         await pausePasses()
-        files.release(2, ofList: 2)
+        files.release(2, ofList: 4)
         try await until { palette.pathState == .ready }
         palette.run()
         try await until { closed.values.count == 1 }
-        #expect(performed.values == [.go(try location("home"))])
+        #expect(model.pane(.first).currentTab.location == (try location("home")))
     }
 
     @Test("A folder that cannot be read says so")
     func failure() async throws {
         let palette = palette("/home/")
         await pausePasses()
-        files.fail(VFSError.permissionDenied(try path("home")))
+        files.fail(VFSError.permissionDenied(try path("home")), list: 3)
         try await until { palette.pathState == .failed }
         #expect(palette.groups.isEmpty)
         palette.text = "x"

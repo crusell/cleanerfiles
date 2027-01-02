@@ -9,7 +9,7 @@ extension KeyChord {
     ]
 
     /// The chord of a key press. nil for a key that types nothing by itself, such as a dead key.
-    @MainActor init?(_ event: NSEvent) {
+    @MainActor public init?(_ event: NSEvent) {
         let flags = event.modifierFlags
         var modifiers = Modifiers()
         if flags.contains(.control) { modifiers.insert(.control) }
@@ -66,7 +66,7 @@ extension KeyChord {
 
 extension KeyBindingTable {
     /// The command of a key press, whose sign can be recorded with or without ⇧.
-    @MainActor func command(for event: NSEvent) -> Command? {
+    @MainActor public func command(for event: NSEvent) -> Command? {
         KeyChord(event).flatMap(command) ?? KeyChord.recorded(event).flatMap { command(for: $0.chord) }
     }
 }

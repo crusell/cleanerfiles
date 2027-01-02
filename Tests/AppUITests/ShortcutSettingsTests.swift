@@ -116,4 +116,19 @@ struct Unit_App_ShortcutsTab {
         }
         #expect(keys() == ["⌘J"])
     }
+
+    @Test("The empty transfer panel names the shortcut that copies now, or none")
+    func emptyTransferPanel() {
+        #expect(
+            TransfersEmptyState.text(settings.shortcuts) == "Copy files to the other pane with F5, or drag them across."
+        )
+        settings.shortcutPreset = .finder
+        #expect(TransfersEmptyState.text(settings.shortcuts) == "Copy files to the other pane, or drag them across.")
+        let model = ShortcutsModel(settings: settings)
+        model.record(.copyToOtherPane)
+        model.press(KeyChord(.command, "j"))
+        #expect(
+            TransfersEmptyState.text(settings.shortcuts) == "Copy files to the other pane with ⌘J, or drag them across."
+        )
+    }
 }

@@ -890,6 +890,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Command Palette…" } }
       }
     },
+    "command.view.customiseToolbar" : {
+      "comment" : "Command in the command palette. As in the View menu of macOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Customise Toolbar…" } }
+      }
+    },
     "command.view.density" : {
       "comment" : "Title of a submenu.",
       "extractionState" : "manual",
@@ -916,6 +923,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Regular" } }
+      }
+    },
+    "command.view.enterFullScreen" : {
+      "comment" : "Command in the command palette. As in the View menu of macOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter Full Screen" } }
       }
     },
     "command.view.equalisePanes" : {
@@ -1091,6 +1105,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Previous Tab" } }
+      }
+    },
+    "command.window.zoom" : {
+      "comment" : "Command in the command palette. As in the Window menu of macOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Zoom" } }
       }
     },
     "conflict.applyToAll.further" : {
@@ -3829,6 +3850,307 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "untitled folder" } }
       }
     },
+    "palette.failed" : {
+      "comment" : "In the command palette, for a path whose folder cannot be listed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder can’t be read" } }
+      }
+    },
+    "palette.footer.close" : {
+      "comment" : "Foot of the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "esc Close" } }
+      }
+    },
+    "palette.footer.run" : {
+      "comment" : "Foot of the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "↩ Run" } }
+      }
+    },
+    "palette.footer.runInOtherPane" : {
+      "comment" : "Foot of the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "⌘↩ Run in other pane" } }
+      }
+    },
+    "palette.group.commands" : {
+      "comment" : "Group in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Commands" } }
+      }
+    },
+    "palette.group.folders" : {
+      "comment" : "Group in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folders" } }
+      }
+    },
+    "palette.group.recentCommands" : {
+      "comment" : "Group in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Recent Commands" } }
+      }
+    },
+    "palette.group.recentFolders" : {
+      "comment" : "Group in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Recent Folders" } }
+      }
+    },
+    "palette.group.servers" : {
+      "comment" : "Group in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Servers" } }
+      }
+    },
+    "palette.inSubmenu %@ %@" : {
+      "comment" : "A command of a submenu in the command palette, such as Sort By: Name. The arguments are the submenu and the command.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@: %2$@" } }
+      }
+    },
+    "palette.label" : {
+      "comment" : "Name of the command palette for VoiceOver.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Command Palette" } }
+      }
+    },
+    "palette.loading" : {
+      "comment" : "Name for VoiceOver of the spinner in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reading the folder" } }
+      }
+    },
+    "palette.noMatches" : {
+      "comment" : "The command palette found nothing.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Matches" } }
+      }
+    },
+    "palette.noMatches.hint" : {
+      "comment" : "Below No Matches in the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try a command name, a server, or a folder. Type / to go to a path." } }
+      }
+    },
+    "palette.offline %@" : {
+      "comment" : "In the command palette, for a path on a server that is not connected. The argument is the name of the server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline" } }
+      }
+    },
+    "palette.prompt" : {
+      "comment" : "Placeholder of the field of the command palette.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search commands, servers and folders" } }
+      }
+    },
+    "palette.reason.alreadyConnected" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Already connected" } }
+      }
+    },
+    "palette.reason.cannotUndo" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Can’t be undone now" } }
+      }
+    },
+    "palette.reason.connectionUnknown" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The connection is not known" } }
+      }
+    },
+    "palette.reason.keyIsInUse" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Its key is in use" } }
+      }
+    },
+    "palette.reason.listsAreNotRead" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The lists can’t be read" } }
+      }
+    },
+    "palette.reason.moveIsPrepared" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A list holds copies only" } }
+      }
+    },
+    "palette.reason.nameIsBeingEdited" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A name is being edited" } }
+      }
+    },
+    "palette.reason.noEarlierFolder" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No earlier folder" } }
+      }
+    },
+    "palette.reason.noLaterFolder" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No later folder" } }
+      }
+    },
+    "palette.reason.noRoomForInspector" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The window is too narrow" } }
+      }
+    },
+    "palette.reason.noTransferLists" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No saved lists" } }
+      }
+    },
+    "palette.reason.notAvailableYet" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not available yet" } }
+      }
+    },
+    "palette.reason.notConnected" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not connected" } }
+      }
+    },
+    "palette.reason.notOnServer" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This folder is on the Mac" } }
+      }
+    },
+    "palette.reason.nothingPrepared" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing is prepared" } }
+      }
+    },
+    "palette.reason.nothingSelected" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing is selected" } }
+      }
+    },
+    "palette.reason.nothingToCancel" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing to cancel" } }
+      }
+    },
+    "palette.reason.nothingToPaste" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No files to paste" } }
+      }
+    },
+    "palette.reason.nothingToUndo" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing to undo or redo" } }
+      }
+    },
+    "palette.reason.oneSelected" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only one item is selected" } }
+      }
+    },
+    "palette.reason.readOnly" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This folder is read-only" } }
+      }
+    },
+    "palette.reason.resultsAreAList" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search results are a list" } }
+      }
+    },
+    "palette.reason.resultsAreShown" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search results are shown" } }
+      }
+    },
+    "palette.reason.searchIsLocalOnly" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only in folders on this Mac" } }
+      }
+    },
+    "palette.reason.severalSelected" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Several items are selected" } }
+      }
+    },
+    "palette.reason.topFolder" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This is the top folder" } }
+      }
+    },
+    "palette.reason.undoIsUnderWay" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "An undo is still running" } }
+      }
+    },
     "prepared.changeDestination" : {
       "comment" : "Prepared section: button that lets the user choose another folder",
       "extractionState" : "manual",
@@ -5391,10 +5713,17 @@
       }
     },
     "transfers.empty.text" : {
-      "comment" : "Empty transfers panel.",
+      "comment" : "Text of the transfer panel without transfers, when Copy to Other Pane has no shortcut.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5, or drag them across." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane, or drag them across." } }
+      }
+    },
+    "transfers.empty.textWithKeys %@" : {
+      "comment" : "Text of the transfer panel without transfers. The argument is the shortcut of Copy to Other Pane, such as F5.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with %@, or drag them across." } }
       }
     },
     "transfers.empty.title" : {

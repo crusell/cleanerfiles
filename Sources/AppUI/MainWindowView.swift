@@ -160,6 +160,7 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
     final class Coordinator {
         var sheets: PromptSheetPresenter?
         var alerts: FileCommandAlerts?
+        var palette: PalettePresenter?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -170,6 +171,8 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
             source: .init(window), surroundings: .init(window: { [weak controller] in controller?.view.window }))
         context.coordinator.alerts = FileCommandAlerts(
             commands: window.model.fileCommands, window: { [weak controller] in controller?.view.window })
+        context.coordinator.palette = PalettePresenter(
+            window: window, parent: { [weak controller] in controller?.view.window })
         return controller
     }
 
@@ -177,6 +180,7 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
 
     static func dismantleNSViewController(_ controller: ContentSplitViewController, coordinator: Coordinator) {
         coordinator.sheets?.takeDown()
+        coordinator.palette?.close()
     }
 }
 
