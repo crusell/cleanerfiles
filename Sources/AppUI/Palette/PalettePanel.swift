@@ -79,6 +79,8 @@ final class PalettePanel: NSPanel {
         let center = NotificationCenter.default
         center.addObserver(
             self, selector: #selector(panelDidResignKey), name: NSWindow.didResignKeyNotification, object: panel)
+        center.addObserver(
+            self, selector: #selector(sheetWillBegin), name: NSWindow.willBeginSheetNotification, object: parent)
         show(panel, parent)
     }
 
@@ -96,6 +98,10 @@ final class PalettePanel: NSPanel {
 
     /// A click outside, or another app.
     @objc private func panelDidResignKey() { close() }
+
+    /// A sheet can come while the palette has the keyboard, such as the confirmation of a delete. The panel would stay
+    /// in front of it, and run commands on what the sheet asks about.
+    @objc private func sheetWillBegin() { close() }
 
     private func fit(height: CGFloat) {
         guard let panel = open?.panel, let parent = panel.parent ?? parent() else { return }
