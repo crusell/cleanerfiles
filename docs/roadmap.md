@@ -65,7 +65,7 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | M6 S3 and WebDAV | S3 (AWS and compatibles) and WebDAV connections browse and transfer; S3 multipart uploads resume. | 14 |
 | M7 Archives, terminal, legacy SCP | Archives open as read-only folders; an SSH terminal opens in the bottom panel; servers without SFTP work in limited SCP mode. | 11 |
 | M8 iCloud sync and extensions | Connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app; the ten UI smoke tests run. | 9 |
-| M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 12 |
+| M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 13 |
 | Total | | 159 |
 
 ```mermaid
@@ -2732,6 +2732,21 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Decided by the product owner (2027-01-01)**: the first releases are a beta for a while. The app, its Help and the release notes say so. Before the first release, settle how the version number shows it.
 - **Out of scope**: A release workflow in CI, or the EdDSA key anywhere but the login keychain and its offline backup; delta updates, beta channels and phased roll-outs (deferred, ADR 0019); release notes beyond a plain list embedded in the appcast.
 
+#### M9-T13: Send Feedback, with an optional picture of the app
+
+- **Goal**: Help › Send Feedback… turns what the user writes, and a picture of CleanerFiles if they want one, into a GitHub issue, or into an email for what should not be public.
+- **Modules and files**: `Sources/AppCore/Feedback/` (what is sent, the address of the new issue, its length limit); `Sources/AppUI/` (the sheet, the picture with areas that the user blacks out, the menu command); Help, `README.md`, `ui.md` sections 3.1 and 9.11, `security.md` section 11; `Tests/AppCoreTests/`, `Tests/AppUITests/`.
+- **Depends on**: M9-T04. Email also needs a public support address from the product owner; until there is one, the sheet has no email button.
+- **Read first**: `security.md` sections 11.2 and 11.4; `ui.md` section 9.11.
+- **Acceptance criteria**:
+  - [ ] A test shows that Create GitHub Issue opens `https://github.com/crusell/cleanerfiles/issues/new` in the browser with the title and the text filled in, correctly escaped, and that a text too long for an address is copied instead of being cut without a word. The user sends the issue there with an account of their own: the app holds no GitHub token, and sends nothing by itself.
+  - [ ] The sheet says, before the button, that the issue and the picture are public. It shows everything that is passed on: the text, the versions of the app and of macOS, and the picture. No server name, path, user name or log line is added by itself.
+  - [ ] The picture is off by default, has only the windows of CleanerFiles, is taken before the sheet opens, and asks for no Screen Recording permission. A sheet that asks for a password is never in it. Areas that the user blacks out are gone from the pixels, which a test reads back.
+  - [ ] GitHub takes no picture through an address: the picture is put on the clipboard, only after the user has chosen to include it, and the sheet says to paste it into the issue.
+  - [ ] Manual check: an issue with a picture is made from the release build, and glass, sidebar and both panes look right in the picture.
+- **Decided by the product owner (2027-01-02)**: the function is wanted for the beta, with a picture of the app only, and makes a GitHub issue.
+- **Out of scope**: A server of our own that takes feedback; crash reports that are sent automatically; pictures of other apps or of the whole screen.
+
 ## 5. Deferred (not in v1)
 
 Nothing in this section is built by any task. An implementer who finds that a task seems to need one of these items stops and reports it (section 1.1, step 6). Each group names the document that makes the decision.
@@ -2910,6 +2925,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Test infrastructure | `M1-T05`, `M1-T06`, `M1-T07`, `M3-T01`, `M3-T02`, `M5-T02`, `M5-T07`, `M6-T02`, `M7-T08`, `M8-T09` | `M9-T05`, `M9-T09` |
 | Build setup: package, bundle script, entitlements, extensions' project | `M1-T01`, `M1-T02`, `M8-T08` | `M0-S13`, `M1-T02` (`XPC_Engine_BundleLayout`, `scripts/check-entitlements`), `M8-T08` |
 | Automatic updates (ADR 0019) | `M9-T11`, `M9-T12` | `M9-T11` (`Unit_App_UpdateInstallGate`), `M9-T12` and `M9-T10` (manual checklist item "Automatic update") |
+| Send Feedback | `M9-T13` | `M9-T13` |
 | Continuous integration (tests only) and the local release | `M1-T02`, `M9-T09`, `M9-T08`, `M9-T12` | The same tasks |
 | Security review and release | `M9-T06`, `M9-T07`, `M9-T08`, `M9-T10`, `M9-T12` | The same tasks |
 
