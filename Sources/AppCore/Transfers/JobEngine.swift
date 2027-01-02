@@ -11,6 +11,8 @@ public struct JobEngine: Sendable {
     package var measureTree: @Sendable (Location) -> AsyncThrowingStream<TreeSize, any Error>
     /// `fetchToCache` for a preview, with the id of the request. Cancelling the task sends `cancelRequest` with it.
     package var fetchPreview: @Sendable (Location, RequestID) async throws -> CachedFile
+    /// `EngineClient.fetchForEditing`.
+    package var fetchForEditing: @Sendable (_ file: Location, _ discardingChanges: Bool) async throws -> CachedFile
 
     package init(
         send: @escaping @Sendable (Request) async throws -> Reply, status: @escaping @Sendable () -> EngineStatus,
@@ -20,6 +22,9 @@ public struct JobEngine: Sendable {
         },
         fetchPreview: @escaping @Sendable (Location, RequestID) async throws -> CachedFile = { _, _ in
             throw VFSError.unsupported(operation: "fetchToCache")
+        },
+        fetchForEditing: @escaping @Sendable (Location, Bool) async throws -> CachedFile = { _, _ in
+            throw VFSError.unsupported(operation: "fetchToCache")
         }
     ) {
         self.send = send
@@ -28,12 +33,14 @@ public struct JobEngine: Sendable {
         self.allowRelaunch = allowRelaunch
         self.measureTree = measureTree
         self.fetchPreview = fetchPreview
+        self.fetchForEditing = fetchForEditing
     }
 
     public init(_ client: EngineClient) {
         self.init(
             send: { try await client.send($0) }, status: { client.status }, renewSession: { client.renewSession() },
             allowRelaunch: { client.allowRelaunch() }, measureTree: { client.measureTree($0) },
-            fetchPreview: { try await client.fetchPreview($0, id: $1) })
+            fetchPreview: { try await client.fetchPreview($0, id: $1) },
+            fetchForEditing: { try await client.fetchForEditing($0, discardingChanges: $1) })
     }
 }

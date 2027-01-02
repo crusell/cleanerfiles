@@ -116,7 +116,7 @@ extension TabModel {
 extension VFSPath {
     /// The item that a row of this folder stands for, or a row of results that are shown in its place. A file name in a
     /// folder is never taken for the path of a result.
-    func item(_ name: FileName, isResult: Bool) -> VFSPath? {
+    package func item(_ name: FileName, isResult: Bool) -> VFSPath? {
         isResult ? name.resultPath : try? appending(name)
     }
 }

@@ -31,12 +31,12 @@ package final class ListCellView: NSTableCellView {
         package var hasChevron: Bool
         /// What VoiceOver reads instead of the text. Empty for a cell that it passes over.
         package var spokenText: String?
-        /// The item is being renamed: a spinner at the end of the cell.
-        package var isBusy: Bool
+        /// At the end of the cell.
+        package var accessory: ItemAccessory?
 
         package init(
             text: String, icon: NSImage?, isName: Bool, isDimmed: Bool, alignment: NSTextAlignment,
-            hasChevron: Bool = false, spokenText: String? = nil, isBusy: Bool = false
+            hasChevron: Bool = false, spokenText: String? = nil, accessory: ItemAccessory? = nil
         ) {
             self.text = text
             self.icon = icon
@@ -45,7 +45,7 @@ package final class ListCellView: NSTableCellView {
             self.alignment = alignment
             self.hasChevron = hasChevron
             self.spokenText = spokenText
-            self.isBusy = isBusy
+            self.accessory = accessory
         }
     }
 
@@ -55,8 +55,7 @@ package final class ListCellView: NSTableCellView {
     package private(set) var content: Content?
     private var metrics: ListMetrics?
     private var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    /// Made for a busy cell only.
-    private var accessory: NSView?
+    private var accessory: ShownAccessory?
     var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     package override var backgroundStyle: NSView.BackgroundStyle {
@@ -71,7 +70,7 @@ package final class ListCellView: NSTableCellView {
         self.content = content
         self.metrics = metrics
         font = content.isName ? metrics.nameFont : metrics.detailFont
-        BusyAccessory.update(&accessory, isBusy: content.isBusy, reducesMotion: reducesMotion(), in: self)
+        ShownAccessory.update(&accessory, to: content.accessory, reducesMotion: reducesMotion(), in: self)
         placeAccessory()
         needsDisplay = true
     }
@@ -84,9 +83,9 @@ package final class ListCellView: NSTableCellView {
     private func placeAccessory() {
         guard let accessory, let content else { return }
         let chevron = content.hasChevron ? Self.chevronWidth + Self.iconGap : 0
-        accessory.frame = NSRect(
-            x: bounds.maxX - chevron - BusyAccessory.size, y: (bounds.height - BusyAccessory.size) / 2,
-            width: BusyAccessory.size, height: BusyAccessory.size)
+        accessory.view.frame = NSRect(
+            x: bounds.maxX - chevron - ShownAccessory.size, y: (bounds.height - ShownAccessory.size) / 2,
+            width: ShownAccessory.size, height: ShownAccessory.size)
     }
 
     package override func draw(_ dirtyRect: NSRect) {
@@ -111,7 +110,7 @@ package final class ListCellView: NSTableCellView {
             textRect.size.width -= Self.chevronWidth + Self.iconGap
             drawChevron()
         }
-        if content.isBusy { textRect.size.width -= BusyAccessory.size + Self.iconGap }
+        if content.accessory != nil { textRect.size.width -= ShownAccessory.size + Self.iconGap }
         let lineHeight = font.lineHeight
         textRect.origin.y = (bounds.height - lineHeight) / 2
         textRect.size.height = lineHeight
@@ -165,45 +164,6 @@ package final class ListCellView: NSTableCellView {
     package override func accessibilityValue() -> Any? {
         guard let content else { return nil }
         let text = content.spokenText ?? content.text
-        return content.isBusy ? BusyAccessory.spoken(text) : text
-    }
-}
-
-/// What says that a rename is under way, in the cells of the list and the items of the icon view (ui.md section 2.5).
-/// The view that holds it speaks for it.
-@MainActor
-enum BusyAccessory {
-    static let size: CGFloat = 16
-
-    /// Adds or removes it when that has changed.
-    static func update(
-        _ accessory: inout NSView?, isBusy: Bool, reducesMotion: @autoclosure () -> Bool, in view: NSView
-    ) {
-        guard isBusy != (accessory != nil) else { return }
-        accessory?.removeFromSuperview()
-        accessory = isBusy ? make(reducesMotion: reducesMotion()) : nil
-        accessory.map(view.addSubview)
-    }
-
-    /// With Reduce Motion a still symbol instead of the spinner.
-    private static func make(reducesMotion: Bool) -> NSView {
-        let view: NSView
-        if reducesMotion {
-            let symbol = NSImage(systemSymbolName: "hourglass", accessibilityDescription: nil)
-            view = NSImageView(image: symbol ?? NSImage())
-        } else {
-            let spinner = NSProgressIndicator()
-            spinner.style = .spinning
-            spinner.controlSize = .small
-            spinner.isIndeterminate = true
-            spinner.startAnimation(nil)
-            view = spinner
-        }
-        view.setAccessibilityElement(false)
-        return view
-    }
-
-    static func spoken(_ name: String) -> String {
-        String(localized: "rename.busy", defaultValue: "\(name), Renaming", bundle: .module)
+        return content.accessory?.spoken(text) ?? text
     }
 }

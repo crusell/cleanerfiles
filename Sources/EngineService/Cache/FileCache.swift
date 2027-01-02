@@ -330,7 +330,9 @@ actor FileCache {
         record.lastUsed = clock.date()
         record.purposes.insert(purpose)
         try write(record, in: entry.folder)
-        return CachedFile(path: entry.file.path(percentEncoded: false), snapshot: record.snapshot)
+        return CachedFile(
+            path: entry.file.path(percentEncoded: false), snapshot: record.snapshot,
+            hasUnsentChanges: entry.hasUnsentChanges)
     }
 
     private func makeFolder(_ folder: URL) throws {

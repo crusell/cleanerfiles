@@ -19,6 +19,13 @@ extension EngineClient {
         return file
     }
 
+    /// The same for an edit copy, which the queue shows. See `Request.fetchToCache` for `discardingChanges`.
+    public func fetchForEditing(_ file: Location, discardingChanges: Bool) async throws -> CachedFile {
+        let request = Request.fetchToCache(file, purpose: .edit, discardingChanges: discardingChanges)
+        guard case .cachedFile(let file) = try await send(request) else { throw VFSError.wrongReply }
+        return file
+    }
+
     /// Every job of the queue, in queue order (`listJobs`).
     public func jobs() async throws -> [Job] {
         guard case .jobs(let jobs) = try await send(.listJobs) else { throw VFSError.wrongReply }
