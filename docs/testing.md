@@ -653,7 +653,13 @@ Pure logic that does not need a second process (message encoding, protocol versi
 
 ## 13. UI tests (L6)
 
-XCUITest is the only UI automation interface; Swift Testing has none. XCUITest needs an Xcode test bundle, and the only Xcode project is `Extensions/CleanerFilesExtensions.xcodeproj`, which appears in roadmap milestone 8 (architecture.md section 3). The smoke tier therefore exists from milestone 8: roadmap task `M8-T09` writes all ten tests. The bundle `UISmokeTests` has no host app; each test launches the app that `scripts/bundle.sh` built, with `XCUIApplication(bundleIdentifier: "org.crusell.cleanerfiles")`, after the debug bundle has been registered with Launch Services (`lsregister -f` on the path from `build/bundle.env`, done by the test bundle's set-up). That this launches the script-built bundle and not another copy of the app on the Mac is **unverified**: spike S13 did not run XCUITest. `M8-T09` checks it; the fallback is `XCUIApplication(url:)` with the bundle's path.
+XCUITest is the only UI automation interface; Swift Testing has none. XCUITest needs an Xcode test bundle, and the only Xcode project is `Extensions/CleanerFilesExtensions.xcodeproj`, which appears in roadmap milestone 8 (architecture.md section 3). The smoke tier therefore exists from milestone 8: roadmap task `M8-T09` writes all ten tests. The bundle `UISmokeTests` has no host app; each test launches the app that `scripts/bundle.sh` built, with `XCUIApplication(url:)` and the path from `build/bundle.env`. The path names one copy of the app; the bundle identifier would leave the choice to Launch Services on a Mac with several. The first test also compares the path of the running app.
+
+Three things to know before a run on your own Mac:
+
+- The tests fail if CleanerFiles is running, because a launch would end that copy.
+- macOS asks for an administrator's password to enable Automation Mode, and the mouse and keyboard belong to the tests while they run.
+- The test runner is signed ad hoc and not sandboxed (`Extensions/UISmokeTests.entitlements`). In a sandbox its temporary folders would be in its container, and macOS asks the user before another app may read there.
 
 Before milestone 8 the ten journeys below are still checked, in two parts that each roadmap task names: a `Unit_App_` suite on the `AppCore` model (and a `PaneUI` controller test with an off-screen view where that is feasible under `swift test`), and a manual step with an exact sequence of actions and the expected result, run on `build/CleanerFiles.app`.
 
@@ -772,8 +778,8 @@ This section is the single source for commands; it is meant to be copied into th
 # --- Build, lint and bundle ---------------------------------------------------
 swift build                                             # all package modules and executables
 CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error                    # as CI builds: warnings are errors
-swift format lint --strict --recursive Sources Tests Package.swift
-swift format --in-place --recursive Sources Tests Package.swift
+swift format lint --strict --recursive Sources Tests Extensions Package.swift
+swift format --in-place --recursive Sources Tests Extensions Package.swift
 scripts/lint                                            # the lint command above; from roadmap task M9-T03 also scripts/lint-strings
 scripts/bundle.sh                                       # release build assembled and signed as build/CleanerFiles.app
 BUNDLE_CONFIG=debug scripts/bundle.sh                   # debug build with EngineProbe; writes build/bundle.env (needed by L5 and L6)
@@ -839,7 +845,7 @@ The scripts under `scripts/` have fixed names, used by every document. The direc
 |---|---|---|---|
 | `scripts/bundle.sh` | Assembles and signs `build/CleanerFiles.app` from `swift build` products (architecture.md section 3). Environment: `BUNDLE_APP`, `CODESIGN_IDENTITY`, `BUILD_FLAGS`, `SIGN_FLAGS`, `BUNDLE_CONFIG`, `PROVISIONING_PROFILE` (security.md section 14). Writes `build/bundle.env`. | architecture.md section 3; ADR 0016 | `M1-T02`, extended by `M2-T02` (`EngineProbe` in `Contents/MacOS/`, `CFM_ADHOC_PEERS`), `M3-T04` (askpass), `M8-T10` (provisioning profile), `M8-T08` (extensions), `M9-T11` (Sparkle) |
 | `scripts/make-large-folder` | `scripts/make-large-folder <new directory> <count>` creates a new folder with `<count>` empty files with shuffled names. It fails if the folder exists. | this section | `M1-T13` |
-| `scripts/lint` | Runs `swift format lint --strict --recursive Sources Tests Package.swift` and, once it exists, `scripts/lint-strings`. | this section | `M1-T01` |
+| `scripts/lint` | Runs `swift format lint --strict --recursive Sources Tests Extensions Package.swift` and, once it exists, `scripts/lint-strings`. | this section | `M1-T01` |
 | `scripts/test-servers` | Starts, stops and inspects the test servers. | section 7 | `M3-T01`, extended by `M3-T02` (`up --native`) and `M5-T07` (FTP, `--profile nightly`, `record`) |
 | `scripts/test-fault` | Runs the fault tier with its single permitted rerun. | sections 8.1 and 17 | `M3-T02` |
 | `scripts/test-cloud` | `scripts/test-cloud aws` or `b2` runs the cloud suite of that provider. It builds the tests, asks for the keys without showing them, and gives them to the test process only. `scripts/test-cloud save aws` or `b2` asks once and keeps them in `.env.cloud-<provider>`, which git ignores and only the user can read; the runs then ask nothing. A person starts it in a terminal of their own whenever it asks. It writes the output, without the values that were typed, to `.build/cloud/<provider>.log` and the answers of the provider to `.build/cloud/<provider>/`. | this section | `M6-T07` |
@@ -902,7 +908,7 @@ There is no release workflow. Releases are made on the product owner's Mac with 
 
 Notes on runners: `xcode-27` is the only hosted image with macOS 27 and Xcode 27; there is no `macos-27` label according to [research/testing.md](research/testing.md). The first run of `ci.yml` (2026-12-28) confirmed that `xcode-27` works. That image is on macOS 27.0.1, so tests built with a deployment target above 27.0 cannot run there; the deployment target is 27.0 (ADR 0016).
 
-Until `M9-T09`, `ci.yml` has two kinds of job in place of `macos`, both on `xcode-27`. `tests` builds with warnings as errors and the import check and runs the tests in three jobs side by side: `transfers` (`TransferEngineTests`), `windows` (`AppCoreTests`, `AppUITests`, `PaneUITests`) and `others` (every other target, so a new target needs no change). `bundle` runs the lint, both bundles, the entitlement checks and the `XPC_` tests. The runners have three cores, and tests with time limits failed there when they ran side by side, so each `tests` job uses `--no-parallel`. `XPC_Engine_EventCoalescing` is left out, because it measures a rate and refuses to on a machine that busy: run it locally after a change to the event path. The tests that need servers are skipped in CI, so they too are run locally. The whole run takes 20 to 40 minutes, and a newer push to the same branch cancels it. The first green run of this shape is [53197977295](https://github.com/crusell/cleanerfiles/actions/runs/53197977295) (2027-01-01).
+Until `M9-T09`, `ci.yml` has two kinds of job in place of `macos`, both on `xcode-27`. `tests` builds with warnings as errors and the import check and runs the tests in three jobs side by side: `transfers` (`TransferEngineTests`), `windows` (`AppCoreTests`, `AppUITests`, `PaneUITests`) and `others` (every other target, so a new target needs no change). `bundle` runs the lint, both bundles, the entitlement checks, the `XPC_` tests and the UI smoke test. The runners have three cores, and tests with time limits failed there when they ran side by side, so each `tests` job uses `--no-parallel`. `XPC_Engine_EventCoalescing` is left out, because it measures a rate and refuses to on a machine that busy: run it locally after a change to the event path. The tests that need servers are skipped in CI, so they too are run locally. The whole run takes 20 to 40 minutes, and a newer push to the same branch cancels it. The first green run of this shape is [53197977295](https://github.com/crusell/cleanerfiles/actions/runs/53197977295) (2027-01-01).
 
 Swift on `ubuntu-24.04-arm`: Linux jobs install the pinned toolchain 6.4.4 with swiftly, and the packages `libsqlite3-dev` and `pkg-config`:
 

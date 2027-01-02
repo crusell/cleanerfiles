@@ -70,3 +70,7 @@ jobs:
       - name: XPC tests
         # XPC_Engine_EventCoalescing measures a rate and refuses to on a machine as busy as the runner. It runs on our Macs.
         run: CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_' --skip XPC_Engine_EventCoalescing
+      - name: UI smoke test
+        run: |
+          xcodebuild test -project Extensions/CleanerFilesExtensions.xcodeproj -scheme UISmokeTests \
+            -destination 'platform=macOS,arch=arm64'
