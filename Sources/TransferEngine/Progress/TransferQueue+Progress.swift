@@ -58,7 +58,8 @@ extension TransferQueue {
                 Self.sortKey($0).lexicographicallyPrecedes(Self.sortKey($1)) { $0.lexicographicallyPrecedes($1) }
             },
             summary: job.summary, rememberedChoices: record.job.rememberedChoices,
-            revision: Self.sentStateChanges.wrappingAdd(1, ordering: .relaxed).newValue)
+            revision: Self.sentStateChanges.wrappingAdd(1, ordering: .relaxed).newValue,
+            showInQueue: job.spec.showInQueue)
         record.progress.changedDirectories = []
         record.progress.lastStateChange = now
         send(coalescer.stateChanged(change, at: now))

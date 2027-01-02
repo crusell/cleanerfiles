@@ -218,11 +218,13 @@ public struct JobStateChange: Codable, Sendable, Equatable {
     public var rememberedChoices: [ConflictKind: ConflictDecision]
     /// The number of state changes that this engine process has sent, with this one; see `Job.revision`.
     public var revision: UInt64
+    /// `JobSpec.showInQueue`, so that nobody has to ask for the list to learn that a job is not in it.
+    public var showInQueue: Bool
 
     public init(
         jobID: JobID, state: JobState, pauseReason: JobPauseReason?, counters: JobCounters,
         changedDirectories: [Location], summary: JobSummary?,
-        rememberedChoices: [ConflictKind: ConflictDecision] = [:], revision: UInt64 = 0
+        rememberedChoices: [ConflictKind: ConflictDecision] = [:], revision: UInt64 = 0, showInQueue: Bool = true
     ) {
         self.jobID = jobID
         self.state = state
@@ -232,6 +234,7 @@ public struct JobStateChange: Codable, Sendable, Equatable {
         self.summary = summary
         self.rememberedChoices = rememberedChoices
         self.revision = revision
+        self.showInQueue = showInQueue
     }
 }
 

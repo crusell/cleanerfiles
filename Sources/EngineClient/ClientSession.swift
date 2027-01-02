@@ -72,8 +72,7 @@ final class ClientSession: Sendable {
     /// A `.failure` reply is thrown as its `VFSError`. Cancelling the task ends the wait at once and sends
     /// `cancelRequest`; the engine may have carried out the request already. For `list` use `list(_:)`: the batches would
     /// be lost here.
-    func send(_ request: Request) async throws -> Reply {
-        let id = RequestID()
+    func send(_ request: Request, id: RequestID = RequestID()) async throws -> Reply {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let waiter = PendingRequest.Waiter.reply { result in

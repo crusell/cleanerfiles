@@ -224,7 +224,7 @@ private struct Attempt {
 
     /// Whether the final name has what the source has now, whatever the job asks to be verified.
     private mutating func hasContentOfSource() async throws -> Bool {
-        guard let original = try await source.entryIfPresent(at: from),
+        guard let original = try await source.entryIfPresent(at: from, followSymlinks: work.isForCache),
             let copy = try await destination.entryIfPresent(at: publication.final), copy.kind == original.kind
         else { return false }
         let isSame: Bool
@@ -409,7 +409,7 @@ private struct Attempt {
             if details.conflict != before { try await work.save(details) }
         }
 
-        let entry = try await source.stat(from, followSymlinks: false)
+        let entry = try await source.stat(from, followSymlinks: work.isForCache)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
         let check = ConflictCheck(
@@ -535,7 +535,8 @@ private struct Attempt {
 
     /// Nil if it is not what was copied any more.
     private func unchangedSource() async throws -> Entry? {
-        guard let entry = try await source.entryIfPresent(at: from), entry.kind == .file,
+        guard let entry = try await source.entryIfPresent(at: from, followSymlinks: work.isForCache),
+            entry.kind == .file,
             details.sourceSnapshot?.isSameVersion(as: Snapshot(entry)) == true
         else { return nil }
         return entry
@@ -714,7 +715,8 @@ private struct Attempt {
         let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
         let options = attributes.adding(
             to: WriteOptions(
-                mode: mode, expectedSize: entry.size, isDownload: work.isDownload,
+                mode: mode, expectedSize: entry.size, permissions: work.isForCache ? 0o600 : nil,
+                isDownload: work.isDownload,
                 uploadID: offset == nil ? nil : details.uploadID))
         let destination = self.destination
         if offset != nil {
@@ -829,7 +831,7 @@ private struct Attempt {
     /// Before the end of a copy that went on from partial data. Except for a wrong size, an error leaves that data to the
     /// next run, which sees what has changed.
     private func checkResumed(_ count: UInt64, mayReplace: Bool) async throws {
-        let entry = try await source.stat(from, followSymlinks: false)
+        let entry = try await source.stat(from, followSymlinks: work.isForCache)
         guard entry.kind == .file, let snapshot = details.sourceSnapshot, snapshot.isSameVersion(as: Snapshot(entry))
         else { throw VFSError.sourceChanged }
         guard count == snapshot.size else { throw VFSError.copyHasWrongSize }

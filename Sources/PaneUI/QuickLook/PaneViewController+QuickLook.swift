@@ -9,7 +9,10 @@ extension PaneViewController {
 
     public override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
-            let items = PreviewItems(pane: self) { [weak panel] earlier, list in
+            let items = PreviewItems(
+                pane: self, currentIndex: { [weak panel] in panel?.currentPreviewItemIndex ?? 0 },
+                onFile: { [weak panel] in panel?.refreshCurrentPreviewItem() }
+            ) { [weak panel] earlier, list in
                 guard let panel else { return }
                 // The panel knows its item by the index only.
                 let index = list.index(ofItem: panel.currentPreviewItemIndex, in: earlier) ?? 0
@@ -19,6 +22,11 @@ extension PaneViewController {
             previewItems = items
             panel.dataSource = items
             panel.delegate = items
+            if let content = panel.contentView {
+                items.placeholder.frame = content.bounds
+                items.placeholder.autoresizingMask = [.width, .height]
+                content.addSubview(items.placeholder)
+            }
         }
     }
 
@@ -26,6 +34,7 @@ extension PaneViewController {
         MainActor.assumeIsolated {
             panel.dataSource = nil
             panel.delegate = nil
+            previewItems?.close()
             previewItems = nil
         }
     }

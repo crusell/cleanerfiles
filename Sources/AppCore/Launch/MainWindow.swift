@@ -194,6 +194,7 @@ public final class MainWindows {
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
     private let remote: RemoteConnections?
+    private let previews: QuickLookCache?
     private let pasteboard: PasteboardModel
     private let staging: DropStaging?
     private let springClock: any Clock<Duration>
@@ -231,7 +232,8 @@ public final class MainWindows {
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil, conflicts: ConflictModel? = nil,
-        coordinator: PromptCoordinator? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        coordinator: PromptCoordinator? = nil, previews: QuickLookCache? = nil,
+        pasteboard: PasteboardModel = PasteboardModel(),
         staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(),
         openFile: @escaping @MainActor (URL) -> Void
     ) {
@@ -247,6 +249,7 @@ public final class MainWindows {
         self.prompts = prompts
         self.conflicts = conflicts
         self.coordinator = coordinator
+        self.previews = previews
         self.pasteboard = pasteboard
         self.staging = staging
         self.springClock = springClock
@@ -279,6 +282,7 @@ public final class MainWindows {
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, remote: remote, openFile: openFile)
         window.model.prepared = prepared
+        window.model.previews = previews
         window.model.isInOpenTab = { [weak self] id in
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }

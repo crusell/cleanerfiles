@@ -22,14 +22,14 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
 | Archives: listing and reading files in zip, tar and 7z, also zips with a password (no interface yet) | Done |
-| Saved connections: the Connections window with SFTP, SCP, FTP and FTPS forms, groups, Test Connection, Connect, import and export, and import of the hosts of `~/.ssh/config` (SCP cannot connect yet) | Done |
+| Saved connections: the Connections window with SFTP, SCP, FTP and FTPS forms, groups, Test Connection, Connect, import and export, and import of the hosts of `~/.ssh/config` | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it, which starts it again after a crash (no interface uses it yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic | Done |
 | Pane around the file list: tabs, path bar with Go to Folder, status bar, and folders that refresh by themselves | Done |
 | File list of a pane: columns, sorting, selection and icons for up to 100,000 files | Done |
 | Keyboard control of a pane: arrows, type to select, open a folder, switch pane | Done |
-| App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app, sidebar with favourites and volumes, Help window, windows that come back after a relaunch, Quick Look for local files, column view and icon view | Done |
+| App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app, sidebar with favourites and volumes, Help window, windows that come back after a relaunch, Quick Look for local files and files on servers, column view and icon view | Done |
 | Search by name in a local folder and everything below it, items with a tag, and Filter in Pane | Done |
 | "Open in CleanerFiles" for folders and files in Finder's context menu | Done; not yet tried by hand |
 | Optional row `..` at the top of each pane that leads to the enclosing folder (View › Show Parent Folder Row) | Done |
@@ -45,7 +45,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Watching local folders for changes, and the list of mounted volumes with eject | Done |
 | FTP and FTPS: signing in to a server, TLS, reading server replies and folder listings, data connections in passive and active mode, encrypted for FTPS with the TLS session of the sign-in, and browsing, uploading, downloading with resume, renaming and deleting, with a warning before a password travels unencrypted | Done |
 | SSH: logging in through the system's `ssh` with a password, a key, a certificate, an agent or a one-time code, also through a jump host, checking and remembering host keys, and opening channels | Done |
-| Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
+| Legacy SCP for servers without SFTP: browsing and transfers in a limited mode, also as the automatic fallback of an SFTP connection | Done |
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (opened from the Connections window, the sidebar or Connect to Server) | Done |
 | S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks, and waiting as long as a busy server asks (not yet usable in the app) | Done |
 | Server connections in the background engine: connect and disconnect, one set of sessions per connection, reconnection, and the transfer queue using them (SFTP is the only protocol connected to it so far) | Done |

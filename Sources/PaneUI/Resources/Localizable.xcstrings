@@ -664,6 +664,76 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
       }
     },
+    "quickLook.button.cancel" : {
+      "comment" : "Button in the Quick Look panel: ends the download of the file.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "quickLook.button.download" : {
+      "comment" : "Button in the Quick Look panel for a large file on a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Download and Preview" } }
+      }
+    },
+    "quickLook.button.reconnect" : {
+      "comment" : "Button in the Quick Look panel: connects to the server again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect" } }
+      }
+    },
+    "quickLook.button.tryAgain" : {
+      "comment" : "Button in the Quick Look panel after a failed download.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
+      }
+    },
+    "quickLook.fetching" : {
+      "comment" : "Quick Look panel: a file is downloaded. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fetching preview from %@…" } }
+      }
+    },
+    "quickLook.offline" : {
+      "comment" : "Quick Look panel: the connection is closed. The argument is its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline. The file’s details are shown from the last listing." } }
+      }
+    },
+    "quickLook.onServer" : {
+      "comment" : "Quick Look panel: where the file is, after its kind and size. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "on %@" } }
+      }
+    },
+    "quickLook.progress" : {
+      "comment" : "Quick Look panel: how much has been downloaded. The arguments are sizes, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ of %2$@" } }
+      }
+    },
+    "quickLook.unavailable" : {
+      "comment" : "Title in the Quick Look panel when a file cannot be fetched.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preview Unavailable" } }
+      }
+    },
+    "quickLook.wholeFile" : {
+      "comment" : "Quick Look panel: above the button that downloads a large file.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Previewing downloads the whole file." } }
+      }
+    },
     "redo.title" : {
       "comment" : "Item in the Edit menu when there is nothing to redo.",
       "extractionState" : "manual",

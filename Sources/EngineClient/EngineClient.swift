@@ -1,5 +1,6 @@
 import Diagnostics
 import EngineProtocol
+import Foundation
 import Synchronization
 import VFS
 
@@ -90,9 +91,11 @@ public final class EngineClient: Sendable {
     /// wait at once and sends `cancelRequest`; the engine may have carried out the request already. For `list`,
     /// `measureTree` and `syncCompare` use `list(_:)`, `measureTree(_:)` and `syncCompare(_:)`: what comes before the
     /// reply would be lost here. Never send `hello`: the client does.
-    public func send(_ request: Request) async throws -> Reply {
+    ///
+    /// `id` is for a request that runs as a job with that id, whose events can come before the reply.
+    public func send(_ request: Request, id: RequestID = RequestID()) async throws -> Reply {
         if case .updateSettings(let settings) = request { state.withLock { $0.hello.settings = settings } }
-        return try await currentSession().send(request)
+        return try await currentSession().send(request, id: id)
     }
 
     /// Asks at once, not when the stream is first read. The stream keeps the session, and ending it early cancels the

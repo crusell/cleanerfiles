@@ -221,6 +221,10 @@ import VFS
     private func receive(_ change: JobStateChange) -> Bool {
         let id = change.jobID
         guard rows[id] != nil else {
+            if !change.showInQueue {
+                hidden.insert(id)
+                return true
+            }
             return receiveUnknown(id) { unknown in
                 if let known = unknown.change, change.revision <= known.revision { return }
                 unknown.change = change

@@ -102,6 +102,24 @@ struct Unit_Engine_ClientJobs {
         await #expect(throws: VFSError.wrongReply) { try await task.value }
     }
 
+    /// So that the events of the job can be told from others before the reply.
+    @Test func aFetchHasTheIDOfTheCaller() async throws {
+        let (id, other) = (RequestID(), RequestID())
+        let fetch = Task { [client] in try await client.fetchPreview(.localRoot, id: id) }
+        let channel = try await engine.next()
+        let message = try await channel.nextRequest()
+        #expect(message.id == id && message.request == .fetchToCache(.localRoot, purpose: .preview))
+        let file = CachedFile(path: "/cache/a", snapshot: Snapshot(size: 1, modified: nil, etag: nil))
+        channel.answer(id, .cachedFile(file))
+        #expect(try await fetch.value == file)
+
+        let cancelled = Task { [client] in try await client.fetchPreview(.localRoot, id: other) }
+        #expect(try await channel.nextRequest().id == other)
+        cancelled.cancel()
+        await #expect(throws: VFSError.cancelled) { try await cancelled.value }
+        #expect(channel.requests.last?.request == .cancelRequest(other))
+    }
+
     @Test func aCancelledSubmitStillLetsTheEventsOfTheJobArrive() async throws {
         let submit = Task { [client] in try await client.submit(Self.spec) }
         let channel = try await engine.next()

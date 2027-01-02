@@ -66,9 +66,9 @@ enum ItemWarning {
 }
 
 extension FileSystem {
-    /// Does not follow a link. Nil if nothing is there.
-    package func entryIfPresent(at path: VFSPath) async throws -> Entry? {
-        do { return try await stat(path, followSymlinks: false) } catch VFSError.notFound { return nil }
+    /// Nil if nothing is there.
+    package func entryIfPresent(at path: VFSPath, followSymlinks: Bool = false) async throws -> Entry? {
+        do { return try await stat(path, followSymlinks: followSymlinks) } catch VFSError.notFound { return nil }
     }
 
     /// Only what `isDirectory` says is removed: in S3 a file and a folder can have one name.

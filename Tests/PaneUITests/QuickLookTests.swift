@@ -148,10 +148,13 @@ final class Unit_App_QuickLookItems {
         #expect(sequence(first: focused, next: \.nextResponder).first { $0.responds(to: accepts) } === pane)
     }
 
-    @Test("Quick Look works in a folder of the Mac and not yet on a server")
+    @Test("Quick Look works on the Mac, not in an archive yet, and on a server only with an engine")
     func state() {
         #expect(model.state(of: .quickLook).isEnabled)
         tab.navigate(to: Location(fileSystem: .connection(UUID()), path: .root))
+        #expect(model.state(of: .quickLook) == .disabled(.notAvailableYet))
+        let archive = Location(fileSystem: .local, path: path("a", "x"))
+        tab.navigate(to: Location(fileSystem: .archive(container: archive), path: .root))
         #expect(model.state(of: .quickLook) == .disabled(.notAvailableYet))
         #expect(PreviewList(of: tab).count == 0)
     }

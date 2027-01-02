@@ -110,6 +110,8 @@ public final class WindowModel {
     public let undo: UndoModel
     /// nil until the window has what it needs to read items.
     public internal(set) var inspector: InspectorModel?
+    /// The files of servers that Quick Look shows. Shared by all windows. nil without an engine.
+    public internal(set) var previews: QuickLookCache?
     /// Shared by all windows. nil without an engine.
     var folderSizes: FolderSizes?
 
