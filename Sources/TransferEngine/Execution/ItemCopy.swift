@@ -768,6 +768,10 @@ private struct Attempt {
                     await input.close()
                     isReading = false
                     try await checkResumed(count, mayReplace: isTemporary || replaces)
+                } else if let size = entry.size, count < size, removesSource || work.spec.verification != .none {
+                    // The source ended early. Before `finish`, which can replace a file. More bytes are no error: a log
+                    // grows while it is read.
+                    throw VFSError.copyHasWrongSize
                 }
                 // The last chunk boundary is past, and `finish` can publish.
                 try throwIfCancelled()

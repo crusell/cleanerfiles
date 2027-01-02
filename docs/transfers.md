@@ -537,7 +537,7 @@ Timestamps carry a precision (`nanosecond`, `second`, `minute` or `day`) and a f
 | Level | What is checked | Cost |
 |---|---|---|
 | `none` | Nothing beyond the absence of errors. | None |
-| `size` (default) | After the sink finishes, `stat` of the written file must report exactly the number of bytes read from the source. | One `stat` |
+| `size` (default) | After the sink finishes, `stat` of the written file must report exactly the number of bytes read from the source. Before that, these must be at least as many as the size that the source reported when the copy began. | One `stat` |
 | `checksum` | `checksum()` is called on both sides with an algorithm both offer in `Capabilities.checksums`, preferring SHA-256, then SHA-1, then MD5, then CRC-32C, then CRC-32 (the `ChecksumAlgorithm` cases of architecture section 4.5). | The server hashes the file; the local side reads it again |
 | `readBack` | The destination is read again and compared chunk by chunk with a second read of the source. | The transfer's bytes a second time |
 
@@ -553,6 +553,7 @@ Rules:
 - Server-side copies (`wasServerSide`) are verified at `size` at most.
 - A copy that went on from partial data is verified at least at `size`, also if the job asked for `none`.
 - The size is always compared first. The reasons of `downgraded` are `sizeUnknown` (the destination does not report the size, and nothing more was compared), `noCommonChecksum`, `serverSideCopy` and `sourceChanged` (a copy that the file system made itself has another size, because the source has changed meanwhile; a move fails then). `readBack` counts against the speed limit, but not as progress.
+- **A source that ends early** is a mismatch too, at every level but `none`, and also of a move: the bytes read are fewer than the reported size. It is found before `finish()`, so a file that was to be replaced is still there. A source that has grown meanwhile, or whose size is not known, passes.
 - "Verify after upload" in Settings sets `checksum` for jobs whose destination is remote; everything else uses `size`.
 
 ## 11. Attribute preservation

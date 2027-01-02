@@ -43,6 +43,8 @@ D: close
 S: 226 Directory send OK.
 
 # A download, and its rest from byte 2.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: PORT {client}
 S: 200 PORT command successful. Consider using PASV.
 C: RETR /pub/notes.txt
@@ -50,6 +52,8 @@ S: 150 Opening BINARY mode data connection for /pub/notes.txt (7 bytes).
 D: hello
 D: close
 S: 226 Transfer complete.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: PORT {client}
 S: 200 PORT command successful. Consider using PASV.
 C: REST 2

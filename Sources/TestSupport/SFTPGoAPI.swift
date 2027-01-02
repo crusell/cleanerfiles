@@ -5,9 +5,10 @@ import Testing
     import FoundationNetworking
 #endif
 
-/// The REST API of the test server `sftpgo`, for accounts that one test needs for itself.
+/// A client of the REST API of `sftpgo`. Its errors name the request and the status, never a secret.
 package struct SFTPGoAPI: Sendable {
     private let url: URL
+    /// That of the admin and of the users that `scripts/test-servers` makes.
     package let password: String
 
     package init() throws {
@@ -22,10 +23,14 @@ package struct SFTPGoAPI: Sendable {
         return "Bearer \(try #require(try await send("GET", path, login)["access_token"] as? String))"
     }
 
+    @discardableResult
     package func send(
-        _ method: String, _ path: String, _ authorization: String, _ body: [String: Any]? = nil
+        _ method: String, _ path: String, _ authorization: String, _ body: [String: Any]? = nil,
+        query: [URLQueryItem] = []
     ) async throws -> [String: Any] {
-        var request = URLRequest(url: url.appending(path: path), timeoutInterval: 10)
+        var address = url.appending(path: path)
+        if !query.isEmpty { address.append(queryItems: query) }
+        var request = URLRequest(url: address, timeoutInterval: 10)
         request.httpMethod = method
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

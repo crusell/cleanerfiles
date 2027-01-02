@@ -476,7 +476,7 @@ struct Unit_Transfer_Resume {
     }
 
     /// The source has fewer bytes than it says, so what was continued cannot be trusted. It goes, and the copy starts
-    /// again from zero.
+    /// again from zero. That one is too short as well, so nothing is published.
     @Test(arguments: Partial.allCases, [false, true])
     fileprivate func aShortSourceIsCopiedFromZero(_ partial: Partial, replaces: Bool) async throws {
         var copy = try await Case(partial, replaces: replaces)
@@ -486,14 +486,13 @@ struct Unit_Transfer_Resume {
                 backendSpecific: [:])
         }
         copy.setup.details.sourceSnapshot?.size = 90
-        let details = try await copy.run()
-        try await copy.checkResult(details)
-        #expect(details.verification == .passed)
+        await #expect(throws: VFSError.copyHasWrongSize) { _ = try await copy.run() }
+        #expect(try await copy.destination.content("to/file") == copy.existing)
+        #expect(copy.setup.item.item.verification == .failed)
         // An upload is opened in between, to drop it.
         #expect(copy.modes.first == .resume(at: copy.held))
-        #expect(copy.modes.last == copy.fresh)
-        // Never the first one.
-        #expect(copy.recordedDestination.calls(.finish).count == 1)
+        #expect(copy.modes.contains(copy.fresh))
+        #expect(copy.recordedDestination.calls(.finish).isEmpty)
     }
 
     /// Such as a server that ignores the offset and starts a new file.

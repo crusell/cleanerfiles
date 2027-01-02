@@ -43,6 +43,8 @@ D: close
 S: 226 Directory send OK.
 
 # A download, and its rest from byte 2.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: PASV
 S: 227 Entering Passive Mode (10,0,0,1,{p1,p2}).
 C: RETR /pub/notes.txt
@@ -50,6 +52,8 @@ S: 150 Opening BINARY mode data connection for /pub/notes.txt (7 bytes).
 D: hello
 D: close
 S: 226 Transfer complete.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: PASV
 S: 227 Entering Passive Mode (10,0,0,1,{p1,p2}).
 C: REST 2
