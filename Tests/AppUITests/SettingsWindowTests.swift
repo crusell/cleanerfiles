@@ -22,6 +22,7 @@ struct Unit_App_SettingsWindow {
         let expected: [SettingsWindow.Tab: String] = [
             .general: "New windows open with", .appearance: "Emphasise the active pane",
             .panes: "Always show tab bar", .transfers: "When a file exists", .connections: "Unknown host keys",
+            .editing: "Edit files with",
         ]
         for tab in SettingsWindow.Tab.allCases {
             let texts = texts(tab, fixture)
@@ -45,6 +46,17 @@ struct Unit_App_SettingsWindow {
         // The field can end its editing when the switch has just removed it.
         #expect(SettingsTexts.limit(kilobytes: 500, insteadOf: 1_000_000) == 500_000)
         #expect(SettingsTexts.limit(kilobytes: 500, insteadOf: nil) == nil)
+    }
+
+    @Test("The Editing tab names the chosen app, and warns when it is no longer on the Mac")
+    func editor() async throws {
+        let fixture = try await ConnectionsFixture()
+        #expect(texts(.editing, fixture).contains("Default app for each kind of file"))
+        fixture.windows.settings.editor = EditorApp(bundleID: "com.apple.TextEdit", name: "TextEdit")
+        #expect(texts(.editing, fixture).contains("TextEdit"))
+        #expect(!texts(.editing, fixture).contains { $0.contains("no longer on this Mac") })
+        fixture.windows.settings.editor = EditorApp(bundleID: "test.no-such-app", name: "Gone")
+        #expect(texts(.editing, fixture).contains { $0.contains("Gone is no longer on this Mac") })
     }
 
     @Test("A value that is not among the choices is one of them while it is set")

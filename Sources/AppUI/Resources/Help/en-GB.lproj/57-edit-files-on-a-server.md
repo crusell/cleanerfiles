@@ -2,7 +2,7 @@
 
 You can edit a file on a server in an app on this Mac. CleanerFiles downloads it, opens it, and uploads it each time you save.
 
-1. Select the file and choose **File › Edit in External Editor**, or press F4. The file opens in the app that edits files of its kind, or else in TextEdit.
+1. Select the file and choose **File › Edit in External Editor**, or press F4. The file opens in the app that edits files of its kind, or else in TextEdit. To always use an app of your choice, choose **CleanerFiles › Settings…** and then the **Editing** tab.
 2. Change the file and save it in that app. The upload starts by itself, and the Transfers panel shows it.
 3. When you have finished, click **Stop Editing** above the file list, or quit the app. Closing the document alone does not end editing, because CleanerFiles cannot see that.
 

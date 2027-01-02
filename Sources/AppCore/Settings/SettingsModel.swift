@@ -72,6 +72,11 @@ import Observation
         }
     }
 
+    // MARK: - Editing
+
+    /// The app for Edit in External Editor. nil for the one that edits files of the kind by default.
+    public var editor: EditorApp? { didSet { store(editor, .editor) } }
+
     @ObservationIgnored private let defaults: UserDefaults?
 
     /// Without `defaults` nothing is stored.
@@ -95,6 +100,7 @@ import Observation
         preservesModified = value(.preservesModified)
         preservesPermissions = value(.preservesPermissions)
         warnsBeforeUnencrypted = value(.warnsBeforeUnencrypted)
+        editor = value(.editor)
         var engine = EngineSettings()
         engine.runningItems = value(.runningItems)
         engine.speedLimit = value(.speedLimit).map(UInt64.init)
@@ -146,6 +152,10 @@ extension SettingKey where Value == Int? {
 
 extension SettingKey where Value == SettingsModel.NewWindows {
     static var newWindows: Self { Self("newWindows", .lastSession, among: Value.allCases) }
+}
+
+extension SettingKey where Value == EditorApp? {
+    static var editor: Self { Self("editing.editor") }
 }
 
 extension SettingKey where Value == ViewMode {

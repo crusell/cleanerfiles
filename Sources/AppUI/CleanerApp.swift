@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var engine: AppEngine = AppEngine(
         settings: settings,
         listings: { [weak self] in self?.windows.openListings ?? [] },
-        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) }, editing: .workspace)
+        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) }, editing: .workspace(settings))
     private(set) lazy var windows: MainWindows = MainWindows(
         arguments: CommandLine.arguments,
         services: .system.reaching { [engine] in engine.fileSystem(of: $0) },

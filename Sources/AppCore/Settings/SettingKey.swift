@@ -45,6 +45,19 @@ extension SettingKey where Value: RawRepresentable, Value.RawValue == String {
     }
 }
 
+extension SettingKey where Value == EditorApp? {
+    /// No app is stored as an empty dictionary.
+    init(_ name: String) {
+        self.init(
+            name: name, standard: nil,
+            read: {
+                guard let stored = $0 as? [String: String], let id = stored["bundleID"], !id.isEmpty else { return nil }
+                return EditorApp(bundleID: id, name: stored["name"] ?? id)
+            },
+            write: { app in app.map { ["bundleID": $0.bundleID, "name": $0.name] } ?? [:] })
+    }
+}
+
 extension UserDefaults {
     func value<Value>(_ key: SettingKey<Value>) -> Value {
         object(forKey: key.name).flatMap(key.read) ?? key.standard
