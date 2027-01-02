@@ -438,6 +438,24 @@ struct Unit_App_ConnectionStoreLibrary {
         #expect(try await reload(folder) == contents)
     }
 
+    /// Before M6-T14 the options of S3 and WebDAV were empty, and none were written.
+    @Test("S3 and WebDAV records written without options load with the defaults")
+    func httpRecordsWithoutOptions() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let (s3, webDAV) = (ConnectionID(), ConnectionID())
+        func record(_ id: ConnectionID, _ proto: String) throws -> String {
+            let id = String(decoding: try JSONEncoder().encode(id), as: UTF8.self)
+            return #"{"id": \#(id), "name": "\#(proto)", "protocol": "\#(proto)", "host": "", "sortIndex": 0}"#
+        }
+        let content = #"{"connections": [\#(try record(s3, "s3")), \#(try record(webDAV, "webdav"))], "groups": []}"#
+        try folder.write("connections.json", Data(#"{"schemaVersion": 1, "content": \#(content)}"#.utf8))
+        let connections = try await reload(folder).connections
+        #expect(connections.first { $0.id == s3 }?.options == .s3(S3Options()))
+        #expect(connections.first { $0.id == webDAV }?.options == .webdav(WebDAVOptions()))
+        #expect(connections.allSatisfy { $0.invalidFields().isEmpty })
+    }
+
     @Test("An edit to an invalid value is refused, also one that leaves an invalid record as it is")
     func editInvalid() async throws {
         let folder = Folder()

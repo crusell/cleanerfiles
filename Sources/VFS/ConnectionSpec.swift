@@ -40,7 +40,17 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// Everything travels in clear text (security.md 7.4).
-    public var isUnencrypted: Bool { `protocol` == .ftp }
+    public var isUnencrypted: Bool { `protocol` == .ftp || addressURL?.scheme?.lowercased() == "http" }
+
+    /// What S3 and WebDAV connect to: the effective endpoint or the URL. nil for the other protocols, and for text that
+    /// is no URL.
+    public var addressURL: URL? {
+        switch options {
+        case .s3(let s3): URL(string: s3.effectiveEndpoint)
+        case .webdav(let webdav): URL(string: webdav.url)
+        case .sftp, .scp, .smb, .ftp: nil
+        }
+    }
 
     /// The same, and a password too: false for an anonymous login.
     public var sendsPasswordUnencrypted: Bool { isUnencrypted && options.ftp?.anonymous != true }
@@ -80,7 +90,7 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             sftp.ssh = abbreviate(sftp.ssh)
             copy.options = .sftp(sftp)
         case .scp(let ssh): copy.options = .scp(abbreviate(ssh))
-        case .smb, .ftp, .none: break
+        case .smb, .ftp, .s3, .webdav: break
         }
         return copy
     }
@@ -114,8 +124,10 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             options = .smb(try container.decodeIfPresent(SMBOptions.self, forKey: .options) ?? SMBOptions())
         case .ftp, .ftpsExplicit, .ftpsImplicit:
             options = .ftp(try container.decodeIfPresent(FTPOptions.self, forKey: .options) ?? FTPOptions())
-        case .s3, .webdav:
-            break
+        case .s3:
+            options = .s3(try container.decodeIfPresent(S3Options.self, forKey: .options) ?? S3Options())
+        case .webdav:
+            options = .webdav(try container.decodeIfPresent(WebDAVOptions.self, forKey: .options) ?? WebDAVOptions())
         }
         groupID = try container.decodeIfPresent(UUID.self, forKey: .groupID)
         sortIndex = try container.decodeIfPresent(Int.self, forKey: .sortIndex) ?? sortIndex
@@ -140,7 +152,8 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         case .scp(let ssh): try container.encode(ssh, forKey: .options)
         case .smb(let smb): try container.encode(smb, forKey: .options)
         case .ftp(let ftp): try container.encode(ftp, forKey: .options)
-        case .none: break
+        case .s3(let s3): try container.encode(s3, forKey: .options)
+        case .webdav(let webdav): try container.encode(webdav, forKey: .options)
         }
         try container.encodeIfPresent(groupID, forKey: .groupID)
         try container.encode(sortIndex, forKey: .sortIndex)

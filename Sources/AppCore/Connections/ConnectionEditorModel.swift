@@ -463,7 +463,7 @@ extension ConnectionOptions {
         case .scp(var ssh):
             body(&ssh)
             self = .scp(ssh)
-        case .smb, .ftp, .none: break
+        case .smb, .ftp, .s3, .webdav: break
         }
     }
 }

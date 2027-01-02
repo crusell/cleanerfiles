@@ -4,6 +4,7 @@ public enum ConnectionField: String, CaseIterable, Sendable {
     case name, host, port, user, initialPath, maxTransferSessions, options, localFolder
     case authentication, privateKeyPath, agentSocketPath, jumpHost, share
     case serverTimeZone
+    case endpoint, region, bucket, url
 }
 
 extension ConnectionSpec {
@@ -44,7 +45,7 @@ extension ConnectionSpec {
             switch (`protocol`, options) {
             case (.sftp, .sftp), (.scp, .scp), (.smb, .smb): true
             case (.ftp, .ftp), (.ftpsExplicit, .ftp), (.ftpsImplicit, .ftp): true
-            case (.s3, .none), (.webdav, .none): true
+            case (.s3, .s3), (.webdav, .webdav): true
             default: false
             }
         case .localFolder:
@@ -61,12 +62,39 @@ extension ConnectionSpec {
             if case .smb(let smb) = options { smb.share.isEmpty || smb.share.isShareName } else { true }
         case .serverTimeZone:
             options.ftp.map { TimeZone(identifier: $0.serverTimeZone) != nil } ?? true
+        case .endpoint:
+            // Empty until entered, which the editor asks for. The path of an endpoint would be taken for the bucket.
+            options.s3.map { $0.effectiveEndpoint.isEmpty || $0.effectiveEndpoint.isHTTPAddress(allowsPath: false) }
+                ?? true
+        case .region:
+            options.s3.map { !$0.region.isEmpty && $0.region.utf8.allSatisfy(\.isRegionByte) } ?? true
+        case .bucket:
+            options.s3.map { !$0.bucket.contains("/") && !$0.bucket.hasControlCharacter } ?? true
+        case .url:
+            options.webdav.map { $0.url.isEmpty || $0.url.isHTTPAddress(allowsPath: true) } ?? true
         }
+    }
+}
+
+extension UInt8 {
+    /// Lower-case letters, digits and hyphens, as in the names of AWS regions.
+    fileprivate var isRegionByte: Bool {
+        (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(self) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(self)
+            || self == UInt8(ascii: "-")
     }
 }
 
 /// The checks look at Unicode scalars or bytes, never at `Character`: a combining mark after a "-" would hide it.
 extension String {
+    /// An `http` or `https` URL with a host, and without a user, a query or a fragment.
+    fileprivate func isHTTPAddress(allowsPath: Bool) -> Bool {
+        guard !hasControlCharacter, let parts = URLComponents(string: self), let scheme = parts.scheme?.lowercased(),
+            ["http", "https"].contains(scheme), let host = parts.host, !host.isEmpty, parts.user == nil,
+            parts.password == nil, parts.query == nil, parts.fragment == nil
+        else { return false }
+        return allowsPath || ["", "/"].contains(parts.path)
+    }
+
     fileprivate var hasControlCharacter: Bool {
         unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
