@@ -100,7 +100,8 @@ final class FTPLink: BackendLink {
             id = try await logIn(prompts: nil, Notes())
         }
         guard let connection = state.withLock({ $0.sessions[id] }) else { throw VFSError.connectionLost }
-        return BackendSession(fileSystem: connection.fileSystem, close: { await self.end(id) })
+        return BackendSession(
+            fileSystem: connection.fileSystem, close: { await self.end(id) }, isLost: { await connection.isLost })
     }
 
     func close() async {

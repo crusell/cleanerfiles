@@ -169,9 +169,10 @@ struct Fault_FTP_Pool {
                     let run = try await harness.copy(["f"], to: folder) { _ in
                         for session in ports.values { await session.disconnect() }
                     }
-                    // The pool gives the refused session out once more, which is lost. A server that has not yet seen the
-                    // end of the four can refuse again.
-                    #expect(run.failures.prefix(2) == [.serverBusy(), .connectionLost])
+                    // The pool does not give the refused session out again. A server that has not yet seen the end of the
+                    // four can refuse once more.
+                    #expect(!run.failures.isEmpty)
+                    #expect(run.failures.allSatisfy { $0 == .serverBusy() }, "\(run.failures)")
                     #expect(run.states.last == .completed, "\(run)")
                 } cleanup: {
                     for session in ports.values { await session.disconnect() }

@@ -33,6 +33,8 @@ protocol BackendLink: Sendable {
 struct BackendSession: Sendable {
     let fileSystem: any FileSystem
     let close: @Sendable () async -> Void
+    /// The backend knows that the session is of no use any more, whatever the error of the last request said.
+    var isLost: @Sendable () async -> Bool = { false }
 }
 
 extension BackendLink {

@@ -25,6 +25,11 @@ package struct FTPConnection: Sendable {
             session: session)
     }
 
+    /// The control connection has ended, and the next command would fail.
+    package var isLost: Bool {
+        get async { await session.isLost }
+    }
+
     /// Forgets the password and closes the control connection.
     package func disconnect() async { await session.disconnect() }
 

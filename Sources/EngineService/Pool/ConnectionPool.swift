@@ -634,13 +634,16 @@ actor ConnectionPool {
         transfer.idleTimer?.cancel()
         transfers[id] = transfer
         return TransferSession(
-            fileSystem: transfer.fileSystem, close: { [turn = transfer.turn] in await self.giveBack(id, turn: turn) })
+            fileSystem: transfer.fileSystem,
+            close: { [turn = transfer.turn, isLost = transfer.session.isLost] in
+                await self.giveBack(id, turn: turn, isLost: isLost())
+            })
     }
 
     /// Does nothing the second time, or when the link has gone.
-    private func giveBack(_ id: Int, turn: Int) {
+    private func giveBack(_ id: Int, turn: Int, isLost: Bool) {
         guard var transfer = transfers[id], transfer.isLeased, transfer.turn == turn else { return }
-        if transfer.isBroken || transfer.requests.isRunning {
+        if isLost || transfer.isBroken || transfer.requests.isRunning {
             discard(id)
         } else {
             transfer.isLeased = false

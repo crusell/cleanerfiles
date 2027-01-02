@@ -316,6 +316,36 @@ struct Unit_Transfer_Verification {
         #expect(try await copy.destination.names(in: "to") == ["file"])
     }
 
+    // MARK: The size that the source reports
+
+    /// By how much the reported size differs from the bytes that can be read, and whether the item fails.
+    @Test(arguments: [
+        (VerificationLevel.size, 1 as Int?, false, true), (.none, 1, true, true), (.none, 1, false, false),
+        (.size, -1, false, false), (.size, nil, false, false),
+    ])
+    func aSourceThatEndsEarlyFails(
+        level: VerificationLevel, more: Int?, moves: Bool, fails: Bool
+    ) async throws {
+        var copy = try await Case(level)
+        copy.moves = moves
+        copy.replaces = true
+        try await copy.destination.put(old, at: "to/file")
+        copy.recordedSource.stated = { _, entry in
+            Entry(
+                name: entry.name, kind: entry.kind, size: more.map { UInt64(new.count + $0) },
+                modified: entry.modified, isHidden: entry.isHidden, backendSpecific: entry.backendSpecific)
+        }
+        if fails {
+            await #expect(throws: VFSError.copyHasWrongSize) { _ = try await copy.run() }
+            #expect(copy.setup.item.item.verification == .failed)
+        } else {
+            _ = try await copy.run()
+        }
+        #expect(try await copy.destination.content("to/file") == (fails ? old : new))
+        #expect(try await copy.destination.names(in: "to") == ["file"])
+        #expect(try await copy.source.content("from/file") == new)
+    }
+
     // MARK: What the run shows
 
     @Test(arguments: looks, [false, true])
