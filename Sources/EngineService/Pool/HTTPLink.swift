@@ -89,10 +89,8 @@ final class HTTPLink: BackendLink {
 
     /// The next connect asks again.
     func waitForLoss() async -> VFSError {
-        guard let refusal = state.withLock({ $0.connection?.refusal }) else {
-            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3_600)) }
-            return .cancelled
-        }
+        // Without a connection nothing is refused until the task is cancelled.
+        let refusal = state.withLock { $0.connection?.refusal } ?? LoginRefusal()
         let error = await refusal.wait()
         if error != .cancelled { state.withLock { $0.secrets = [:] } }
         return error

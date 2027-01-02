@@ -505,8 +505,10 @@ private enum CertificatePlace: Hashable {
     /// nil for a question about another server, which is refused.
     init?(of request: CertificateRequest, for spec: ConnectionSpec) {
         let endpoint = spec.endpoint
-        let host = request.host.lowercased()
-        let own = endpoint.host.lowercased()
+        // Lower case, without the dot of a fully qualified name, as the engine takes them.
+        func normal(_ host: String) -> String { (host.hasSuffix(".") ? String(host.dropLast()) : host).lowercased() }
+        let host = normal(request.host)
+        let own = normal(endpoint.host)
         guard request.port == endpoint.port ?? request.port else { return nil }
         if host == own {
             self = .endpoint
