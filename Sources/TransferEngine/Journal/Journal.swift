@@ -153,14 +153,10 @@ package final class Journal {
         if let meta = try database.run("SELECT schema_version, last_opened_at, clean_shutdown FROM meta").first {
             guard case .integer(let version) = meta[0] else { throw JournalError.unreadable(column: "schema_version") }
             guard case .real(let seconds) = meta[1] else { throw JournalError.unreadable(column: "last_opened_at") }
-            switch version {
-            case 1:
-                try migrateFromVersion1()
-                try database.execute(Self.migrationFromVersion2)
-            case 2: try database.execute(Self.migrationFromVersion2)
-            case Self.schemaVersion: break
-            default: throw JournalError.unknownSchema(version: version)
-            }
+            guard 1...Self.schemaVersion ~= version else { throw JournalError.unknownSchema(version: version) }
+            if version < 2 { try migrateFromVersion1() }
+            if version < 3 { try database.execute(Self.migrationFromVersion2) }
+            if version < 4 { try database.execute(Self.migrationFromVersion3) }
             previous = PreviousRun(
                 openedAt: Date(timeIntervalSinceReferenceDate: seconds), endedCleanly: meta[2] == .integer(1))
         } else {
@@ -315,10 +311,12 @@ package final class Journal {
         ]
         let fields = try fixed + changingFields(of: job)
         let spec = try encode(job.job.spec)
+        let sync = try encode(job.sync)
         let updatedAt = Value(now())
         try write {
             try database.run(Self.insert(into: "jobs", fields.map(\.0)), fields.map(\.1))
-            try database.run("INSERT INTO job_specs (job_id, spec) VALUES (?, ?)", [Value(job.job.id), spec])
+            try database.run(
+                "INSERT INTO job_specs (job_id, spec, sync) VALUES (?, ?, ?)", [Value(job.job.id), spec, sync])
             try save(items, updatedAt: updatedAt)
         }
     }
@@ -608,10 +606,10 @@ package final class Journal {
     }
 
     /// The items of one directory, or those without one, that come after the item `last`, in the order of their ids and
-    /// at most `limit` of them. `name` is that of the destination as it was found, and nil without one.
+    /// at most `limit` of them. `name` is that of the destination as it was found, and `folder` is where that is; nil without one.
     package func destinationNames(
         in directory: JobItemID?, of job: JobID, after last: JobItemID, limit: Int
-    ) throws -> [(id: JobItemID, name: FileName?)] {
+    ) throws -> [(id: JobItemID, name: FileName?, folder: Location?)] {
         // The plus keeps SQLite from using the index on `job_id`: that on the directory has the ids in order.
         let place = directory == nil ? "parent_item_id IS NULL" : "parent_item_id = ?"
         return try select(
@@ -619,7 +617,7 @@ package final class Journal {
             (directory.map { [.integer($0)] } ?? []) + [.integer(last), Value(job), Value(limit)]
         ) {
             let destination: Location? = try $0.optional("destination", $0.location)
-            return (try $0.integer("id"), destination?.path.components.last)
+            return (try $0.integer("id"), destination?.path.components.last, destination?.parent)
         }
     }
 
@@ -749,7 +747,7 @@ package final class Journal {
     private static let jobColumns = [
         "id", "spec", "priority_class", "queue_position", "group_id", "state", "pause_reason", "expansion_complete",
         "items_total", "items_done", "items_failed", "items_skipped", "bytes_total", "bytes_done", "pending_decisions",
-        "remembered_choices", "summary", "created_at", "started_at", "finished_at", "expansion_failure",
+        "remembered_choices", "summary", "created_at", "started_at", "finished_at", "expansion_failure", "sync",
     ]
 
     private static func job(_ row: Row) throws -> TransferJob {
@@ -768,7 +766,8 @@ package final class Journal {
             summary: try row.optional("summary", row.decoded))
         return TransferJob(
             journalled: job, rememberedChoices: try row.decoded("remembered_choices"),
-            expansionFailure: try row.optional("expansion_failure", row.decoded))
+            expansionFailure: try row.optional("expansion_failure", row.decoded),
+            sync: try row.optional("sync", row.decoded))
     }
 
     /// In the order of `values(of:)`.
@@ -776,7 +775,7 @@ package final class Journal {
         "id", "job_id", "parent_item_id", "kind", "action", "source", "destination", "temp_name", "source_snapshot",
         "size", "bytes_done", "state", "step", "attempts", "remove_source_after", "last_error", "conflict",
         "result_path", "was_server_side", "verification", "warnings", "previous_attributes", "result_snapshot",
-        "direct_partial", "was_interrupted", "distrusts_partial_data", "upload_id",
+        "direct_partial", "was_interrupted", "distrusts_partial_data", "upload_id", "expectation",
     ]
 
     private static let saveItem: String = {
@@ -817,6 +816,7 @@ package final class Journal {
             Value(entry.wasInterrupted),
             Value(entry.distrustsPartialData),
             entry.uploadID.map { .text($0) } ?? .null,
+            try encode(entry.expectation),
         ]
     }
 
@@ -841,6 +841,7 @@ package final class Journal {
             attempts: try row.int("attempts"), removeSourceAfter: try row.bool("remove_source_after"),
             isDirectPartial: try row.bool("direct_partial"), uploadID: try row.optional("upload_id", row.text),
             wasInterrupted: try row.bool("was_interrupted"),
-            distrustsPartialData: try row.bool("distrusts_partial_data"))
+            distrustsPartialData: try row.bool("distrusts_partial_data"),
+            expectation: try row.optional("expectation", row.decoded))
     }
 }

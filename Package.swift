@@ -66,8 +66,11 @@ var targets: [Target] = [
     // TransferEngine, to see on a disk what it asks for.
     module("LocalFS", ["VFS"], tests: ["TransferEngine"]),
     module("SSHTransport", ["VFS"]),
-    // The other three for a transfer between two servers.
-    module("SFTPBackend", ["SSHTransport"], tests: ["FTPBackend", "S3Backend", "TransferEngine"]),
+    // The other three for a transfer between two servers. LocalFS and SyncEngine for the sync suites, which are here
+    // because only this target can import SyncEngine and SFTPBackend on Linux as well as on macOS.
+    module(
+        "SFTPBackend", ["SSHTransport"],
+        tests: ["FTPBackend", "S3Backend", "TransferEngine", "LocalFS", "SyncEngine"]),
     module("SCPBackend", ["SSHTransport"]),
     module("FTPBackend", ["VFS"] + nio),
     module("HTTPTransport", ["VFS"]),

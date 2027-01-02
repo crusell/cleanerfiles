@@ -191,8 +191,9 @@ enum Samples {
         counts: SyncPlan.Counts(copy: 1, update: 2, delete: 3, conflict: 4, identical: 5, error: 6, bytesToCopy: 7))
     private static let syncPlanEntry = SyncPlanEntry(
         index: 1, relativePath: [name, brokenName], rightPath: [brokenName, brokenName], kind: .directory, left: entry,
-        right: entry, contents: SyncPlanEntry.Contents(items: 14, bytes: 8), difference: .unreadable,
-        action: .copyToRight, reason: "code", error: .permissionDenied(path), isConflict: true)
+        right: entry, contents: SyncPlanEntry.Contents(items: 14, bytes: 8, excluded: 9, newest: timestamp),
+        contentsDigest: .max, difference: .unreadable, action: .copyToRight, reason: "code",
+        error: .permissionDenied(path), isConflict: true)
     private static let treeSize = TreeSize(bytes: 10, items: 2, unreadableDirectories: 1)
     private static let attributeChanges = AttributeChanges(
         modified: timestamp, created: timestamp, permissions: 0o644, owner: "root", group: "wheel", locked: true,

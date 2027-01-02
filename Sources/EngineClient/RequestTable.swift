@@ -12,13 +12,14 @@ struct PendingRequest: Sendable {
         case reply(@Sendable (Result<Reply, VFSError>) -> Void)
         case listing(AsyncThrowingStream<[Entry], any Error>.Continuation)
         case measuring(AsyncThrowingStream<TreeSize, any Error>.Continuation)
+        case comparing(AsyncThrowingStream<SyncCompareUpdate, any Error>.Continuation)
     }
 
     fileprivate let waiter: Waiter
     fileprivate var batchesReceived = 0
     fileprivate var batchCount: Int?  // known when the reply has arrived
 
-    /// Runs the `onTermination` of a listing or a walk before it returns.
+    /// Runs the `onTermination` of a stream before it returns.
     func finish(with result: Result<Reply, VFSError>) {
         switch (waiter, result) {
         case (.reply(let completion), _): completion(result)
@@ -30,6 +31,11 @@ struct PendingRequest: Sendable {
             continuation.finish()
         case (.measuring(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
         case (.measuring(let continuation), .failure(let error)): continuation.finish(throwing: error)
+        case (.comparing(let continuation), .success(.syncPlan(let plan))):
+            continuation.yield(.plan(plan))
+            continuation.finish()
+        case (.comparing(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
+        case (.comparing(let continuation), .failure(let error)): continuation.finish(throwing: error)
         }
     }
 }
@@ -102,6 +108,14 @@ final class RequestTable: Sendable {
         state.withLock { state in
             guard case .measuring(let continuation)? = state.requests[progress.requestID]?.waiter else { return }
             continuation.yield(progress.size)  // under the lock, so that the total comes after it
+        }
+    }
+
+    /// Dropped when the comparison is over, like the progress of a walk.
+    func receive(_ progress: SyncCompareProgress) {
+        state.withLock { state in
+            guard case .comparing(let continuation)? = state.requests[progress.requestID]?.waiter else { return }
+            continuation.yield(.progress(progress))  // under the lock, so that the plan comes after it
         }
     }
 

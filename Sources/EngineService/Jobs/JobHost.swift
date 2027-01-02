@@ -1,6 +1,7 @@
 import Diagnostics
 import EngineProtocol
 import Foundation
+import SyncEngine
 import Synchronization
 import TransferEngine
 import VFS
@@ -58,6 +59,7 @@ final class JobHost: Sendable {
     private static let unknownJob = VFSError.other(
         domain: "EngineService", code: 2, message: "The job is no longer in the queue.")
 
+    let submittedPlans = SubmittedPlans()
     private let sessions: any SessionProvider
     private let clock: EngineClock
     private let activeFileSystemsChanged: @Sendable () -> Void
@@ -115,7 +117,7 @@ final class JobHost: Sendable {
                 directory: directory,
                 engineBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                 systemBootedAt: SystemBoot.date(), sessions: sessions,
-                settings: state.withLock { $0.settings }, clock: clock, performer: DataPath(),
+                settings: state.withLock { $0.settings }, clock: clock, performer: SyncPerformer(),
                 // The queue must not keep the host.
                 onConflict: { [weak self] in self?.send(.conflictRaised($0)) },
                 onEvent: { [weak self] event in
@@ -196,11 +198,15 @@ final class JobHost: Sendable {
     /// On the queue, as its events are, so no change of a job comes between the reading and the noting.
     private func noteActiveJobs(of queue: isolated TransferQueue, _ id: Int) {
         let jobs = queue.unendedJobs
+        let syncs = queue.unendedSyncs
         changeState { state in
             guard state.hosted?.id == id else { return }
             state.hosted?.isLookingUpJobs = false
             state.hosted?.activeJobs = Dictionary(
-                uniqueKeysWithValues: jobs.filter(\.state.isActive).map { ($0.id, $0.spec.operation.fileSystems) })
+                uniqueKeysWithValues: jobs.filter(\.state.isActive).map { job in
+                    let sides = syncs[job.id].map { [$0.left.fileSystem, $0.right.fileSystem] } ?? []
+                    return (job.id, job.spec.operation.fileSystems.union(sides))
+                })
         }
     }
 
@@ -422,7 +428,7 @@ extension JobState {
 }
 
 extension JobSpec.Operation {
-    /// The file systems that the job needs.
+    /// The file systems that the operation names.
     fileprivate var fileSystems: Set<FileSystemID> {
         switch self {
         case .copy(let sources, let destination), .move(let sources, let destination):
@@ -432,7 +438,7 @@ extension JobSpec.Operation {
         case .renameBatch(let directory, _): [directory.fileSystem]
         case .makeDirectory(let location), .createFile(let location): [location.fileSystem]
         case .createSymlink(let links): Set(links.map(\.at.fileSystem))
-        // The engine keeps no plans yet (M4-T03).
+        // It names only the plan. The queue has the sides.
         case .syncExecution: []
         case .fetchToCache(let source, _): [source.fileSystem]
         case .uploadEditedFile(_, let destination, _, _): [destination.fileSystem]

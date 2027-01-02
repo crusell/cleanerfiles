@@ -8,16 +8,22 @@ package struct PlannedItem: Sendable, Equatable {
     package var source: Location?
     package var destination: Location?
     package var size: UInt64
+    /// Only for a job with a `SyncSpec`. A folder that has it is not expanded before its performer asks for that.
+    package var expectation: SyncExpectation?
+    /// The item is not performed, and is skipped from the start with this code in its warnings.
+    package var skipReason: String?
 
     package init(
         kind: JobItem.Kind, action: JobItem.Action, source: Location? = nil, destination: Location? = nil,
-        size: UInt64 = 0
+        size: UInt64 = 0, expectation: SyncExpectation? = nil, skipReason: String? = nil
     ) {
         self.kind = kind
         self.action = action
         self.source = source
         self.destination = destination
         self.size = size
+        self.expectation = expectation
+        self.skipReason = skipReason
     }
 }
 

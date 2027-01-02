@@ -13,8 +13,8 @@ final class ClientSession: Sendable {
     /// end of the channel a message.
     private let queue: DispatchQueue
 
-    /// `onEvent` gets every event except the batches of listings, `measureTreeProgress` and `requestCancelled`.
-    /// `onInterruption` is called once, and not for a `close` of this object. The running requests fail after it, so that
+    /// `onEvent` gets every event except the batches of listings, `measureTreeProgress`, `syncCompareProgress` and
+    /// `requestCancelled`. `onInterruption` is called once, and not for a `close` of this object. The running requests fail after it, so that
     /// whoever tries again at once gets a new session.
     init(
         queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
@@ -43,6 +43,7 @@ final class ClientSession: Sendable {
                 switch event {
                 case .listingBatch(let batch): table.receive(batch)
                 case .measureTreeProgress(let progress): table.receive(progress)
+                case .syncCompareProgress(let progress): table.receive(progress)
                 case .requestCancelled(let id): questions.cancel(id)
                 default: onEvent(event)
                 }
@@ -100,6 +101,11 @@ final class ClientSession: Sendable {
     /// and a walk ends, while `bufferingNewest(1)` would let the total replace progress that nobody has read.
     func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> {
         stream(.measureTree(root)) { .measuring($0) }
+    }
+
+    /// Like `measureTree`, for `syncCompare`.
+    func syncCompare(_ spec: SyncSpec) -> AsyncThrowingStream<SyncCompareUpdate, any Error> {
+        stream(.syncCompare(spec)) { .comparing($0) }
     }
 
     private func stream<Element: Sendable>(

@@ -131,6 +131,18 @@ struct Unit_Engine_Messages {
         }
     }
 
+    /// The check before a sync compares the folder with these.
+    @Test func theContentsOfAFolderRoundTrip() throws {
+        let page = try #require(
+            Samples.replies.lazy.compactMap { if case .syncPlanPage(let page) = $0 { page } else { nil } }.first)
+        let sample = try #require(page.entries.first?.contents)
+        #expect(sample.excluded == 9)
+        #expect(sample.newest != nil)
+        for contents in [sample, SyncPlanEntry.Contents(items: 1)] {
+            try expectRoundTrip(contents)
+        }
+    }
+
     @Test func everyTrustDecisionRoundTrips() throws {
         for decision in [HostKeyDecision.trust, .connectOnce, .replace, .cancel] {
             try expectRoundTrip(decision)

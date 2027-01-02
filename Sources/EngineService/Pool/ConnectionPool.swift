@@ -103,6 +103,8 @@ actor ConnectionPool {
     private var callers: [Promise<Void>] = []
     /// Those who wait for a browse session.
     private var browsers: [Promise<any FileSystem>] = []
+    /// Those of them who go on waiting while the pool reconnects.
+    private var patientBrowsers: [Promise<any FileSystem>] = []
 
     private var lastID = 0
     private var browse: Browse?
@@ -345,6 +347,7 @@ actor ConnectionPool {
         self.callers = []
         for caller in callers { caller.resolve(.failure(error)) }
         fail(error)
+        failPatientBrowsers(error)
     }
 
     /// Forgets every session and begins to close it. What it returns fails those who wait for one; call that when the
@@ -423,23 +426,28 @@ actor ConnectionPool {
 
     // MARK: The browse session
 
-    /// `mayConnect`: a request waits for an attempt, and begins one after an idle disconnect.
-    func browseSession(mayConnect: Bool) -> Promise<any FileSystem> {
+    /// `mayConnect`: a request waits for an attempt, and begins one after an idle disconnect. `waitsForReconnection`:
+    /// the caller waits for as long as the pool reconnects by itself, also when the loss is found only now.
+    func browseSession(mayConnect: Bool, waitsForReconnection: Bool = false) -> Promise<any FileSystem> {
         let caller = Promise<any FileSystem>()
+        func wait() {
+            if waitsForReconnection { patientBrowsers.append(caller) } else { browsers.append(caller) }
+        }
         switch phase {
         case .connected:
             idleSince = clock.now()
             if let browse {
                 caller.resolve(.success(fileSystem(of: browse)))
             } else {
-                browsers.append(caller)
+                wait()
                 if browseOpening == nil { openBrowseSession() }
             }
-        case .connecting where mayConnect: browsers.append(caller)
+        case .connecting where mayConnect: wait()
+        case .reconnecting where waitsForReconnection: wait()
         case .disconnected(.idle) where mayConnect:
             do {
                 let link = try makeLink(spec, certificatePin)
-                browsers.append(caller)
+                wait()
                 begin(link, isForRequest: true)
             } catch {
                 caller.resolve(.failure(VFSError(error, of: "connection")))
@@ -455,8 +463,9 @@ actor ConnectionPool {
             id: id, session: session, requests: activity { $0.requestEnded() },
             users: activity { $0.closeUnusedSessions() })
         browse = new
-        let browsers = browsers
+        let browsers = browsers + patientBrowsers
         self.browsers = []
+        patientBrowsers = []
         for browser in browsers { browser.resolve(.success(fileSystem(of: new))) }
     }
 
@@ -509,8 +518,15 @@ actor ConnectionPool {
             let browsers = browsers
             self.browsers = []
             for browser in browsers { browser.resolve(.failure(error)) }
+            failPatientBrowsers(error)
         }
         disconnectIfIdle()
+    }
+
+    private func failPatientBrowsers(_ error: VFSError) {
+        let browsers = patientBrowsers
+        patientBrowsers = []
+        for browser in browsers { browser.resolve(.failure(error)) }
     }
 
     // MARK: Transfer sessions

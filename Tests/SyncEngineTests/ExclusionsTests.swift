@@ -1,3 +1,4 @@
+import EngineProtocol
 import Foundation
 import TestSupport
 import Testing
@@ -163,6 +164,106 @@ struct Unit_Sync_Exclusions {
         #expect(!exclusions.excludes(Self.entry(name), in: []))
         // The flag decides, not the dot.
         #expect(!exclusions.excludes(Self.entry(FileName(raw: Data(".a".utf8))), in: []))
+    }
+
+    // MARK: - Folders on one side only
+
+    private static let modes: [(SyncSpec.Mode, SyncSpec.Direction)] = [
+        (.oneWay, .leftToRight), (.oneWay, .rightToLeft), (.twoWay, .leftToRight), (.mirror, .leftToRight),
+        (.mirror, .rightToLeft),
+    ]
+
+    /// The contents of the only entry, with the folder on the left and then on the right. Mirror gives a folder on the
+    /// destination that holds an excluded item no contents, so they are nil there.
+    private static func contents(
+        of children: [TreeNode], _ mode: SyncSpec.Mode, _ direction: SyncSpec.Direction, exclude: [String]
+    ) async throws -> [SyncPlanEntry.Contents?] {
+        let (full, empty) = (try await Side([folder("only", children)]), try await Side())
+        var contents: [SyncPlanEntry.Contents?] = []
+        for (left, right) in [(full, empty), (empty, full)] {
+            let result = try await compare(left, right, mode, direction, exclude: exclude)
+            contents.append(try #require(result.entries.first).contents)
+        }
+        return contents
+    }
+
+    @Test("What is excluded in a folder is counted apart, at every depth and in every mode", arguments: modes)
+    func excludedInAFolder(mode: SyncSpec.Mode, direction: SyncSpec.Direction) async throws {
+        let children = [
+            file("a", size: 2, time(noon)),
+            // Excluded files that are newer, next to the others and further down.
+            file("b.tmp", size: 100, time(noon + 500)),
+            folder(
+                "deep",
+                [
+                    file("c", size: 3, time(noon + 60)), file(".DS_Store", time(noon + 600)),
+                    // What is below it is not counted.
+                    folder("node_modules", [file("d", time(noon + 700)), folder("e", [file("f")])]),
+                    folder("deeper", [file("g", size: 4, time(noon + 30)), link("h.tmp", to: "g")]),
+                ]),
+        ]
+        let expected = SyncPlanEntry.Contents(
+            items: 5, bytes: 9, excluded: 4, newest: Self.listed(noon + 60))
+        let found = try await Self.contents(of: children, mode, direction, exclude: Exclusions.defaultPatterns)
+        let isKept = (mode == .mirror && direction == .rightToLeft, mode == .mirror && direction == .leftToRight)
+        #expect(found == [isKept.0 ? nil : expected, isKept.1 ? nil : expected])
+
+        // Without the patterns all of them count.
+        let all = SyncPlanEntry.Contents(items: 12, bytes: 112, excluded: 0, newest: Self.listed(noon + 700))
+        #expect(try await Self.contents(of: children, mode, direction, exclude: []) == [all, all])
+    }
+
+    /// As the tree in memory lists the time that `time` gives.
+    private static func listed(_ seconds: Int64) -> Timestamp { time(seconds, .nanosecond) }
+
+    @Test("The newest time is that of a file, and nil where no file has one", arguments: modes)
+    func newestInAFolder(mode: SyncSpec.Mode, direction: SyncSpec.Direction) async throws {
+        let withoutFiles = [folder("a", [link("b", to: "x")])]
+        let found = try await Self.contents(of: withoutFiles, mode, direction, exclude: [])
+        #expect(found == [SyncPlanEntry.Contents(items: 2), SyncPlanEntry.Contents(items: 2)])
+
+        var left = try await Side([folder("only", [file("a"), file("b", time(noon - 5))])])
+        left.listed = { _, entries in
+            entries.map { $0.name.display == "a" ? $0.with(size: $0.size) : $0 }
+        }
+        let result = try await compare(left, try await Side(), mode, direction)
+        #expect(
+            result.entries.map(\.contents)
+                == [SyncPlanEntry.Contents(items: 2, bytes: 2, newest: Self.listed(noon - 5))])
+    }
+
+    @Test("A folder in the way of a file has the same numbers")
+    func folderOppositeFile() async throws {
+        let aFolder = try await Side([folder("a", [file("x", size: 3), file(".DS_Store", time(noon + 1))])])
+        let aFile = try await Side([file("a")])
+        let expected = SyncPlanEntry.Contents(items: 1, bytes: 3, excluded: 1, newest: Self.listed(noon))
+        for (left, right) in [(aFolder, aFile), (aFile, aFolder)] {
+            for mode in [SyncSpec.Mode.oneWay, .twoWay, .mirror] {
+                let result = try await compare(left, right, mode, exclude: Exclusions.defaultPatterns)
+                #expect(result.entries.map(\.contents) == [expected])
+            }
+        }
+    }
+
+    /// The check before the execution counts with the same function, and looks at the folders that it is given.
+    @Test func everyFolderIsVisitedOnce() async throws {
+        let side = try await Side([
+            folder("only", [file("x.tmp"), file("a"), folder(".git", [file("b")]), folder("c", [file("d")])])
+        ])
+        let compared = ComparedSide(
+            fileSystem: side, location: Location(fileSystem: .connection(UUID()), path: .root))
+        var visited: [String] = []
+        let contents = try await folderContents(
+            of: path("only").components,
+            exclusions: Exclusions(patterns: Exclusions.defaultPatterns, includeHidden: true),
+            list: { try await compared.list($0) },
+            visit: { directory, entries in
+                let names = entries.map(\.name.display).sorted().joined(separator: " ")
+                visited.append(directory.map(\.display).joined(separator: "/") + ": " + names)
+            })
+        #expect(visited == ["only: a c", "only/c: d"])
+        #expect(
+            contents == SyncPlanEntry.Contents(items: 3, bytes: 2, excluded: 2, newest: Self.listed(noon)))
     }
 
     // MARK: - Speed

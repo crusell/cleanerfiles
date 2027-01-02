@@ -224,6 +224,8 @@ package struct ItemDetails: Sendable, Equatable {
     package var verification: JobItem.Verification
     /// See `TransferItem.distrustsPartialData`.
     package var distrustsPartialData: Bool
+    /// See `TransferItem.expectation`.
+    package var expectation: SyncExpectation?
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -238,6 +240,7 @@ package struct ItemDetails: Sendable, Equatable {
         uploadID = item.uploadID
         verification = item.item.verification
         distrustsPartialData = item.distrustsPartialData
+        expectation = item.expectation
     }
 
     mutating func warn(_ warning: String) {
@@ -252,7 +255,7 @@ package struct ItemWork: Sendable {
 
     package let item: TransferItem
     package let phase: Phase
-    package let spec: JobSpec
+    package var spec: JobSpec
     package let source: (any FileSystem)?
     package let destination: (any FileSystem)?
     package let control: RunControl
@@ -282,6 +285,10 @@ package struct ItemWork: Sendable {
     package let quarantinesDownloads: Bool
     /// The setting: if not, an interrupted item asks before it goes on (transfers.md section 7.2).
     package let resumesAutomatically: Bool
+    /// What was compared, if the job is a sync.
+    package let sync: SyncSpec?
+    /// Where the counterpart of a deletion is looked at. Nil if the item has none.
+    package let counterpart: (any FileSystem)?
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
@@ -293,7 +300,7 @@ package struct ItemWork: Sendable {
         willReplaceFolder: @escaping @Sendable (_ folder: Location) async throws -> Void = { _ in },
         isWrittenByOther: @escaping @Sendable () async throws -> Bool = { false },
         hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true,
-        resumesAutomatically: Bool = true
+        resumesAutomatically: Bool = true, sync: SyncSpec? = nil, counterpart: (any FileSystem)? = nil
     ) {
         self.item = item
         self.phase = phase
@@ -312,6 +319,8 @@ package struct ItemWork: Sendable {
         self.hasFailedChildren = hasFailedChildren
         self.quarantinesDownloads = quarantinesDownloads
         self.resumesAutomatically = resumesAutomatically
+        self.sync = sync
+        self.counterpart = counterpart
     }
 }
 
@@ -372,8 +381,11 @@ extension ItemWork {
     }
 }
 
-/// Thrown by `perform` for a directory that cannot be renamed and has to be copied and removed item by item.
-package struct NeedsExpansion: Error {}
+/// Thrown by `perform` for a directory that cannot be renamed and has to be copied and removed item by item, or for one
+/// of a sync that is as it was compared and is to be copied item by item.
+package struct NeedsExpansion: Error {
+    package init() {}
+}
 
 package protocol ItemPerformer: Sendable {
     /// Performs one phase of one item. The result is saved together with the end of the item. Throws the error the
@@ -385,4 +397,11 @@ package protocol ItemPerformer: Sendable {
     func removeMany(_ items: [TransferItem], on fileSystem: any FileSystem) async throws -> [JobItemID: VFSError]
     /// Deletes what a cancelled item has left at its destination.
     func discard(_ item: TransferItem, on destination: any FileSystem) async throws
+    /// What the lister leaves out of every folder of the sync. Nil means that this performer does not know sync: the
+    /// queue then lists nothing and performs nothing of such a job.
+    func exclusions(of sync: SyncSpec) -> EntryFilter?
+}
+
+extension ItemPerformer {
+    package func exclusions(of sync: SyncSpec) -> EntryFilter? { nil }
 }

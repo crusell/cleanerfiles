@@ -25,7 +25,8 @@ final class Run {
         var attempt: FailedAttempt?
         /// Nil if the performer returned none. What it saved last then stays.
         var details: ItemDetails?
-        /// A directory that cannot be renamed. It is copied and removed item by item instead.
+        /// A directory that cannot be renamed, which is copied and removed item by item instead, or one of a sync that
+        /// was compared, which is copied item by item.
         var needsExpansion = false
         /// The name at the destination is taken.
         var conflict: ConflictOutcome?
@@ -187,7 +188,7 @@ extension TransferQueue {
         for item in record.items.values where !item.item.state.isTerminal {
             // These wait for the user, or for other items.
             if item.item.state == .needsDecision { continue }
-            if item.item.state == .pending, !item.mayStart(under: record.liveParent(of: item)) { continue }
+            if item.item.state == .pending, !record.mayStart(item) { continue }
             if item.item.state == .awaitingChildren, !record.order.mayFinish(item.item.id) { continue }
             if isConnected(Lane(item).fileSystems) { return false }
             isWaiting = true
@@ -285,6 +286,10 @@ extension TransferQueue {
                     fileSystems[id] = session.fileSystem
                 }
             }
+            var counterpart: (any FileSystem)?
+            if let id = run.lane.counterpart, run.control.stop == nil {
+                counterpart = try await sessions.browseSession(id)
+            }
             let source = run.lane.source.flatMap { fileSystems[$0] }
             let destination = run.lane.destination.flatMap { fileSystems[$0] }
             if run.removesMany { await removeItems(of: run, on: source) }
@@ -306,7 +311,8 @@ extension TransferQueue {
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
                     quarantinesDownloads: quarantinesDownloads,
-                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id))
+                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id),
+                    sync: run.job.job.sync, counterpart: counterpart)
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
@@ -377,7 +383,8 @@ extension TransferQueue {
     ) {
         var error = error
         if error is NeedsExpansion {
-            if item.item.kind != .directory || item.item.action != .moveByRename || run.job.expansion == nil {
+            let mayExpand = item.item.action == .moveByRename || item.item.action == .copy && item.expectation != nil
+            if item.item.kind != .directory || !mayExpand || run.job.expansion == nil {
                 error = VFSError.unsupported(operation: "rename")
             } else if run.control.stop == nil {  // after a stop the rename is tried again
                 run.results[item.item.id] = Run.Result(
@@ -455,7 +462,12 @@ extension TransferQueue {
                     run.results[item.item.id]
                     ?? Run.Result(state: Self.unperformed(run.phase), error: nil, bytesDone: item.item.bytesDone)
                 try change.settle(item.item.id, result, isConnected: isConnected)
-                if result.needsExpansion { try change.copyInstead(item.item.id) }
+                guard result.needsExpansion else { continue }
+                if item.item.action == .copy {
+                    change.handOver(item.item.id)
+                } else {
+                    try change.copyInstead(item.item.id)
+                }
             }
         }
         for item in leaving {

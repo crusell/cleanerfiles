@@ -335,7 +335,7 @@ package struct DataPath: ItemPerformer {
 extension ItemWork {
     /// An earlier run ended with an interruption, or with the engine. What it asked for last may have been done all the
     /// same.
-    var isRepeat: Bool { item.wasInterrupted || item.item.lastError?.isInterruption == true }
+    package var isRepeat: Bool { item.wasInterrupted || item.item.lastError?.isInterruption == true }
 
     /// Call before the first rename of the source. True if an earlier run has done it and only the answer was lost: the
     /// source is gone, and what has the new name is what the source was. Otherwise the journal has what the source was

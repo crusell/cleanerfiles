@@ -20,6 +20,7 @@ struct Arguments {
         case measure(path: String)
         case cancelMeasure
         case listJobs(jobs: Int, sources: Int)
+        case syncPlan
     }
 
     /// Two folders. The copy goes into `destination`.
@@ -46,6 +47,7 @@ struct Arguments {
           measure --path <dir>
           cancel-measure
           list-jobs [--jobs <n, 1 to 1000>] [--sources <n, 1 to 1000000>]
+          sync-plan
 
         """
 
@@ -136,6 +138,7 @@ struct Arguments {
             guard let jobs = count("--jobs", atMost: 1_000), let sources = count("--sources", atMost: 1_000_000)
             else { return nil }
             scenario = .listJobs(jobs: jobs, sources: sources)
+        case "sync-plan": scenario = .syncPlan
         default: return nil
         }
         // What is left does not belong to the scenario.

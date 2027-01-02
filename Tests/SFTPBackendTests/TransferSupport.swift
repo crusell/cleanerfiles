@@ -39,13 +39,13 @@ struct TransferSessions: SessionProvider {
     }
 }
 
-/// `sshd-main`, with one login for all the sessions of a test.
+/// A test server, `sshd-main` if none is named, with one login for all the sessions of a test.
 struct SFTPSide: Sendable {
     let connection: SFTPTestConnection
     let files: SFTPFileSystem
 
-    static func open() async throws -> SFTPSide {
-        let connection = try await SFTPTestConnection.open(to: .sshMain)
+    static func open(to server: TestServer = .sshMain) async throws -> SFTPSide {
+        let connection = try await SFTPTestConnection.open(to: server)
         do {
             return SFTPSide(
                 connection: connection, files: try await connection.openFileSystem(id: .connection(UUID())))
@@ -134,10 +134,16 @@ struct Transfers {
     private let ends: Recorder<Job>
 
     static func open(journal: URL, sides: [TransferSide]) async throws -> Transfers {
+        try await open(journal: journal, sides: sides, performer: DataPath())
+    }
+
+    static func open(
+        journal: URL, sides: [TransferSide], performer: any ItemPerformer
+    ) async throws -> Transfers {
         let ends = Recorder<Job>()
         let queue = try await TransferQueue.open(
             directory: journal, engineBuild: "1", systemBootedAt: .distantPast,
-            sessions: TransferSessions(sides: sides), settings: EngineSettings(), clock: .system, performer: DataPath()
+            sessions: TransferSessions(sides: sides), settings: EngineSettings(), clock: .system, performer: performer
         ) { if $0.state.isTerminal { ends.append($0) } }
         return Transfers(queue: queue, ends: ends)
     }
@@ -153,6 +159,23 @@ struct Transfers {
 
     /// Submits the job and does not wait for it.
     func submit(_ spec: JobSpec, id: JobID) async throws { try await queue.submit(spec, id: id) }
+
+    /// Submits a job whose items are known, as that of a sync is, and does not wait for it.
+    func submit(_ spec: JobSpec, items: [PlannedItem], sync: SyncSpec) async throws -> JobID {
+        try await queue.submit(spec, items: items, sync: sync)
+    }
+
+    /// Every item of the job.
+    func items(of id: JobID) async throws -> [JobItem] {
+        var items: [JobItem] = []
+        var page = 0
+        while true {
+            let next = try await queue.items(of: id, page: page)
+            items += next.items
+            guard next.hasMore else { return items }
+            page += 1
+        }
+    }
 
     func pause(_ id: JobID) async throws { try await queue.pause(id) }
     func resume(_ id: JobID) async throws { try await queue.resume(id) }

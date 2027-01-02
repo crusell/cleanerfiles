@@ -27,6 +27,15 @@ struct ProbeRun: Sendable {
         var bytes: UInt64?
         var items: Int?
         var hasEndedInOrder: Bool?
+        var copy: Int?
+        var update: Int?
+        var delete: Int?
+        var conflict: Int?
+        var identical: Int?
+        var errors: Int?
+        var hasMore: Bool?
+        var domain: String?
+        var code: Int?
     }
 
     struct DeadlineExceeded: Error {

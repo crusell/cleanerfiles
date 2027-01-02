@@ -51,14 +51,16 @@ package final class Expansion {
     private let jobID: JobID
     private let log: Log
     private let fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
+    /// What is left out of every listing.
+    private let excludes: EntryFilter?
     /// Only while the lister waits, so that no signal is left over from before.
     private var waitSignal: AsyncStream<Void>.Continuation?
     /// The lister does nothing until enough items have started.
     package var isWaitingForRoom: Bool { waitSignal != nil }
     /// Directories to list after those of the level that is being listed.
     private var nextLevel: [PendingDirectory] = []
-    /// Nil until the first link of a copy is met in this run.
-    private var destinationHasLinks: Bool?
+    /// By the folder that was asked. It gets its value when the first link of a copy into it is met in this run.
+    private var destinationHasLinks: [Location: Bool] = [:]
     /// Where a directory leads once its links are followed. Each is walked once per run.
     private var resolved: [Location: [FileName]] = [:]
     /// A run was interrupted before it was certain that its marker is gone (`FolderMarker`).
@@ -71,12 +73,13 @@ package final class Expansion {
     /// `markerMayRemain` if an earlier engine can have listed for the job.
     package init(
         job: JobID, pendingItems: Int = 0, markerMayRemain: Bool = false, log: Log = Log(.transferEngine),
-        fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
+        excludes: EntryFilter? = nil, fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
     ) {
         jobID = job
         self.pendingItems = pendingItems
         self.markerMayRemain = markerMayRemain
         self.log = log
+        self.excludes = excludes
         self.fileSystem = fileSystem
     }
 
@@ -84,10 +87,10 @@ package final class Expansion {
     /// journal holds what was found and a new call continues from there.
     package func run(on owner: isolated some ExpansionOwner) async throws {
         waitsForDecision = false
-        let job = owner.currentJob(jobID).job
-        if job.counters.expansionComplete { return }
-        let plan = try Plan(job.spec.operation)
-        destinationHasLinks = nil
+        let job = owner.currentJob(jobID)
+        if job.job.counters.expansionComplete { return }
+        let plan = try Plan(job)
+        destinationHasLinks = [:]
         resolved = [:]
         hasWarnedOfMarker = false
         nextLevel = try owner.journal.pendingDirectories(of: jobID)
@@ -130,6 +133,18 @@ package final class Expansion {
     private struct Plan {
         var sources: [Source]
         var destinationDirectory: Location?
+        /// The two folders of a sync, each of which can be a destination.
+        var sides: [Location] = []
+
+        /// A sync has no sources: its items were submitted with it, and it lists only the folders among them.
+        init(_ job: TransferJob) throws {
+            guard let sync = job.sync else {
+                self = try Plan(job.job.spec.operation)
+                return
+            }
+            sources = []
+            sides = [sync.left, sync.right]
+        }
 
         init(_ operation: JobSpec.Operation) throws {
             switch operation {
@@ -154,6 +169,16 @@ package final class Expansion {
             }
         }
 
+        /// The folder to ask what can be created for the children of `parent`. It is there from the start, which the
+        /// destination of `parent` need not be.
+        func destinationRoot(of parent: TransferItem?) -> Location? {
+            guard let target = parent?.item.destination else { return destinationDirectory }
+            let side = sides.filter {
+                $0.fileSystem == target.fileSystem && target.path.components.starts(with: $0.path.components)
+            }.max { $0.path.components.count < $1.path.components.count }
+            return side ?? destinationDirectory
+        }
+
         /// Those that have no item yet. One source can be there more than once, also under different names.
         func sources(without items: [(source: Location, name: FileName?)]) -> [Source] {
             guard !items.isEmpty else { return sources }
@@ -168,10 +193,11 @@ package final class Expansion {
         }
     }
 
-    /// The file systems that the expansion of `operation` uses; none if it is not expanded.
-    static func fileSystems(of operation: JobSpec.Operation) -> Set<FileSystemID> {
-        guard let plan = try? Plan(operation) else { return [] }
-        return Set(plan.sources.map(\.location.fileSystem) + [plan.destinationDirectory?.fileSystem].compactMap(\.self))
+    /// The file systems that the expansion of `job` uses; none if it is not expanded.
+    static func fileSystems(of job: TransferJob) -> Set<FileSystemID> {
+        guard let plan = try? Plan(job) else { return [] }
+        let destinations = plan.sides + [plan.destinationDirectory].compactMap(\.self)
+        return Set(plan.sources.map(\.location.fileSystem) + destinations.map(\.fileSystem))
     }
 
     /// Where the marker of the lister is made. Nil if none is.
@@ -554,7 +580,9 @@ package final class Expansion {
             }
             // The listing decides how many entries come at once: it can be the whole directory.
             for entry in entries
-            where !recorded.contains(entry.name) && !(leavesMarkers && FolderMarker.isMarker(entry)) {
+            where !recorded.contains(entry.name) && !(leavesMarkers && FolderMarker.isMarker(entry))
+                && excludes?(entry, directory.source) != true
+            {
                 do {
                     found.append(try Discovery(entry, in: directory.source, parent))
                 } catch {
@@ -690,8 +718,9 @@ package final class Expansion {
         _ found: [Discovery], _ plan: Plan, in parent: PendingDirectory? = nil, isLast: Bool = false,
         on owner: isolated some ExpansionOwner
     ) async throws -> Bool {
-        if destinationHasLinks == nil, found.contains(where: \.isCopiedLink), let to = plan.destinationDirectory {
-            destinationHasLinks = try await fileSystem(to.fileSystem).capabilities(at: to.path).symlinks
+        let root = plan.destinationRoot(of: parent.map { owner.currentItem($0.itemID) })
+        if let root, destinationHasLinks[root] == nil, found.contains(where: \.isCopiedLink) {
+            destinationHasLinks[root] = try await fileSystem(root.fileSystem).capabilities(at: root.path).symlinks
         }
         try await waitForRoom(on: owner)
 
@@ -710,7 +739,7 @@ package final class Expansion {
         var items: [TransferItem] = []
         var directories: [PendingDirectory] = []
         for discovery in found {
-            let isSkipped = discovery.isCopiedLink && destinationHasLinks == false
+            let isSkipped = discovery.isCopiedLink && root.flatMap { destinationHasLinks[$0] } == false
             // Has nothing to do before its children, and must not count as pending (transfers.md section 3).
             let isDeletedDirectory = discovery.kind == .directory && discovery.action == .delete
             let item = TransferItem(

@@ -388,7 +388,8 @@ struct Unit_Sync_EdgeCases {
         #expect(result.entries.map(\.index) == Array(result.entries.indices))
         for entry in result.entries {
             let isPlain = entry.relativePath == path("gone", "plain").components
-            #expect(entry.contents == (isPlain ? SyncPlanEntry.Contents(items: 1, bytes: 3) : nil))
+            let plain = SyncPlanEntry.Contents(items: 1, bytes: 3, newest: time(noon, .nanosecond))
+            #expect(entry.contents == (isPlain ? plain : nil))
         }
         // x, y, plain and z.
         #expect(result.plan.counts == SyncPlan.Counts(delete: 4))
@@ -420,7 +421,9 @@ struct Unit_Sync_EdgeCases {
             from: source, to: Side(), mode, direction, exclude: Exclusions.defaultPatterns)
         #expect(
             result.rows == [direction == .leftToRight ? "new: leftOnly copyToRight" : "new: rightOnly copyToLeft"])
-        #expect(result.entries[0].contents == SyncPlanEntry.Contents(items: 1, bytes: 3))
+        #expect(
+            result.entries[0].contents
+                == SyncPlanEntry.Contents(items: 1, bytes: 3, excluded: 2, newest: time(noon, .nanosecond)))
         #expect(result.plan.counts == SyncPlan.Counts(copy: 2, bytesToCopy: 3))
     }
 
@@ -429,7 +432,9 @@ struct Unit_Sync_EdgeCases {
         let right = try await Side([folder("a", [file(".DS_Store"), file("x")])])
         let result = try await compare(Side(), right, mode, exclude: Exclusions.defaultPatterns)
         #expect(result.rows == [mode == .oneWay ? "a: rightOnly skip" : "a: rightOnly copyToLeft"])
-        #expect(result.entries[0].contents == SyncPlanEntry.Contents(items: 1, bytes: 1))
+        #expect(
+            result.entries[0].contents
+                == SyncPlanEntry.Contents(items: 1, bytes: 1, excluded: 1, newest: time(noon, .nanosecond)))
     }
 
     @Test("An item that is hidden on one side only is excluded on both", arguments: directions, [true, false])
@@ -501,7 +506,7 @@ struct Unit_Sync_EdgeCases {
         }
         let kept = try await result(from: aFile, to: aFolder)
         #expect(kept.rows == ["a: typeMismatch skip containsExcluded !"])
-        #expect(kept.entries[0].contents == SyncPlanEntry.Contents(items: 1, bytes: 0))
+        #expect(kept.entries[0].contents == SyncPlanEntry.Contents(items: 1, bytes: 0, excluded: 1))
         #expect(kept.plan.counts == SyncPlan.Counts(conflict: 1))
         // In the source it is only left out.
         #expect(try await result(from: aFolder, to: aFile).rows == ["a: typeMismatch \(copy)"])

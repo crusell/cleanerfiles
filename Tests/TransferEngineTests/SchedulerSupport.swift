@@ -220,6 +220,7 @@ final class FakePerformer: ItemPerformer {
     private let details: @Sendable (ItemWork) -> ItemDetails
     private let onRemoveMany: @Sendable ([TransferItem]) async throws -> [JobItemID: VFSError]
     private let onDiscard: @Sendable (TransferItem) async throws -> Void
+    private let filter = Mutex<EntryFilter?>(nil)
 
     /// `script` runs when an item starts, before it is held; what it throws is the result of the item.
     /// `holdsInPlace` is for items between local places: they run on a thread of their own that calls
@@ -243,6 +244,14 @@ final class FakePerformer: ItemPerformer {
     }
 
     var now: State { state.value }
+
+    /// The answer of `exclusions(of:)`. Without one this performer does not know sync.
+    var excludes: EntryFilter? {
+        get { filter.withLock { $0 } }
+        set { filter.withLock { $0 = newValue } }
+    }
+
+    func exclusions(of sync: SyncSpec) -> EntryFilter? { excludes }
 
     func wait(until isEnough: @escaping @Sendable (State) -> Bool) async {
         await state.wait(until: isEnough)

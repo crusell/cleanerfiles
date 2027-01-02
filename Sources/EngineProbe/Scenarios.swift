@@ -62,6 +62,8 @@
                 try await cancelMeasure(hello)
             case .listJobs(let jobs, let sources):
                 try await Jobs.list(hello, jobs: jobs, sources: sources)
+            case .syncPlan:
+                try await Sync.plan(hello)
             }
         }
 

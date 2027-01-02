@@ -558,9 +558,9 @@ struct Unit_Transfer_Journal {
         try withDirectory { directory in
             _ = try open(directory)
             let observer = try observer(directory)
-            try observer.execute("UPDATE meta SET schema_version = 4, clean_shutdown = 1, last_opened_at = 5.0")
+            try observer.execute("UPDATE meta SET schema_version = 5, clean_shutdown = 1, last_opened_at = 5.0")
             let before = try observer.run("SELECT * FROM meta")
-            #expect(throws: JournalError.unknownSchema(version: 4)) { try open(directory) }
+            #expect(throws: JournalError.unknownSchema(version: 5)) { try open(directory) }
             #expect(try observer.run("SELECT * FROM meta") == before)
         }
     }

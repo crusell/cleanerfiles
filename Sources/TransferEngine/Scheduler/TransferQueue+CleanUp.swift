@@ -148,7 +148,7 @@ extension TransferQueue {
 
 extension TransferItem {
     /// Something of it can be at the destination, also without a run.
-    var hasPartialData: Bool { tempName != nil || step == .replacing || isDirectPartial }
+    package var hasPartialData: Bool { tempName != nil || step == .replacing || isDirectPartial }
 
     /// Of an item that was cancelled, or that failed and is removed. An interrupted one can have left a marker folder,
     /// also one that is a directory itself.

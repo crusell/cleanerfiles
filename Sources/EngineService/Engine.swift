@@ -24,15 +24,18 @@ final class Engine: Sendable {
         let knownHosts = Mutex<KnownHostsStore?>(nil)
     }
 
+    let clock: EngineClock
     let backends: BackendRegistry
     let pools: ConnectionPools
     let jobs: JobHost
+    let plans = SyncPlanStore()
     private let greeting = Greeting()
 
     /// `runtimeDirectory` is the one of `RuntimeDirectory`. Without it no backend can start `ssh`.
     init(
         backends: BackendRegistry = BackendRegistry(), clock: EngineClock = .system, runtimeDirectory: String? = nil
     ) {
+        self.clock = clock
         self.backends = backends
         pools = ConnectionPools(
             clock: clock, localFileSystem: { try backends.fileSystem(.local) },
@@ -76,6 +79,16 @@ final class Engine: Sendable {
     /// the engine closed it. One that was disconnected as idle connects again.
     func fileSystem(_ id: FileSystemID) async throws -> any FileSystem {
         if case .connection(let connection) = id, !backends.has(id) { return try await pools.fileSystem(connection) }
+        return try backends.fileSystem(id)
+    }
+
+    /// The file system for a comparison whose last one has lost its connection. Waits while the connection comes back by
+    /// itself, and connects again one that was disconnected as idle. Throws when that is given up, and `connectionLost`
+    /// when the user has disconnected.
+    func fileSystemAfterLoss(_ id: FileSystemID) async throws -> any FileSystem {
+        if case .connection(let connection) = id, !backends.has(id) {
+            return try await pools.fileSystemAfterLoss(connection)
+        }
         return try backends.fileSystem(id)
     }
 

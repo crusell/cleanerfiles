@@ -1025,7 +1025,7 @@ extension ItemDetails {
 }
 
 extension Snapshot {
-    init(_ entry: Entry) {
+    package init(_ entry: Entry) {
         self.init(size: entry.size, modified: entry.modified, etag: nil)
     }
 }
