@@ -19,7 +19,8 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
     private(set) lazy var placeholder = PreviewPlaceholderView { [weak self] in self?.perform($0) }
     private var texts = PreviewTexts()
     private var isClosed = false
-    /// Of the items that the panel has asked for since the list changed. It keeps an item when its file comes.
+    /// Of every item that the panel has asked for. It keeps an item when its file comes, and can do so when the list
+    /// changes.
     private var files: [QuickLookCache.Item: PreviewFile] = [:]
     /// Of the item that the panel shows. It has to be asked: that the property can be observed is not documented.
     private let currentIndex: () -> Int
@@ -72,7 +73,6 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
         let earlier = self.list
         guard list != earlier else { return }
         self.list = list
-        files = [:]
         onChange(earlier, list)
         currentItemMayHaveChanged()
     }
