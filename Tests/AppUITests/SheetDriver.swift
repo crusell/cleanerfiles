@@ -35,10 +35,19 @@ extension NSWindow {
         return contentView.flatMap(find)
     }
 
-    /// Into the secure field.
-    func type(_ text: String) throws {
+    var secureFields: [NSSecureTextField] {
+        func find(_ view: NSView) -> [NSSecureTextField] {
+            (view as? NSSecureTextField).map { [$0] } ?? view.subviews.flatMap(find)
+        }
+        return contentView.map(find) ?? []
+    }
+
+    /// Into the secure field, or the one at `index` in the order of the view.
+    func type(_ text: String, field index: Int = 0) throws {
         layoutIfNeeded()
-        let field = try #require(secureField)
+        let fields = secureFields
+        try #require(fields.indices.contains(index))
+        let field = fields[index]
         #expect(makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText(text, replacementRange: editor.selectedRange())

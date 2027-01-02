@@ -79,7 +79,7 @@ struct ConnectionEditorView: View {
         if editor.draft.isUnencrypted {
             Section {
                 Label {
-                    Text(verbatim: ConnectionEditorTexts.text("connections.editor.banner.unencrypted"))
+                    Text(verbatim: Self.unencryptedText(editor.draft.protocol))
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -89,6 +89,15 @@ struct ConnectionEditorView: View {
                 .background(.orange.opacity(0.18))
                 .clipShape(.rect(cornerRadius: 6))
             }
+        }
+    }
+
+    /// FTP sends the password; WebDAV over http does too, and S3 only signs with its key.
+    static func unencryptedText(_ protocol: ConnectionProtocol) -> String {
+        switch `protocol` {
+        case .s3: ConnectionEditorTexts.text("connections.editor.banner.unencryptedEndpoint")
+        case .webdav: ConnectionEditorTexts.text("connections.editor.banner.unencryptedWebDAV")
+        default: ConnectionEditorTexts.text("connections.editor.banner.unencrypted")
         }
     }
 

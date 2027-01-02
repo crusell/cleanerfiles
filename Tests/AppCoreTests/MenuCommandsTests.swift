@@ -119,12 +119,36 @@ struct Unit_App_MenuCommands {
             "sftp://example.org/", "sftp://jo%40home@example.org:2222/srv/My%20files/a%3Fb%23c%25",
             "scp://jo@example.org/a", "ftp://jo@example.org/a", "ftpes://jo@example.org:2121/a",
             "ftps://jo@example.org:990/a", "sftp://jo@[fe80::1]/a", "sftp://example.org/%C3%A5",
+            "s3://AKIAEXAMPLE@my-bucket/", "s3://my-bucket/photos/a%20b",
         ])
     func address(_ text: String) throws {
         guard case .connection(let spec) = QuickConnect(text) else { throw NotMet() }
         let path = try VFSPath(
             components: (spec.initialPath ?? "").split(separator: "/").map { FileName(raw: Data($0.utf8)) })
         #expect(spec.address(of: path) == text)
+    }
+
+    @Test("The URL of a WebDAV item goes on from that of the root folder", arguments: ["", "/"])
+    func webDAVAddress(_ end: String) throws {
+        guard case .connection(let spec) = QuickConnect("https://jo@example.org:8443/my%20dav" + end) else {
+            throw NotMet()
+        }
+        #expect(spec.address(of: .root) == "https://jo@example.org:8443/my%20dav/")
+        let address = try #require(spec.address(of: try path("a b", "c")))
+        #expect(address == "https://jo@example.org:8443/my%20dav/a%20b/c")
+        guard case .connection(let read) = QuickConnect(address) else { throw NotMet() }
+        #expect(read.addressText == "https://example.org:8443/my%20dav/a%20b/c" && read.user == "jo")
+    }
+
+    @Test("Only S3 of Amazon has URLs, and only in a bucket")
+    func s3Address() throws {
+        var spec = ConnectionSpec(name: "a", protocol: .s3, host: "")
+        #expect(spec.address(of: .root) == nil)
+        #expect(spec.address(of: try path("b")) == "s3://b/")
+        var options = S3Options()
+        options.provider = .backblazeB2
+        spec.options = .s3(options)
+        #expect(spec.address(of: try path("b")) == nil)
     }
 
     @Test("The user that an anonymous connection keeps is not in its URL")

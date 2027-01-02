@@ -15,7 +15,7 @@ struct ConnectionFieldView: View {
 
     @State private var isChoosing = false
 
-    private var label: String { ConnectionEditorTexts.label(field) }
+    private var label: String { ConnectionEditorTexts.label(field, of: editor.draft.protocol) }
 
     private var message: String? {
         editor.invalid.contains(field) ? ConnectionEditorTexts.invalid(field) : failure
@@ -89,8 +89,9 @@ struct ConnectionFieldView: View {
     private var textField: some View {
         TextField(
             label, text: Binding(get: { editor.text(of: field) }, set: { editor.type($0, in: field) }),
-            prompt: ConnectionEditorTexts.placeholder(field, of: editor.draft.protocol).map { Text(verbatim: $0) }
+            prompt: ConnectionEditorTexts.placeholder(field, of: editor.draft).map { Text(verbatim: $0) }
         )
+        .disabled(field.isReadOnly(in: editor.draft))
         .focused(focus, equals: field)
         .onSubmit { editor.commit(field) }
         .autocorrectionDisabled()
@@ -120,7 +121,9 @@ struct ConnectionFieldView: View {
                     .accessibilityHint(message ?? "")
                     if editor.draft.isUnencrypted {
                         Label(ConnectionEditorTexts.text("connections.editor.unencrypted"), systemImage: "lock.open")
-                    } else if editor.draft.options.ssh != nil || editor.draft.options.ftp != nil {
+                    } else if editor.draft.options.ssh != nil || editor.draft.options.ftp != nil
+                        || editor.draft.addressURL != nil
+                    {
                         Label(ConnectionEditorTexts.text("connections.editor.encrypted"), systemImage: "lock.fill")
                             .foregroundStyle(.secondary)
                     }
@@ -153,6 +156,22 @@ struct ConnectionFieldView: View {
             optionPicker(\.encoding) { ConnectionEditorTexts.name($0) }
         case .listCommand:
             optionPicker(\.listCommand) { ConnectionEditorTexts.name($0) }
+        case .provider:
+            Picker(
+                label,
+                selection: Binding(
+                    get: { editor.draft.options.s3?.provider ?? .aws }, set: { editor.choose($0) })
+            ) {
+                ForEach(S3Options.Provider.allCases, id: \.self) {
+                    Text(verbatim: ConnectionEditorTexts.name($0)).tag($0)
+                }
+            }
+            .accessibilityLabel(label)
+            .accessibilityHint(message ?? "")
+        case .httpAuthentication:
+            webDAVPicker(\.authentication) { ConnectionEditorTexts.name($0) }
+        case .profile:
+            webDAVPicker(\.profile) { ConnectionEditorTexts.name($0) }
         default:
             EmptyView()
         }
@@ -163,6 +182,19 @@ struct ConnectionFieldView: View {
     ) -> some View where Value.AllCases: RandomAccessCollection {
         let selection = Binding(
             get: { (editor.draft.options.ftp ?? FTPOptions())[keyPath: option] },
+            set: { editor.set(option, to: $0) })
+        return Picker(label, selection: selection) {
+            ForEach(Value.allCases, id: \.self) { Text(verbatim: name($0)).tag($0) }
+        }
+        .accessibilityLabel(label)
+        .accessibilityHint(message ?? "")
+    }
+
+    private func webDAVPicker<Value: Hashable & CaseIterable>(
+        _ option: WritableKeyPath<WebDAVOptions, Value>, name: @escaping (Value) -> String
+    ) -> some View where Value.AllCases: RandomAccessCollection {
+        let selection = Binding(
+            get: { (editor.draft.options.webdav ?? WebDAVOptions())[keyPath: option] },
             set: { editor.set(option, to: $0) })
         return Picker(label, selection: selection) {
             ForEach(Value.allCases, id: \.self) { Text(verbatim: name($0)).tag($0) }

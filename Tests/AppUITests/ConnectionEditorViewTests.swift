@@ -135,11 +135,11 @@ struct Unit_App_ConnectionEditorView {
         #expect(screen.texts.contains("Encrypted"))
     }
 
-    @Test("Protocol offers SFTP, SCP, FTP and FTPS, and SCP has no Ask Each Time")
+    @Test("Protocol offers SFTP, SCP, FTP, FTPS, S3 and WebDAV, and SCP has no Ask Each Time")
     func choices() {
-        #expect(ConnectionFieldView.protocols(with: .sftp) == [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit])
-        #expect(
-            ConnectionFieldView.protocols(with: .s3) == [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3])
+        let editable: [ConnectionProtocol] = [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav]
+        #expect(ConnectionFieldView.protocols(with: .sftp) == editable)
+        #expect(ConnectionFieldView.protocols(with: .smb) == editable + [.smb])
         #expect(ConnectionFieldView.authentications(of: .sftp).count == 4)
         #expect(!ConnectionFieldView.authentications(of: .scp).contains(.askEachTime))
     }
@@ -286,10 +286,18 @@ struct Unit_App_ConnectionEditorView {
         let success = ConnectionEditorTexts.success(after: .milliseconds(400), locale: locale)
         #expect(success.title == "Connection succeeded." && success.message == "Connected in 0.4 s.")
         #expect(ConnectionEditorTexts.success(after: nil, locale: locale).message == nil)
-        let failure = ConnectionEditorTexts.failure(.other(domain: "made-up", code: 7, message: "server-marker"))
+        let failure = ConnectionEditorTexts.failure(
+            .other(domain: "made-up", code: 7, message: "server-marker"), of: .sftp)
         #expect(failure.message == "Something unexpected went wrong." && failure.detail == "other made-up 7")
         #expect(
-            ConnectionEditorTexts.failure(.hostNotFound("server-marker")).message == "The server could not be found.")
+            ConnectionEditorTexts.failure(.hostNotFound("server-marker"), of: .sftp).message
+                == "The server could not be found.")
+        // S3 answers a wrong key with 403 (protocols.md section 7.7).
+        let refused = ConnectionEditorTexts.failure(.permissionDenied(.root), of: .s3).message
+        #expect(refused?.contains("access key ID") == true && refused?.contains("secret key") == true)
+        #expect(ConnectionEditorTexts.failure(.permissionDenied(.root), of: .webdav).message?.contains("key") == false)
+        #expect(ConnectionEditorView.unencryptedText(.s3).contains("http://"))
+        #expect(ConnectionEditorView.unencryptedText(.webdav).contains("password"))
         #expect(ConnectionEditorTexts.field(markedBy: .hostNotFound("x"))?.field == .host)
         #expect(ConnectionEditorTexts.field(markedBy: .timedOut) == nil)
     }
@@ -301,11 +309,11 @@ struct Unit_App_ConnectionEditorView {
         let scpScreen = EditorScreen(fixture, scp)
         #expect(scpScreen.texts.contains { $0.hasPrefix("SCP can’t list folders on its own.") })
 
-        let other = try await fixture.editor(ConnectionSpec(protocol: .s3, host: "s3.example.org"))
+        let other = try await fixture.editor(ConnectionSpec(protocol: .smb, host: "smb.example.org"))
         let screen = EditorScreen(fixture, other)
         #expect(screen.texts.contains("The settings of this protocol cannot be edited yet."))
         #expect(!screen.texts.contains("Encrypted"))
-        #expect(screen.popUps("Protocol") == ["S3"])
+        #expect(screen.popUps("Protocol") == ["SMB"])
         // Nothing can be tested without a form, and it has no port of its own.
         #expect(scpScreen.panel.elements.hasButton("Test Connection"))
         #expect(!screen.panel.elements.hasButton("Test Connection"))

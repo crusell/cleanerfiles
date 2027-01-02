@@ -20,7 +20,7 @@ struct Unit_Engine_FTPLink {
         let registry = BackendRegistry()
         var spec = ConnectionSpec(protocol: kind, host: "h")
         #expect(try registry.makeLink(for: spec, BackendContext()) is FTPLink)
-        spec.options = .none
+        spec.options = .webdav(WebDAVOptions())
         #expect(throws: VFSError.nameInvalid("options")) { try registry.makeLink(for: spec, BackendContext()) }
     }
 

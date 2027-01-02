@@ -2,7 +2,7 @@
 
 **A native dual-pane file manager for macOS: your Mac on one side, your servers on the other.**
 
-> **In development.** There is no release yet, and the app works with local folders and with SFTP, SCP, FTP and FTPS servers so far. The first releases will be a beta for a while. What works today is listed under [Status](#status).
+> **In development.** There is no release yet, and the app works with local folders and with SFTP, SCP, FTP, FTPS, S3 and WebDAV servers so far. The first releases will be a beta for a while. What works today is listed under [Status](#status).
 
 ## What it will do
 
@@ -52,9 +52,10 @@ It will need macOS 27 and a Mac with Apple silicon.
 | SSH: logging in through the system's `ssh` with a password, a key, a certificate, an agent or a one-time code, also through a jump host, checking and remembering host keys, and opening channels | Done |
 | Legacy SCP for servers without SFTP: browsing and transfers in a limited mode, also as the automatic fallback of an SFTP connection | Done |
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (opened from the Connections window, the sidebar or Connect to Server) | Done |
-| S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks, and waiting as long as a busy server asks (not yet usable in the app) | Done |
-| Server connections in the background engine: connect and disconnect, one set of sessions per connection, reconnection, and the transfer queue using them (SFTP is the only protocol connected to it so far) | Done |
-| Prompts for passwords, passphrases, one-time codes, host keys and certificates that fail their check (no protocol uses the certificate check yet) | Done |
+| S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks, and waiting as long as a busy server asks | Done |
+| S3 and WebDAV in the app: connections with presets for Amazon S3, Cloudflare R2, Backblaze B2, Wasabi and other stores, temporary keys, and a warning before anything travels unencrypted | Done; check at the screen open |
+| Server connections in the background engine: connect and disconnect, one set of sessions per connection, reconnection, and the transfer queue using them | Done |
+| Prompts for passwords, passphrases, one-time codes, host keys and certificates that fail their check | Done |
 | Connect to Server (⌘K) with an address or a saved connection, favourite servers in the sidebar, and panes that say how their connection is (SFTP, FTP and FTPS so far) | Done |
 | Other servers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 

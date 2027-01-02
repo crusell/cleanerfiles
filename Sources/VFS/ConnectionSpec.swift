@@ -40,9 +40,39 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// Everything travels in clear text (security.md 7.4).
-    public var isUnencrypted: Bool { `protocol` == .ftp }
+    public var isUnencrypted: Bool { `protocol` == .ftp || addressURL?.scheme?.lowercased() == "http" }
 
-    /// The same, and a password too: false for an anonymous login.
+    /// What S3 and WebDAV connect to, as typed: the effective endpoint or the URL. nil for the other protocols.
+    public var addressText: String? {
+        switch options {
+        case .s3(let s3): s3.effectiveEndpoint
+        case .webdav(let webdav): webdav.url
+        case .sftp, .scp, .smb, .ftp: nil
+        }
+    }
+
+    /// `addressText` as a URL; nil also for text that is no URL.
+    public var addressURL: URL? { addressText.flatMap { URL(string: $0) } }
+
+    /// The host of `addressURL` as it goes over the network: an international name in its ASCII form (`xn--`), an IPv6
+    /// address without brackets. nil without one.
+    public var addressHost: String? {
+        guard let text = addressText, let host = URLComponents(string: text)?.encodedHost, !host.isEmpty else {
+            return nil
+        }
+        return host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+    }
+
+    /// The host and port that the connection talks to: for S3 and WebDAV `addressHost` and the port of `addressURL`,
+    /// or the default port of its scheme.
+    public var endpoint: (host: String, port: UInt16?) {
+        guard let url = addressURL, let urlHost = addressHost else { return (host, port) }
+        let port = url.port.flatMap(UInt16.init(exactly:)) ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+        return (urlHost, port)
+    }
+
+    /// The same, and a secret is used over it: false for an anonymous login. S3 signs with its secret key and does not
+    /// send it, but its requests can be repeated, so it is warned about as well (security.md section 7.4).
     public var sendsPasswordUnencrypted: Bool { isUnencrypted && options.ftp?.anonymous != true }
 
     /// A copy with another identity, every other field equal.
@@ -80,7 +110,7 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             sftp.ssh = abbreviate(sftp.ssh)
             copy.options = .sftp(sftp)
         case .scp(let ssh): copy.options = .scp(abbreviate(ssh))
-        case .smb, .ftp, .none: break
+        case .smb, .ftp, .s3, .webdav: break
         }
         return copy
     }
@@ -114,8 +144,10 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             options = .smb(try container.decodeIfPresent(SMBOptions.self, forKey: .options) ?? SMBOptions())
         case .ftp, .ftpsExplicit, .ftpsImplicit:
             options = .ftp(try container.decodeIfPresent(FTPOptions.self, forKey: .options) ?? FTPOptions())
-        case .s3, .webdav:
-            break
+        case .s3:
+            options = .s3(try container.decodeIfPresent(S3Options.self, forKey: .options) ?? S3Options())
+        case .webdav:
+            options = .webdav(try container.decodeIfPresent(WebDAVOptions.self, forKey: .options) ?? WebDAVOptions())
         }
         groupID = try container.decodeIfPresent(UUID.self, forKey: .groupID)
         sortIndex = try container.decodeIfPresent(Int.self, forKey: .sortIndex) ?? sortIndex
@@ -140,7 +172,8 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         case .scp(let ssh): try container.encode(ssh, forKey: .options)
         case .smb(let smb): try container.encode(smb, forKey: .options)
         case .ftp(let ftp): try container.encode(ftp, forKey: .options)
-        case .none: break
+        case .s3(let s3): try container.encode(s3, forKey: .options)
+        case .webdav(let webdav): try container.encode(webdav, forKey: .options)
         }
         try container.encodeIfPresent(groupID, forKey: .groupID)
         try container.encode(sortIndex, forKey: .sortIndex)

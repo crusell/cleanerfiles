@@ -93,6 +93,17 @@ struct Unit_Engine_PoolReconnection {
         #expect(off.states(second) == Self.connected + [.disconnected(.failed(.connectionLost))])
     }
 
+    /// As S3 when the session token has expired: the next connect asks again.
+    @Test func aLoginThatTheServerRefusesLaterEndsTheConnectionAtOnce() async throws {
+        let harness = PoolHarness()
+        let id = try await harness.connected()
+        let error = VFSError.authenticationFailed(reason: "ExpiredToken")
+        harness.server.links[0].lose(error)
+        try await harness.waitForState(.disconnected(.failed(error)), id)
+        #expect(harness.states(id) == Self.connected + [.disconnected(.failed(error))])
+        #expect(harness.server.connects == 1)
+    }
+
     @Test(arguments: [
         VFSError.authenticationFailed(reason: "wrong password"), .hostKeyRejected,
         .certificateRejected(reason: "changed"), .cancelled,

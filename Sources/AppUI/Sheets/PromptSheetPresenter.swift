@@ -199,7 +199,11 @@ import VFS
             return .credential(
                 CredentialSheet(
                     content: CredentialSheetContent(question),
-                    submit: { answer(.credential($0, remember: $1)) }, cancel: { answer(.cancel) }))
+                    submit: { secret, token, remember in
+                        answer(
+                            token.map { .keys(secret, sessionToken: $0, remember: remember) }
+                                ?? .credential(secret, remember: remember))
+                    }, cancel: { answer(.cancel) }))
         case .request(.hostKey(let request)):
             guard let inputGuard else { return nil }
             return .hostKey(
@@ -235,7 +239,7 @@ import VFS
     /// because the panel can still be on its way out, and it answers nothing.
     private func empty(_ open: Sheet, of question: CredentialQuestion) {
         open.panel.makeFirstResponder(nil)
-        let sheet = CredentialSheet(content: CredentialSheetContent(question), submit: { _, _ in }, cancel: {})
+        let sheet = CredentialSheet(content: CredentialSheetContent(question), submit: { _, _, _ in }, cancel: {})
         open.hosting.rootView = Root(content: .credential(sheet), generation: open.generation + 1)
         open.hosting.view.layoutSubtreeIfNeeded()
     }

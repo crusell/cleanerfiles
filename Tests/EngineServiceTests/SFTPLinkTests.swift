@@ -91,14 +91,15 @@ struct Unit_Engine_SFTPLink {
         }
     }
 
-    @Test func onlySFTPSCPAndFTPHaveAFactory() throws {
+    /// SMB is mounted by macOS (ADR 0020).
+    @Test func onlySMBHasNoFactory() throws {
         let registry = BackendRegistry()
         let context = BackendContext(ssh: SSHPoolHarness.settings("/nowhere", knownHosts: "known_hosts"))
         #expect(try registry.makeLink(for: ConnectionSpec(protocol: .sftp, host: "h"), context) is SFTPLink)
         var legacy = ConnectionSpec(protocol: .scp, host: "h")
         legacy.options = .scp(SSHOptions())
         #expect(try registry.makeLink(for: legacy, context) is SSHLink)
-        let others: Set<ConnectionProtocol> = [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit]
+        let others: Set<ConnectionProtocol> = [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav]
         for other in ConnectionProtocol.allCases where !others.contains(other) {
             #expect(throws: VFSError.unsupported(operation: "connect")) {
                 try registry.makeLink(for: ConnectionSpec(protocol: other, host: "h"), context)

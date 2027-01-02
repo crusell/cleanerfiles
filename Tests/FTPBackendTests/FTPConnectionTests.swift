@@ -118,7 +118,7 @@ struct Transcript_FTP_Connection {
 
     @Test func optionsOfAnotherProtocolAreRefused() async {
         var spec = ConnectionSpec(protocol: .ftp, host: "127.0.0.1")
-        spec.options = .none
+        spec.options = .webdav(WebDAVOptions())
         await #expect(throws: VFSError.nameInvalid("options")) { _ = try await open(spec) }
     }
 
