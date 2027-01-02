@@ -28,6 +28,8 @@ final class Unit_App_QuickLookPlaceholder {
     private let results = Recorder<Result<String, VFSError>>()
     private let requests = Recorder<Request>()
     private var files = 0
+    /// The index of the item that the panel shows.
+    private var shown = 0
 
     private var tab: TabModel { main.model.panes.first.currentTab }
 
@@ -78,12 +80,18 @@ final class Unit_App_QuickLookPlaceholder {
     }
 
     private func items(at index: Int = 0) -> PreviewItems {
-        PreviewItems(
-            pane: content.paneArea.panes[0], currentIndex: { index }, onFile: { [weak self] in self?.files += 1 },
+        shown = index
+        return PreviewItems(
+            pane: content.paneArea.panes[0], currentIndex: { [unowned self] in shown },
+            onFile: { [weak self] in self?.files += 1 },
             onChange: { _, _ in })
     }
 
     private func select(_ names: String...) { tab.selection = Selection(names: Set(names.map(name))) }
+
+    private func title(_ items: PreviewItems, _ index: Int) -> String? {
+        items.previewPanel(nil, previewItemAt: index).previewItemTitle
+    }
 
     private func url(_ items: PreviewItems, _ index: Int = 0) -> URL? {
         items.previewPanel(nil, previewItemAt: index).previewItemURL
@@ -112,6 +120,40 @@ final class Unit_App_QuickLookPlaceholder {
             self.requests.values.contains(
                 .removeFromCache(self.fetched.values[0], purpose: .preview, discardingChanges: false))
         }
+    }
+
+    /// As macOS does while it loads the file. A getter of the main actor ends the app there.
+    @Test("The panel can ask for the title and the file of an item on any thread, also before the file is here")
+    func otherThreads() async throws {
+        select("photo.jpg")
+        let items = items()
+        nonisolated(unsafe) let item = try #require(items.previewPanel(nil, previewItemAt: 0) as? NSObject)
+        @concurrent nonisolated func ask(_ item: sending NSObject) async -> (title: String?, path: String?) {
+            (
+                item.value(forKey: "previewItemTitle") as? String,
+                (item.value(forKey: "previewItemURL") as? URL)?.path(percentEncoded: false)
+            )
+        }
+        #expect(await ask(item) == ("photo.jpg", nil))
+        results.append(.success("/cache/photo.jpg"))
+        try await eventually { self.files == 1 }
+        #expect(await ask(item) == ("photo.jpg", "/cache/photo.jpg"))
+    }
+
+    @Test("An item that the panel keeps while the selection changes still gets its file")
+    func keptItem() async throws {
+        select("photo.jpg")
+        let items = items()
+        let kept = try #require(items.previewPanel(nil, previewItemAt: 0))
+        try await eventually { self.fetched.values.count == 1 }
+        select("photo.jpg", "large.zip")
+        try await eventually { items.numberOfPreviewItems(in: nil) == 2 }
+        let index = try #require((0..<2).first { self.title(items, $0) == "photo.jpg" })
+        shown = index
+        _ = items.previewPanel(nil, previewItemAt: index)
+        results.append(.success("/cache/photo.jpg"))
+        results.append(.success("/cache/photo.jpg"))
+        try await eventually { kept.previewItemURL?.path == "/cache/photo.jpg" }
     }
 
     @Test("A large file is fetched after the button or Return")
