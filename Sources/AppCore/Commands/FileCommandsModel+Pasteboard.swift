@@ -146,8 +146,15 @@ extension FileCommandsModel {
         case .success(.copy):
             let there = refs.filter { $0.location.isDirectly(in: folder) }
             let others = refs.filter { !$0.location.isDirectly(in: folder) }
+            func names(_ refs: [SourceRef]) -> Set<String> {
+                Set(refs.map { $0.location.path.name.folding(options: .caseInsensitive, locale: nil) })
+            }
             // What is in the folder already gets another name. Nobody is asked for that, but for the others it counts.
-            let copies = [(others, nil), (there, ConflictPolicy.keepBoth)].filter { !$0.0.isEmpty }
+            // The jobs run at the same time, so an item that could replace one of those goes with them.
+            let parts: [([SourceRef], ConflictPolicy?)] =
+                names(there).isDisjoint(with: names(others))
+                ? [(others, nil), (there, .keepBoth)] : [(refs, .keepBoth)]
+            let copies = parts.filter { !$0.0.isEmpty }
                 .map { submit(.copy(sources: $0, destinationDirectory: folder), $1, origin: origin, for: .copy) }
             var isTaken = false
             for copy in copies { if case .success = await copy.value { isTaken = true } }

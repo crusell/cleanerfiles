@@ -142,6 +142,22 @@ struct Unit_App_ServerTransfers {
             ])
     }
 
+    /// Two jobs run at the same time, so with Replace the first could replace what the second has not read yet.
+    @Test("An item with the name of one that is in the folder already goes with it", arguments: ["a", "A", "e\u{301}"])
+    func sameNameAsOneThatIsThere(other: String) async throws {
+        let fixture = try DropFixture()
+        fixture.window.settings.whenFileExists = .overwrite
+        let right = try location("right")
+        let items = [
+            try location("right", "a"), try location("right", "\u{e9}"), try location("left", other),
+            try location("left", "b"),
+        ]
+        fixture.commands.put(items, choice: .copy, in: right)
+        try await fixture.settled()
+        #expect(
+            fixture.specs == [JobSpec(operation: copyOf(items, to: right), conflictPolicy: .keepBoth, origin: .user)])
+    }
+
     @Test("A copy has the settings and the window of its start, also when the window is closed at once")
     func closedWindow() async throws {
         let double = JobEngineDouble()
