@@ -157,7 +157,8 @@ struct Unit_VFS_HTTPOptions {
                     $0.endpoint = endpoint
                 } == [.endpoint], "\(endpoint)")
         }
-        #expect(invalid { $0.region = "" } == [.region])
+        #expect(invalid { $0.region = "" } == [], "Not entered yet")
+        #expect(invalid { $0.provider = .backblazeB2; $0.region = "" } == [], "Not entered yet")
         #expect(invalid { $0.region = "EU North" } == [.endpoint, .region])
         #expect(invalid { $0.bucket = "a/b" } == [.bucket])
         #expect(invalid { $0.bucket = "my.bucket-1" } == [])

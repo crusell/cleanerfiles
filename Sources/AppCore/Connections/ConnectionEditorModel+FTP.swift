@@ -9,10 +9,6 @@ extension ConnectionEditorModel {
     }
 }
 
-extension ConnectionSpec {
-    /// An FTP login that is not anonymous cannot begin without a user name. Such a connection can still be saved.
-    var lacksUser: Bool { options.ftp?.anonymous == false && (user ?? "").isEmpty }
-}
 
 extension ConnectionOptions {
     mutating func changeFTP(_ body: (inout FTPOptions) -> Void) {

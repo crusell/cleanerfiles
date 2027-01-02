@@ -18,9 +18,10 @@ public struct S3Options: Hashable, Codable, Sendable {
 
     public init() {}
 
-    /// What the connection signs for and talks to.
+    /// What the connection signs for and talks to. Empty for Amazon S3 without a region.
     public var effectiveEndpoint: String {
-        provider == .aws ? "https://s3.\(region).amazonaws.com" : endpoint
+        guard provider == .aws else { return endpoint }
+        return region.isEmpty ? "" : "https://s3.\(region).amazonaws.com"
     }
 
     private enum CodingKeys: String, CodingKey {

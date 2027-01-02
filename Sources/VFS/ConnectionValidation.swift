@@ -67,7 +67,8 @@ extension ConnectionSpec {
             options.s3.map { $0.effectiveEndpoint.isEmpty || $0.effectiveEndpoint.isHTTPAddress(allowsPath: false) }
                 ?? true
         case .region:
-            options.s3.map { !$0.region.isEmpty && $0.region.utf8.allSatisfy(\.isRegionByte) } ?? true
+            // Empty until entered where the provider has no default (Backblaze B2).
+            options.s3.map { $0.region.utf8.allSatisfy(\.isRegionByte) } ?? true
         case .bucket:
             options.s3.map { !$0.bucket.contains("/") && !$0.bucket.hasControlCharacter } ?? true
         case .url:

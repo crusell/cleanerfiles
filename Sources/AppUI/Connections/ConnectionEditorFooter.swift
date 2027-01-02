@@ -17,11 +17,11 @@ struct ConnectionEditorFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let failure = model.connectFailure(of: editor.draft.id) {
-                banner(ConnectionEditorTexts.failure(failure), dismiss: dismissFailure)
+                banner(ConnectionEditorTexts.failure(failure, of: editor.draft.protocol), dismiss: dismissFailure)
             } else if case .succeeded(let duration) = model.test.state {
                 banner(ConnectionEditorTexts.success(after: duration))
             } else if case .failed(let error) = model.test.state {
-                banner(ConnectionEditorTexts.failure(error))
+                banner(ConnectionEditorTexts.failure(error, of: editor.draft.protocol))
             }
             buttons
         }

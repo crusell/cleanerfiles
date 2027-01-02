@@ -18,7 +18,7 @@ struct ConnectionSecretField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             SecureField(
-                ConnectionEditorTexts.label(field), text: $typed,
+                ConnectionEditorTexts.label(field, of: editor.draft.protocol), text: $typed,
                 prompt: state == .stored ? Text(verbatim: "••••••••") : nil
             )
             .focused(focus, equals: field)
@@ -29,7 +29,7 @@ struct ConnectionSecretField: View {
             .onDisappear { typed = "" }
             // Only a saved connection has a Keychain item.
             .disabled(!editor.isSaved)
-            .accessibilityLabel(ConnectionEditorTexts.label(field))
+            .accessibilityLabel(ConnectionEditorTexts.label(field, of: editor.draft.protocol))
             note
         }
     }
