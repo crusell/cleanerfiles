@@ -26,6 +26,24 @@ extension TransferQueue {
 
     fileprivate func isListing(_ job: JobID) -> Bool { active[job]?.lister != nil }
 
+    /// Jobs that end now. Only their rows, without items.
+    fileprivate func addFailedJobs(_ count: Int) throws {
+        let date = clock.date()
+        let spec = JobSpec(operation: .makeDirectory(at: try .at("new")))
+        let none = JobCounters(
+            expansionComplete: true, itemsTotal: 0, itemsDone: 0, itemsFailed: 0, itemsSkipped: 0, bytesTotal: 0,
+            bytesDone: 0, pendingDecisions: 0)
+        for _ in 0..<count {
+            try journal.add(
+                TransferJob(
+                    journalled: Job(
+                        id: JobID(), spec: spec, priorityClass: .user, queuePosition: 1, groupID: nil, state: .failed,
+                        pauseReason: nil, counters: none, createdAt: date, startedAt: nil, finishedAt: date,
+                        summary: nil),
+                    rememberedChoices: [:], expansionFailure: nil))
+        }
+    }
+
     fileprivate func jobIDs() throws -> Set<JobID> { Set(try journal.jobs().map(\.job.id)) }
 }
 
@@ -180,18 +198,42 @@ struct Unit_Transfer_RecoveryRetention: SchedulerFixtures {
             #expect(
                 try await scene.server.tree("to") == [".X.cfmpart": .file(partial), ".Y.cfmpart": .file(partial)])
             test.time.advance(by: .seconds(10))
-            for _ in 0..<998 { _ = try await test.queue.submit(spec(), items: []) }
-            #expect(await isIdle(test))
-            #expect(try await test.queue.jobIDs().count == 1000)
+            try await test.queue.addFailedJobs(999)
             #expect(try await test.queue.jobIDs().contains(oldest))
 
-            _ = try await test.queue.submit(spec(), items: [])
+            // It is the first to go, but there is no room for it without the oldest either.
+            let completed = try await test.queue.submit(spec(), items: [])
             #expect(await test.queue.wait { (try? $0.jobIDs().contains(oldest)) == false })
             #expect(await isIdle(test))
             #expect(try await test.queue.jobIDs().count == 1000)
+            #expect(try await !test.queue.jobIDs().contains(completed))
             #expect(try await test.queue.jobIDs().contains(second))
             #expect(try await scene.server.tree("to") == [".Y.cfmpart": .file(partial)])
             await #expect(throws: JournalError.unknownJob(oldest)) { try await test.queue.retryFailed(oldest) }
+            await test.queue.loseEngine()
+        }
+    }
+
+    @Test func completedJobsGoBeforeAnOlderFailedOne() async throws {
+        let scene = try await Scene(far: far)
+        try await withJournalDirectory { directory in
+            let test = try await open(directory, scene.sessions)
+            let failed = try await leaveFailed("one/X", of: scene, in: test)
+            var completed: [JobID] = []
+            for _ in 0..<1200 {
+                test.time.advance(by: .seconds(1))
+                completed.append(try await test.queue.submit(spec(), items: []))
+                #expect(await isIdle(test))
+            }
+            #expect(await test.queue.wait { (try? $0.jobIDs().count) == 1000 })
+            #expect(try await test.queue.jobIDs() == Set([failed] + completed.suffix(999)))
+            #expect(try await scene.server.tree("to") == [".X.cfmpart": .file(partial)])
+
+            scene.mode.update { $0 = .passes }
+            let retried = try await test.end(of: failed) { try await test.queue.retryFailed(failed) }
+            #expect(retried.state == .completed)
+            #expect(try await scene.server.tree("to") == ["X": .file(own)])
+            #expect(scene.recorded.calls(.openWrite).last?.mode == .resume(at: UInt64(partial.count)))
             await test.queue.loseEngine()
         }
     }
@@ -208,9 +250,12 @@ struct Unit_Transfer_RecoveryRetention: SchedulerFixtures {
             try await test.queue.cancel(oldest)
             #expect(await test.queue.wait { $0.runs.isEmpty })
             test.time.advance(by: .seconds(10))
-            for _ in 0..<1000 { _ = try await test.queue.submit(spec(), items: []) }
+            try await test.queue.addFailedJobs(1000)
+            let completed = try await test.queue.submit(spec(), items: [])
+            #expect(await test.queue.wait { (try? $0.jobIDs().contains(completed)) == false })
             for _ in 0..<1000 { await Task.yield() }
             #expect(try await test.queue.jobIDs().count == 1001)
+            #expect(try await test.queue.jobIDs().contains(oldest))
 
             // It leaves the memory of the queue, and now it goes.
             await test.setConnected(true, far)

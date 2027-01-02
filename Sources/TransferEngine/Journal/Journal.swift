@@ -423,15 +423,17 @@ package final class Journal {
         return due.first ?? (false, false)
     }
 
-    /// The jobs beyond the 1,000 that ended last. The caller deletes the partial data of their failed items, which
-    /// only the journal knows, and then calls `remove`.
+    /// The jobs beyond the 1,000 that are kept: first the completed ones, which nobody can retry, and of each kind those
+    /// that ended first. The caller deletes the partial data of their failed items, which only the journal knows, and
+    /// then calls `remove`.
     /// Without those with a renamed file that still has its temporary name: only its row knows the others.
     package func jobsOverLimit() throws -> [JobID] {
         try select(
             ["id"],
             """
             FROM jobs WHERE state IN (\(Self.terminalStates))
-            ORDER BY finished_at DESC, rowid DESC LIMIT -1 OFFSET \(Self.keptTerminalJobs)
+            ORDER BY state = '\(JobState.completed.rawValue)', finished_at DESC, rowid DESC
+            LIMIT -1 OFFSET \(Self.keptTerminalJobs)
             """
         ) { try $0.uuid("id") }.filter {
             try !items(of: $0, in: [.failed, .cancelled]).contains(where: \.holdsTemporaryName)
