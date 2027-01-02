@@ -14,7 +14,8 @@ import VFS
 
     private var prompts = PromptReader()
     private var showsPrompt = false
-    /// The last byte that the user has typed since a command began or ended.
+    /// The last byte that the user has typed for the shell since a command began. What is typed while one runs can be for
+    /// the shell too, which then shows it at the next prompt.
     private var lastTyped: UInt8?
     private var isAtPrompt = false
     public var onPrompt: (@MainActor (Bool) -> Void)?
@@ -90,7 +91,14 @@ import VFS
         terminal.performTextFinderAction(item)
     }
 
-    public func type(_ bytes: [UInt8]) { terminal.send(bytes) }
+    public func enter(_ line: [UInt8]) -> Bool {
+        guard isAtPrompt else { return false }
+        // In the C locale the line editor of bash takes a byte from 0x80 up for a key with Meta, but not in a paste.
+        let isPaste = modes?.bracketedPasteMode == true
+        guard isPaste || line.allSatisfy({ $0 < 0x80 }) else { return false }
+        terminal.send(isPaste ? Array("\u{1B}[200~".utf8) + line + Array("\u{1B}[201~\r".utf8) : line + [0x0D])
+        return true
+    }
 
     /// What the program prints.
     func show(_ output: ArraySlice<UInt8>) {
@@ -98,16 +106,24 @@ import VFS
         for mark in prompts.read(output) {
             showsPrompt = mark == .prompt
             // A shell can draw its prompt again while a line is half typed. After Return, ^C or ^D it is a new one.
-            if mark == .notPrompt || lastTyped.map([0x0D, 0x03, 0x04].contains) == true { lastTyped = nil }
-            tellPrompt()
+            if mark == .commandStart || lastTyped.map([0x0D, 0x03, 0x04].contains) == true { lastTyped = nil }
+            let wasAtPrompt = isAtPrompt
+            isAtPrompt = showsPrompt && lastTyped == nil
+            if isAtPrompt, !wasAtPrompt { onPrompt?(true) }
         }
     }
 
-    private func tellPrompt() {
-        let isAtPrompt = showsPrompt && lastTyped == nil
-        guard isAtPrompt != self.isAtPrompt else { return }
-        self.isAtPrompt = isAtPrompt
-        onPrompt?(isAtPrompt)
+    private var modes: TerminalInputStateSnapshot? {
+        // Without any text.
+        terminal.terminalContentSnapshot(region: .rows(0..<0))?.inputState
+    }
+
+    private func hasTyped(_ byte: UInt8) {
+        // In the alternate screen it is for `less`, `vim` and the like.
+        guard modes?.isAlternateBuffer != true else { return }
+        lastTyped = byte
+        isAtPrompt = false
+        onPrompt?(false)
     }
 
     // MARK: - The clipboard
@@ -117,8 +133,7 @@ import VFS
         let paste: @MainActor () -> Void = { [weak self] in
             guard let self, program != nil else { return }
             // SwiftTerm does not send it as something typed.
-            lastTyped = 0
-            tellPrompt()
+            hasTyped(0)
             terminal.pasteText(text)
         }
         // Each of the two ends a line for a shell.
@@ -139,8 +154,7 @@ import VFS
 /// SwiftTerm's view calls these on the main actor, also when its output comes from another thread.
 extension TerminalEmulator: TerminalViewDelegate {
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        lastTyped = data.last ?? lastTyped
-        tellPrompt()
+        if let byte = data.last { hasTyped(byte) }
         program?.write(data)
     }
 

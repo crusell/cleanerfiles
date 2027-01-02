@@ -24,9 +24,12 @@ import VFS
     func end() { ends += 1 }
     var onPrompt: (@MainActor (Bool) -> Void)?
     private(set) var typed: [String] = []
-    func type(_ bytes: [UInt8]) {
-        typed.append(String(decoding: bytes, as: UTF8.self))
+    var refuses = false
+    func enter(_ line: [UInt8]) -> Bool {
+        if refuses { return false }
+        typed.append(String(decoding: line, as: UTF8.self))
         onPrompt?(false)
+        return true
     }
     func exit(_ status: Int32) { onEnd?(status) }
 }
@@ -387,19 +390,32 @@ struct Unit_App_TerminalSessions {
         #expect(screen.typed.isEmpty)
         session.followsPane = true
         try await go("it's")
-        #expect(screen.typed == ["\u{15}cd '/it'\\''s'\r"])
+        #expect(screen.typed == ["cd '/it'\\''s'"])
 
         // While that runs, only the last folder counts.
         try await go("c")
         try await go("d")
         #expect(screen.typed.count == 1)
         screen.onPrompt?(true)
-        #expect(screen.typed.count == 2 && screen.typed.last == "\u{15}cd '/d'\r")
+        #expect(screen.typed.count == 2 && screen.typed.last == "cd '/d'")
+
+        // What the user types ends it, and a folder that waited.
+        try await go("x")
+        screen.onPrompt?(false)
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2)
 
         // A command of the user runs or is being typed: the folder is not caught up with.
-        screen.onPrompt?(true)
         screen.onPrompt?(false)
         try await go("e")
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2)
+
+        // Nor with one that the shell cannot be given.
+        screen.refuses = true
+        try await go("y")
+        try await go("z")
+        screen.refuses = false
         screen.onPrompt?(true)
         #expect(screen.typed.count == 2)
 
@@ -409,7 +425,7 @@ struct Unit_App_TerminalSessions {
         #expect(screen.typed.count == 2)
         test.window.activePane = .first
         await mainActorTurns()
-        #expect(screen.typed.count == 3 && screen.typed.last == "\u{15}cd '/e'\r")
+        #expect(screen.typed.count == 3 && screen.typed.last == "cd '/z'")
         screen.onPrompt?(true)
         try await go("a\nb")
         #expect(screen.typed.count == 3)

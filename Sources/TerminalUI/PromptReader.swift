@@ -1,6 +1,6 @@
 /// Finds in the output of a shell where it reports its prompts: OSC 133, as in `ESC ] 133 ; A BEL`.
 struct PromptReader {
-    enum Mark { case prompt, notPrompt }
+    enum Mark { case prompt, commandStart, commandEnd }
 
     private enum State { case text, escape, command }
 
@@ -41,7 +41,8 @@ struct PromptReader {
             // `k` names the kind, if it is not the first prompt of a command.
             let isFirst = fields.dropFirst(2).allSatisfy { !$0.starts(with: "k=".utf8) || $0.elementsEqual("k=i".utf8) }
             return isFirst ? .prompt : nil
-        case [UInt8(ascii: "C")], [UInt8(ascii: "D")]: return .notPrompt
+        case [UInt8(ascii: "C")]: return .commandStart
+        case [UInt8(ascii: "D")]: return .commandEnd
         default: return nil
         }
     }

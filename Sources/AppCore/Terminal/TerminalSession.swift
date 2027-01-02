@@ -8,11 +8,12 @@ import VFS
     func run(_ arguments: [[UInt8]], onEnd: @escaping @MainActor (Int32) -> Void) throws(VFSError)
     /// Hangs up. What the screen shows stays, and nothing can be typed any more.
     func end()
-    /// Called with true when the shell shows an empty prompt, and with false when that is over. Only a shell that reports
-    /// its prompts (shell integration) makes it known.
+    /// Called with true when the shell shows an empty prompt, and with false whenever something is typed. Only a shell
+    /// that reports its prompts (shell integration) makes the first known.
     var onPrompt: (@MainActor (Bool) -> Void)? { get set }
-    /// Gives the program what the user would type.
-    func type(_ bytes: [UInt8])
+    /// Types a line and Return at an empty prompt. Returns false, and types nothing, if the shell could take a byte of it
+    /// for a command of its line editor.
+    func enter(_ line: [UInt8]) -> Bool
 }
 
 /// One shell on a server, in the terminal panel of one window.
@@ -67,21 +68,17 @@ import VFS
     }
 
     private func promptChanged(to isAtPrompt: Bool) {
-        self.isAtPrompt = isAtPrompt
+        let folder = next
+        // What the user types ends it too.
+        (self.isAtPrompt, isMoving, next) = (isAtPrompt, false, nil)
         guard isAtPrompt else { return }
         hasShellIntegration = true
-        isMoving = false
-        if let folder = next {
-            next = nil
-            follow(to: folder)
-        }
+        if let folder { follow(to: folder) }
     }
 
     private func move(to folder: VFSPath) {
         guard let path = Self.shellPath(of: folder) else { return }
-        isMoving = true
-        // ^U first, for what was typed before the prompt came and the app cannot see.
-        screen.type([0x15] + Array("cd ".utf8) + Self.quoted(path, special: #"'\!"#) + [0x0D])
+        isMoving = screen.enter(Array("cd ".utf8) + Self.quoted(path, special: #"'\!"#))
     }
 
     /// What the server runs in place of the login shell: the same shell, in the folder. If it cannot go there, the shell

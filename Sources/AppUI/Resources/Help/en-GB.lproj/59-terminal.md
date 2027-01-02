@@ -23,6 +23,8 @@ With **Follow active pane**, the shell goes to each folder of its server that yo
 
 The checkbox is available when the shell reports its prompts (shell integration, OSC 133). Some shells do so by themselves, others need a line in their start-up file on the server.
 
+In bash before version 5.1 the shell does not follow into a folder whose path has letters such as å or é.
+
 ## When a session ends
 
 A session ends when its shell does, when the connection is lost, and when you close the window. The text stays, and you can still copy from it. **Reconnect** opens a new session in the same folder; programs that were running do not come back.

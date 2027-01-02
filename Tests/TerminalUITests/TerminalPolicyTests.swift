@@ -137,7 +137,7 @@ struct Unit_App_TerminalPolicy {
 
         /// A program that shows every byte it gets.
         func start() throws {
-            let script = "stty raw -echo; echo ready; exec cat -v"
+            let script = "stty raw -echo; echo ready; LC_ALL=C exec cat -v"
             try emulator.run(["/bin/sh", "-c", script].map { Array($0.utf8) }) { _ in }
         }
     }
@@ -300,35 +300,69 @@ struct Unit_App_TerminalPolicy {
             for start in stride(from: 0, to: output.count, by: size) {
                 marks += reader.read(output[start..<min(start + size, output.count)])
             }
-            #expect(marks == [.prompt, .notPrompt, .notPrompt, .prompt], "\(size)")
+            #expect(marks == [.prompt, .commandStart, .commandEnd, .prompt], "\(size)")
         }
     }
+
+    /// The beginning of a prompt, and the start and the end of a command.
+    private static let (prompt, start, end) = ("\u{1B}]133;A\u{7}$ ", "\u{1B}]133;C\u{7}", "\u{1B}]133;D\u{7}")
 
     @Test("The shell is at its prompt until something is typed, and again after the command")
     func prompt() {
         let test = Fixture()
         defer { test.close() }
         var told: [Bool] = []
+        func newly() -> [Bool] {
+            defer { told = [] }
+            return told
+        }
         test.emulator.onPrompt = { told.append($0) }
-        let prompt = "\u{1B}]133;A\u{7}$ "
+        func type(_ text: String) { test.emulator.terminal.send(txt: text) }
         test.show("$ ")
-        #expect(told.isEmpty)
-        test.show(prompt)
+        #expect(newly() == [])
         // What the terminal itself answers is not typed.
-        test.show("\u{1B}[6n\u{1B}[c")
-        #expect(told == [true])
-        test.emulator.terminal.send(txt: "l")
-        #expect(told == [true, false])
-        test.show(prompt)
-        #expect(told == [true, false], "Drawn again")
-        test.emulator.terminal.send(txt: "s\r")
-        test.show("\u{1B}]133;C\u{7}")
-        test.emulator.terminal.send(txt: "q")
-        test.show("\u{1B}]133;D\u{7}" + prompt)
-        #expect(told == [true, false, true])
+        test.show(Self.prompt + "\u{1B}[6n\u{1B}[c")
+        #expect(newly() == [true])
+        type("l")
+        test.show(Self.prompt)
+        #expect(newly() == [false], "Drawn again")
+        type("s\r")
+        test.show(Self.start + Self.end + Self.prompt)
+        #expect(newly() == [false, true])
+
+        // Typed for the next prompt while the command runs, and for the command itself.
+        type("x\r")
+        test.show(Self.start)
+        type("git")
+        test.show(Self.end + Self.prompt)
+        #expect(newly() == [false, false])
+        type("\u{3}")
+        test.show(Self.prompt)
+        #expect(newly() == [false, true])
+        type("less\r")
+        test.show(Self.start + "\u{1B}[?1049h")
+        type("q")
+        test.show("\u{1B}[?1049l" + Self.end + Self.prompt)
+        #expect(newly() == [false, true])
+
         // A shell that reports nothing but its prompts.
-        test.emulator.type(Array("cd 'a'\r".utf8))
-        test.show(prompt)
-        #expect(told == [true, false, true, false, true])
+        #expect(test.emulator.enter(Array("cd 'a'".utf8)) && !test.emulator.enter(Array("cd 'b'".utf8)))
+        test.show(Self.prompt)
+        #expect(newly() == [false, true])
+    }
+
+    @Test("A line is entered as a paste, or only if it is ASCII where the shell knows no paste")
+    func enter() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.show(Self.prompt)
+        #expect(!test.emulator.enter(Array("cd 'Å'".utf8)))
+        #expect(test.emulator.enter(Array("cd 'a'".utf8)))
+        try await until("The line") { test.text.contains("$ cd 'a'^M") }
+        test.show("\u{1B}[?2004h" + Self.prompt)
+        #expect(test.emulator.enter(Array("cd 'Å'".utf8)))
+        try await until("The paste") { test.text.contains("$ ^[[200~cd 'M-CM-^E'^[[201~^M") }
     }
 }

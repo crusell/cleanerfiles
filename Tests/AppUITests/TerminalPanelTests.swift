@@ -41,7 +41,7 @@ import VFS
     private(set) var finds = 0
     func find() { finds += 1 }
     var onPrompt: (@MainActor (Bool) -> Void)?
-    func type(_ bytes: [UInt8]) {}
+    func enter(_ line: [UInt8]) -> Bool { false }
     var typed: [String] { field.typed }
     func exit(_ status: Int32) { onEnd?(status) }
 }
