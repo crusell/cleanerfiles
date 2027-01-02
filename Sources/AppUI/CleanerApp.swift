@@ -52,23 +52,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var engine: AppEngine = AppEngine(
         settings: settings,
         listings: { [weak self] in self?.windows.openListings ?? [] },
-        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) })
+        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) }, editing: .workspace)
     private(set) lazy var windows: MainWindows = MainWindows(
         arguments: CommandLine.arguments,
         services: .system.reaching { [engine] in engine.fileSystem(of: $0) },
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
         defaults: .standard, settings: settings, transfers: engine.transfers, prompts: engine.prompts,
-        conflicts: engine.conflicts,
-        coordinator: engine.coordinator, previews: engine.previews, pasteboard: pasteboard, staging: .system
+        conflicts: engine.conflicts, coordinator: engine.coordinator, previews: engine.previews,
+        remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
     /// Lazy, so that a test that only names this class does not look at the pasteboard of the user.
     private lazy var pasteboard = PasteboardModel(SystemPasteboard(.general))
-    private lazy var quitGate: QuitGate = QuitGate(transfers: engine.transfers, engine: engine.jobs)
+    private lazy var quitGate: QuitGate = QuitGate(
+        transfers: engine.transfers, engine: engine.jobs, edits: engine.remoteEdits)
     private var quitPrompt: QuitPrompt?
+    private var remoteEditPrompt: RemoteEditPrompt?
     private var dockProgress: DockProgress?
     private var promptAttention: PromptAttention?
     /// Ordered out while the app waits to quit, front to back.
@@ -100,11 +102,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         quitGate.onHideWindows = { [weak self] in self?.hideWindows() }
         quitGate.onBringForward = { [weak self] in self?.showWindows() }
-        quitGate.beforeShutdown = { [previews = engine.previews] in await previews.end() }
+        quitGate.beforeShutdown = { [previews = engine.previews, edits = engine.remoteEdits] in
+            async let previewsEnd: Void = previews.end()
+            await edits?.end()
+            await previewsEnd
+        }
         quitGate.onEnding = { [prompts = engine.prompts] in prompts.cancelAll() }
         NSApplication.shared.servicesProvider = self
         promptAttention = PromptAttention(conflicts: engine.conflicts)
         quitPrompt = QuitPrompt(gate: quitGate)
+        if let edits = engine.remoteEdits { remoteEditPrompt = RemoteEditPrompt(edits: edits) }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(appDidQuit), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         dockProgress = DockProgress(transfers: engine.transfers)
         NotificationCenter.default.addObserver(
             self, selector: #selector(menuDidBeginTracking), name: NSMenu.didBeginTrackingNotification, object: nil)
@@ -117,6 +126,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter.
     func applicationDidBecomeActive(_ notification: Notification) { pasteboard.refresh() }
+
+    /// Another app, which can be an editor.
+    @objc private func appDidQuit(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        if let bundleID = app?.bundleIdentifier { engine.remoteEdits?.editorQuit(bundleID) }
+    }
 
     @objc private func menuDidBeginTracking(_ notification: Notification) { pasteboard.refresh() }
 

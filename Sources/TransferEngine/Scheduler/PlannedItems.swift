@@ -1,4 +1,5 @@
 import EngineProtocol
+import Foundation
 import VFS
 
 /// An item of an operation that is not expanded, as its submitter knows it.
@@ -30,7 +31,7 @@ package struct PlannedItem: Sendable, Equatable {
 extension JobSpec.Operation {
     /// The items of an operation on single entries (transfers.md section 6.7), which the spec alone determines. Nil
     /// for all others. Throws if a new name is impossible.
-    var plannedItems: [PlannedItem]? {
+    package var plannedItems: [PlannedItem]? {
         get throws {
             switch self {
             case .makeDirectory(let location):
@@ -48,10 +49,25 @@ extension JobSpec.Operation {
                         kind: .file, action: .rename, source: try directory.appending($0.from),
                         destination: try directory.appending($0.to))
                 }
-            case .copy, .move, .delete, .trash, .syncExecution, .fetchToCache, .uploadEditedFile:
+            case .uploadEditedFile(let cachedFile, let destination, _, _):
+                [
+                    PlannedItem(
+                        kind: .file, action: .copy,
+                        source: Location(fileSystem: .local, path: try VFSPath(filePath: cachedFile)),
+                        destination: destination)
+                ]
+            case .copy, .move, .delete, .trash, .syncExecution, .fetchToCache:
                 nil
             }
         }
+    }
+}
+
+extension VFSPath {
+    /// Throws if it is not absolute.
+    fileprivate init(filePath: String) throws {
+        guard filePath.hasPrefix("/") else { throw VFSError.nameInvalid(filePath) }
+        self = try VFSPath(components: filePath.utf8.split(separator: 0x2F).map { FileName(raw: Data($0)) })
     }
 }
 

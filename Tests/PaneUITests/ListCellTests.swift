@@ -234,7 +234,7 @@ struct Unit_App_ListCells {
         cell.reducesMotion = { false }
         var busy = content("a.txt", isName: true)
         busy.hasChevron = true
-        busy.isBusy = true
+        busy.accessory = .renaming
         cell.show(busy, metrics: metrics)
         let spinner = try #require(cell.subviews.first as? NSProgressIndicator)
         #expect(cell.subviews.count == 1)
@@ -256,7 +256,7 @@ struct Unit_App_ListCells {
         let cell = ListCellView(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         cell.reducesMotion = { true }
         var busy = content("a.txt", isName: true)
-        busy.isBusy = true
+        busy.accessory = .renaming
         cell.show(busy, metrics: metrics)
         #expect(cell.subviews.count == 1)
         #expect((cell.subviews.first as? NSImageView)?.image != nil)
@@ -264,7 +264,7 @@ struct Unit_App_ListCells {
         let item = IconItemView(frame: NSRect(x: 0, y: 0, width: 112, height: 112))
         item.reducesMotion = { true }
         item.show(
-            IconItemView.Content(name: "a.txt", icon: NSImage(), isDimmed: false, isBusy: true),
+            IconItemView.Content(name: "a.txt", icon: NSImage(), isDimmed: false, accessory: .renaming),
             metrics: IconMetrics(iconSize: 64, textSize: 13))
         #expect(item.subviews.count == 1)
         #expect((item.subviews.first as? NSImageView)?.image != nil)
@@ -278,13 +278,13 @@ struct Unit_App_ListCells {
         var content = IconItemView.Content(name: "a.txt", icon: NSImage(), isDimmed: false)
         item.show(content, metrics: sizes)
         #expect(item.subviews.isEmpty)
-        content.isBusy = true
+        content.accessory = .renaming
         item.show(content, metrics: sizes)
         let spinner = try #require(item.subviews.first as? NSProgressIndicator)
         #expect(item.bounds.contains(spinner.frame))
         #expect(spinner.frame.midX > item.bounds.midX && spinner.frame.maxY <= IconMetrics.padding + sizes.plateSize)
         #expect(item.accessibilityLabel() == "a.txt, Renaming")
-        content.isBusy = false
+        content.accessory = nil
         item.show(content, metrics: sizes)
         #expect(item.subviews.isEmpty)
         #expect(item.accessibilityLabel() == "a.txt")

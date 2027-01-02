@@ -67,14 +67,41 @@ struct SyncedFolders: Sendable {
     /// Makes the trees, syncs them and expects what the mode leaves on both sides, and nothing more to do.
     func expectSynced(_ trees: SeededTrees, _ mode: SyncSpec.Mode) async throws {
         try await build(trees)
-        let spec = spec(mode)
-        let items = try await execute(try await compare(spec))
+        let items = try await execute(try await compare(spec(mode)))
 
         #expect(items.filter { $0.state != .done }.map { "\(describe($0)): \($0.state) \($0.warnings)" } == [])
         let expected = trees.expected(mode)
         #expect(try await differences(source.held(), expected.source) == [], "source")
         #expect(try await differences(destination.held(), expected.destination) == [], "destination")
-        let again = try await compare(spec)
+        try await expectNothingToDo(mode)
+    }
+
+    /// A Mirror that copies, overwrites and deletes files without a date of their own, for a server that sets none.
+    func expectNewFilesMirrored() async throws {
+        func file(_ name: String, _ size: UInt64, seed: UInt64) -> TreeNode {
+            TreeNode(name, .file(size: size, seed: seed))
+        }
+        let nodes = [
+            file("new.txt", 300, seed: 1), file("changed.txt", 200, seed: 2),
+            TreeNode("folder", .directory([file("large", (1 << 20) + 1, seed: 3)])),
+        ]
+        try await TreeBuilder.build(nodes, in: source.root, on: source.side.files)
+        try await TreeBuilder.build(
+            [file("changed.txt", 100, seed: 4), file("gone.txt", 50, seed: 5)], in: destination.root,
+            on: destination.side.files)
+        let expected = try await source.held()
+        #expect(expected.count == 4)
+
+        let items = try await execute(try await compare(spec(.mirror)))
+
+        #expect(items.filter { $0.state != .done }.map { "\(describe($0)): \($0.state) \($0.warnings)" } == [])
+        #expect(try await differences(source.held(), expected) == [], "source")
+        #expect(try await differences(destination.held(), expected) == [], "destination")
+        try await expectNothingToDo(.mirror)
+    }
+
+    private func expectNothingToDo(_ mode: SyncSpec.Mode) async throws {
+        let again = try await compare(spec(mode))
         #expect(
             again.entries.filter { $0.action != .skip || $0.isConflict }.map {
                 "\(path($0.relativePath)): \($0.action) \($0.reason)"

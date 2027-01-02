@@ -16,6 +16,7 @@ extension WindowModel {
                 onOpen?()
             }
         case .quickLook: onQuickLook?()
+        case .editInExternalEditor: if let file = tab.selectedLocations.first { remoteEdits?.edit(file) }
         case .find:
             // The user can take the field out of the toolbar.
             if onFind?() != true { perform(.filterInPane) }
@@ -222,6 +223,20 @@ extension WindowModel {
             case .local: .enabled
             case .connection: previews == nil ? .disabled(.notAvailableYet) : .enabled
             case .archive: .disabled(.notAvailableYet)
+            }
+        case .editInExternalEditor:
+            switch tab.location.fileSystem {
+            case .local: return .disabled(.notOnServer)
+            case .archive: return .disabled(.notAvailableYet)
+            case .connection: break
+            }
+            guard remoteEdits != nil else { return .disabled(.notAvailableYet) }
+            if let reason = reasonOfServer { return .disabled(reason) }
+            // Not from the kind of the item, as for Open.
+            switch tab.selection.names.count {
+            case 0: return .disabled(.nothingSelected)
+            case 1: return .enabled
+            default: return .disabled(.severalSelected)
             }
         case .find:
             // Not a capability: the kind of location says whether Spotlight and LocalFS can reach the path. The type of

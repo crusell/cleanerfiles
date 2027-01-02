@@ -83,10 +83,11 @@ struct Unit_App_InlineRename {
         app.window.update()
         guard let row = app.row(of: item) else { return false }
         if let grid = app.fileView.content as? IconGrid {
-            return grid.iconItem(at: row)?.icon.content?.isBusy == true
+            return grid.iconItem(at: row)?.icon.content?.accessory == .renaming
         }
         let table = app.fileView.content as! FileTable
-        return (table.view(atColumn: 0, row: row, makeIfNecessary: true) as? ListCellView)?.content?.isBusy == true
+        return (table.view(atColumn: 0, row: row, makeIfNecessary: true) as? ListCellView)?.content?.accessory
+            == .renaming
     }
 
     enum Way: CaseIterable { case escape, otherTab, otherFolder, otherViewMode }

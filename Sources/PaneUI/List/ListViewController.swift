@@ -97,7 +97,7 @@ public final class ListViewController: FileViewController {
                 icon: isName ? icon(for: entry) : nil,
                 isName: isName, isDimmed: isName && (entry.isHidden || isCut), alignment: field.alignment,
                 hasChevron: isColumn && entry.isFolder, spokenText: isCut ? Self.spokenCut(entry.name.display) : nil,
-                isBusy: isName && isBusy(entry.name)),
+                accessory: isName ? accessory(of: entry) : nil),
             metrics: metrics)
     }
 

@@ -173,7 +173,7 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName, connection, isUnencrypted, isLimited) = withObservationTracking {
+        let (tab, location, summary, rootName, connection, isUnencrypted, isLimited, edits) = withObservationTracking {
             // What the bars show, and the view mode.
             _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
             let connection = folder.connection.map { _ in
@@ -181,7 +181,8 @@ public final class PaneViewController: NSViewController {
             }
             return (
                 folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], connection,
-                chrome.isUnencrypted(folder.tab.location.fileSystem), folder.tab.capabilities?.limited
+                chrome.isUnencrypted(folder.tab.location.fileSystem), folder.tab.capabilities?.limited,
+                self.edits(in: folder.tab.location)
             )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -198,10 +199,17 @@ public final class PaneViewController: NSViewController {
         if let isLimited { knownLimited = (location.fileSystem, isLimited) }
         pathBar.isLimited = knownLimited.map { $0.fileSystem == location.fileSystem && $0.isLimited } ?? false
         statusBar.summary = summary
+        statusBar.edits = edits
         showFileView(of: tab)
         dimFileView(for: summary.state)
         showBars()
         askForChrome(summary, of: tab, at: location)
+    }
+
+    private func edits(in location: Location) -> PaneEdits {
+        let sessions = folder.window.remoteEdits?.sessions(in: location) ?? []
+        return PaneEdits(
+            count: sessions.count, opening: sessions.first { $0.editor == nil }.map { VisibleName.isolated($0.name) })
     }
 
     private func showFileView(of tab: TabModel) {

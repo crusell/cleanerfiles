@@ -4144,6 +4144,279 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quit When Transfers Finish" } }
       }
     },
+    "remoteEdit.alert.cancel" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "remoteEdit.alert.cannotOpen.text" : {
+      "comment" : "The reason when nothing better is known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file could not be downloaded or opened." } }
+      }
+    },
+    "remoteEdit.alert.cannotOpen.title %@" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” could not be opened for editing" } }
+      }
+    },
+    "remoteEdit.alert.copyRemoved.text" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Changes since the last upload are lost, and editing has ended. Open the file again to go on." } }
+      }
+    },
+    "remoteEdit.alert.copyRemoved.title %@" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The local copy of “%@” was removed" } }
+      }
+    },
+    "remoteEdit.alert.discard" : {
+      "comment" : "Button: gives the changes up",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Discard" } }
+      }
+    },
+    "remoteEdit.alert.notUploaded.text" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "They are safe in the local copy. The server’s folder in CleanerFiles shows the reason." } }
+      }
+    },
+    "remoteEdit.alert.notUploaded.title %@" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Your changes to “%@” could not be uploaded" } }
+      }
+    },
+    "remoteEdit.alert.notUploaded.titleOfSeveral %lld" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Your changes to %lld file could not be uploaded" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Your changes to %lld files could not be uploaded" } }
+            }
+          }
+        }
+      }
+    },
+    "remoteEdit.alert.ok" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
+    "remoteEdit.alert.recovered.text" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles ended before they reached the server. They are safe in the local copy." } }
+      }
+    },
+    "remoteEdit.alert.recovered.title %@" : {
+      "comment" : "Alert about a file of a server that was edited: CleanerFiles ended before the upload, and has been opened again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Your changes to “%@” were not uploaded" } }
+      }
+    },
+    "remoteEdit.alert.unsent.text" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Changes that you discard are lost." } }
+      }
+    },
+    "remoteEdit.alert.unsent.title %@" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload your latest changes to “%@” before closing?" } }
+      }
+    },
+    "remoteEdit.alert.unsent.titleOfSeveral %lld" : {
+      "comment" : "Alert about a file of a server that was edited.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Upload your latest changes to %lld file before closing?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Upload your latest changes to %lld files before closing?" } }
+            }
+          }
+        }
+      }
+    },
+    "remoteEdit.alert.upload" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload" } }
+      }
+    },
+    "remoteEdit.conflict %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” changed on the server since you opened it. Your saved changes aren’t uploaded yet." } }
+      }
+    },
+    "remoteEdit.conflict %@ %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: the file and when it was changed on the server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%1$@” changed on the server since you opened it (%2$@). Your saved changes aren’t uploaded yet." } }
+      }
+    },
+    "remoteEdit.conflict.deleted %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” is no longer on the server. Your saved changes aren’t uploaded yet." } }
+      }
+    },
+    "remoteEdit.discardFailed %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: put after the text of a conflict. The reason is a sentence.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file of the server could not be downloaded: %@" } }
+      }
+    },
+    "remoteEdit.discardMine" : {
+      "comment" : "Button: the changes on this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Discard Mine" } }
+      }
+    },
+    "remoteEdit.failed %@ %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor. The reason is a sentence.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload of “%1$@” failed: %2$@ Your edits are safe in the local copy." } }
+      }
+    },
+    "remoteEdit.hide" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: the opposite of Show.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide" } }
+      }
+    },
+    "remoteEdit.notUploaded %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Your changes to “%@” are not uploaded. They are safe in the local copy." } }
+      }
+    },
+    "remoteEdit.offline %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload of “%@” failed: the connection is lost. Your edits are safe in the local copy. Will retry when reconnected." } }
+      }
+    },
+    "remoteEdit.overwrite" : {
+      "comment" : "Button: the file on the server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Overwrite" } }
+      }
+    },
+    "remoteEdit.retryNow" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry Now" } }
+      }
+    },
+    "remoteEdit.several %lld" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld file is being edited" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld files are being edited" } }
+            }
+          }
+        }
+      }
+    },
+    "remoteEdit.show" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: shows one line for each file.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show" } }
+      }
+    },
+    "remoteEdit.showLocalCopy" : {
+      "comment" : "Button: shows the file in Finder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Local Copy" } }
+      }
+    },
+    "remoteEdit.stopEditing" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stop Editing" } }
+      }
+    },
+    "remoteEdit.uploadNow" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload Now" } }
+      }
+    },
+    "remoteEdit.uploading %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Uploading “%@”…" } }
+      }
+    },
+    "remoteEdit.uploading %@ %@ %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: the file, and the size that is uploaded of the whole.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Uploading “%1$@”… %2$@ of %3$@" } }
+      }
+    },
+    "remoteEdit.watching %@ %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: the file and the app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%1$@” is open in %2$@. Saved changes upload automatically." } }
+      }
+    },
+    "remoteEdit.watching %@ %@ %@" : {
+      "comment" : "Banner of a pane about a file of a server that is open in an editor: the file, the app and the time of the last upload.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%1$@” is open in %2$@. Saved changes upload automatically · last upload %3$@" } }
+      }
+    },
     "search.done" : {
       "comment" : "Button of the search bar that ends the search.",
       "extractionState" : "manual",

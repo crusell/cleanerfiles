@@ -366,9 +366,12 @@ public struct ConflictResolution: Codable, Sendable, Equatable {
 public struct CachedFile: Codable, Sendable, Equatable {
     public var path: String
     public var snapshot: Snapshot
+    /// An edit copy from before, with changes that the server does not have.
+    public var hasUnsentChanges: Bool
 
-    public init(path: String, snapshot: Snapshot) {
+    public init(path: String, snapshot: Snapshot, hasUnsentChanges: Bool = false) {
         self.path = path
         self.snapshot = snapshot
+        self.hasUnsentChanges = hasUnsentChanges
     }
 }

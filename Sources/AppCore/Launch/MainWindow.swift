@@ -195,6 +195,7 @@ public final class MainWindows {
     private let coordinator: PromptCoordinator?
     private let remote: RemoteConnections?
     private let previews: QuickLookCache?
+    private let remoteEdits: RemoteEditRegistry?
     private let pasteboard: PasteboardModel
     private let staging: DropStaging?
     private let springClock: any Clock<Duration>
@@ -237,6 +238,7 @@ public final class MainWindows {
         settings: SettingsModel? = nil, transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil,
         conflicts: ConflictModel? = nil,
         coordinator: PromptCoordinator? = nil, previews: QuickLookCache? = nil,
+        remoteEdits: RemoteEditRegistry? = nil,
         pasteboard: PasteboardModel = PasteboardModel(),
         staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(),
         openFile: @escaping @MainActor (URL) -> Void
@@ -256,10 +258,12 @@ public final class MainWindows {
         self.conflicts = conflicts
         self.coordinator = coordinator
         self.previews = previews
+        self.remoteEdits = remoteEdits
         self.pasteboard = pasteboard
         self.staging = staging
         self.springClock = springClock
         self.openFile = openFile
+        if let remoteEdits { remote?.beforeDisconnect = { await remoteEdits.endAll(on: $0) } }
         // The sidebar has the app's one connection library open.
         coordinator?.certificatePins = sidebar
         coordinator?.acknowledgements = sidebar
@@ -291,6 +295,7 @@ public final class MainWindows {
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, remote: remote, openFile: openFile)
         window.model.prepared = prepared
         window.model.previews = previews
+        window.model.remoteEdits = remoteEdits
         window.model.isInOpenTab = { [weak self] id in
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }

@@ -95,7 +95,9 @@ final class Unit_App_QuickLookCache {
     private func isReady(_ path: String) -> Bool { cache.state == .ready(URL(filePath: path)) }
 
     private var removed: [Location] {
-        engine.requests.compactMap { if case .removeFromCache(let file) = $0 { file } else { nil } }
+        engine.requests.compactMap {
+            if case .removeFromCache(let file, .preview, discardingChanges: false) = $0 { file } else { nil }
+        }
     }
 
     @Test("A fetch starts 150 ms after the selection has settled")
@@ -217,7 +219,7 @@ final class Unit_App_QuickLookCache {
         for file in removed {
             try await engine.settle()
             #expect(fetches.count == 2, "The engine still removes the files")
-            try await engine.next(.removeFromCache(file)).reply(.done)
+            try await engine.next(.removeFromCache(file, purpose: .preview, discardingChanges: false)).reply(.done)
         }
         #expect(Set(removed) == [item("a").location, item("b").location])
         try await until { fetches.count == 3 }

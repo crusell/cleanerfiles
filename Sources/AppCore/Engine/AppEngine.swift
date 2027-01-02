@@ -15,6 +15,8 @@ import VFS
     public let prompts: PromptQueue
     public let conflicts: ConflictModel
     public let previews: QuickLookCache
+    /// nil for a test that edits nothing.
+    public let remoteEdits: RemoteEditRegistry?
     private let router: EngineEventRouter
     private let updates: AsyncStream<EngineUpdate>
     /// nil for a test that reaches no folder of a connection.
@@ -30,14 +32,15 @@ import VFS
     public convenience init(
         settings: SettingsModel,
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
-        directoriesChanged: @escaping ([Location]) -> Void
+        directoriesChanged: @escaping ([Location]) -> Void, editing: RemoteEditSystem
     ) {
         let coordinator = PromptCoordinator(
             prompts: PromptQueue(), connections: ConnectionStates(), credentials: CredentialStore())
         let client = EngineClient(hello: .ofApp(settings.engine), handler: coordinator)
         self.init(
             jobs: JobEngine(client), updates: client.updates, coordinator: coordinator, listings: listings,
-            directoriesChanged: directoriesChanged, fileSystems: Self.fileSystems(of: client), settings: settings)
+            directoriesChanged: directoriesChanged, fileSystems: Self.fileSystems(of: client), editing: editing,
+            settings: settings)
     }
 
     /// For tests. The coordinator is the one that answers the engine behind `jobs`.
@@ -45,7 +48,8 @@ import VFS
         jobs: JobEngine, updates: AsyncStream<EngineUpdate>, coordinator: PromptCoordinator,
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
         directoriesChanged: @escaping ([Location]) -> Void,
-        fileSystems: (@Sendable (ConnectionID) -> any FileSystem)? = nil, settings: SettingsModel = SettingsModel()
+        fileSystems: (@Sendable (ConnectionID) -> any FileSystem)? = nil, editing: RemoteEditSystem? = nil,
+        settings: SettingsModel = SettingsModel()
     ) {
         self.settings = settings
         sentSettings = settings.engine
@@ -60,6 +64,18 @@ import VFS
         prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
         previews = QuickLookCache(engine: jobs, connections: coordinator.connections, settings: settings)
+        if let editing, let fileSystems {
+            remoteEdits = RemoteEditRegistry(
+                engine: jobs, transfers: transfers, connections: coordinator.connections, system: editing,
+                stat: { file, followsLinks in
+                    guard let connection = file.fileSystem.connectionID else {
+                        throw VFSError.unsupported(operation: "edit")
+                    }
+                    return try await fileSystems(connection).stat(file.path, followSymlinks: followsLinks)
+                }, store: Hello.cacheDirectory.appending(path: "Remote/edit-sessions.json"))
+        } else {
+            remoteEdits = nil
+        }
         router = EngineEventRouter(connections: coordinator.connections, listings: listings)
         router.jobs = transfers
         router.certificatePins = coordinator
@@ -89,7 +105,10 @@ import VFS
                 if case .status(let status) = update { transfers.engineChanged(to: status) }
             }
         }
-        Task { [transfers] in await transfers.load() }
+        Task { [transfers, remoteEdits] in
+            await transfers.load()
+            await remoteEdits?.restore()
+        }
         followSettings()
     }
 
@@ -128,13 +147,17 @@ import VFS
 
 extension Hello {
     /// The paths have no slash at the end. Computing them creates nothing.
+    private static var supportDirectory: URL { ConnectionLibrary.defaultDirectory.deletingLastPathComponent() }
+
+    /// The folder in Caches has the same name as that in Application Support (architecture.md section 1.1).
+    fileprivate static var cacheDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appending(path: supportDirectory.lastPathComponent)
+    }
+
     fileprivate static func ofApp(_ settings: EngineSettings) -> Hello {
-        let support = ConnectionLibrary.defaultDirectory.deletingLastPathComponent()
-        // The folder in Caches has the same name (architecture.md section 1.1).
-        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appending(path: support.lastPathComponent)
-        return Hello(
-            sshAuthSock: ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], supportDirectory: support.path,
-            cacheDirectory: cache.path, settings: settings)
+        Hello(
+            sshAuthSock: ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], supportDirectory: supportDirectory.path,
+            cacheDirectory: cacheDirectory.path, settings: settings)
     }
 }
