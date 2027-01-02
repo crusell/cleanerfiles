@@ -6,7 +6,7 @@ struct PromptReader {
 
     private var state = State.text
     private var command: [UInt8] = []
-    /// Longer ones are of no interest.
+    /// What follows is of no interest: fish adds the whole command to its `C`.
     private static let limit = 256
 
     mutating func read(_ bytes: ArraySlice<UInt8>) -> [Mark] {
@@ -27,7 +27,7 @@ struct PromptReader {
                 if let mark = Self.mark(of: command) { marks.append(mark) }
                 state = byte == 0x1B ? .escape : .text
             case (.command, 0x18), (.command, 0x1A): state = .text
-            case (.command, _): if command.count <= Self.limit { command.append(byte) }
+            case (.command, _): if command.count < Self.limit { command.append(byte) }
             }
         }
         return marks
@@ -35,7 +35,7 @@ struct PromptReader {
 
     private static func mark(of command: [UInt8]) -> Mark? {
         let fields = command.split(separator: UInt8(ascii: ";"), omittingEmptySubsequences: false)
-        guard command.count <= limit, fields.count > 1, fields[0].elementsEqual("133".utf8) else { return nil }
+        guard fields.count > 1, fields[0].elementsEqual("133".utf8) else { return nil }
         switch fields[1] {
         case [UInt8(ascii: "A")]:
             // `k` names the kind, if it is not the first prompt of a command.

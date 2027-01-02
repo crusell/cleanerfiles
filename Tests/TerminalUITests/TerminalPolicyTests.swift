@@ -293,14 +293,16 @@ struct Unit_App_TerminalPolicy {
     func marks() {
         let output = Array(
             ("text \u{1B}[31m\u{1B}]0;133;A\u{7}\u{1B}]133;A\u{7}$ \u{1B}]133;B\u{7}ls\r\n\u{1B}]133;C;cmd=ls\u{1B}\\"
-                + "\u{1B}]133;D;0\u{1B}\\\u{1B}]133;A;k=s\u{7}\u{1B}]133;A;k=i;aid=1\u{1B}\\\u{1B}]133\u{7}").utf8)
+                + "\u{1B}]133;D;0\u{1B}\\\u{1B}]133;A;k=s\u{7}\u{1B}]133;A;k=i;aid=1\u{1B}\\\u{1B}]133\u{7}"
+                // fish reports the whole command.
+                + "\u{1B}]133;C;cmdline_url=\(String(repeating: "x", count: 5_000))\u{7}").utf8)
         for size in [1, 2, 7, output.count] {
             var reader = PromptReader()
             var marks: [PromptReader.Mark] = []
             for start in stride(from: 0, to: output.count, by: size) {
                 marks += reader.read(output[start..<min(start + size, output.count)])
             }
-            #expect(marks == [.prompt, .commandStart, .commandEnd, .prompt], "\(size)")
+            #expect(marks == [.prompt, .commandStart, .commandEnd, .prompt, .commandStart], "\(size)")
         }
     }
 
@@ -345,10 +347,89 @@ struct Unit_App_TerminalPolicy {
         test.show("\u{1B}[?1049l" + Self.end + Self.prompt)
         #expect(newly() == [false, true])
 
-        // A shell that reports nothing but its prompts.
         #expect(test.emulator.enter(Array("cd 'a'".utf8)) && !test.emulator.enter(Array("cd 'b'".utf8)))
-        test.show(Self.prompt)
+        test.show(Self.start + Self.end + Self.prompt)
         #expect(newly() == [false, true])
+    }
+
+    @Test("A prompt that is drawn again under a half-typed line is no new one")
+    func promptDrawnAgain() {
+        let test = Fixture()
+        defer { test.close() }
+        var isAtPrompt = false
+        test.emulator.onPrompt = { isAtPrompt = $0 }
+        func type(_ text: String) { test.emulator.terminal.send(txt: text) }
+        func comesBack(after key: String) -> Bool {
+            type(key)
+            test.show(Self.prompt)
+            return isAtPrompt
+        }
+        // A shell that reports nothing but its prompts: Return is all there is to go by.
+        #expect(comesBack(after: "\u{4}") && test.emulator.enter(Array("cd 'a'".utf8)) && comesBack(after: ""))
+        type("gi")
+        #expect(!comesBack(after: "\u{4}"), "^D lists what the line could become")
+        #expect(comesBack(after: "\r"))
+        type("gi")
+        #expect(comesBack(after: "\u{3}"))
+
+        // One that reports its commands.
+        type("ls\r")
+        test.show(Self.start + Self.end + Self.prompt)
+        #expect(isAtPrompt)
+        type("for x in a")
+        #expect(!comesBack(after: "\r"), "The command goes on")
+        type("end\r")
+        test.show(Self.start + Self.end + Self.prompt)
+        #expect(isAtPrompt)
+        #expect(comesBack(after: "\r"), "An empty line is no command")
+
+        // Typed between Return and the report that the command runs.
+        type("ls\rgi")
+        test.show(Self.start + Self.end + Self.prompt)
+        #expect(!isAtPrompt)
+        #expect(comesBack(after: "\u{3}"))
+    }
+
+    @Test("^C and ^D are known in the keyboard protocol of Kitty too")
+    func kittyKeys() {
+        let test = Fixture()
+        defer { test.close() }
+        var isAtPrompt = false
+        test.emulator.onPrompt = { isAtPrompt = $0 }
+        func comesBack(after keys: String...) -> Bool {
+            for key in keys { test.emulator.terminal.send(txt: key) }
+            test.show(Self.prompt)
+            return isAtPrompt
+        }
+        #expect(comesBack(after: "gi", "\u{1B}[99;5u"))
+        #expect(comesBack(after: "\u{1B}[100;5u"))
+        #expect(!comesBack(after: "gi", "\u{1B}[100;5u"))
+        // With caps lock, and on a Cyrillic keyboard.
+        #expect(comesBack(after: "\u{1B}[99;69u"))
+        #expect(comesBack(after: "gi", "\u{1B}[1089::99;5u"))
+        // Option and c, and Control and another key.
+        #expect(!comesBack(after: "\u{1B}[99;3u"))
+        #expect(comesBack(after: "\u{3}"))
+        #expect(!comesBack(after: "\u{1B}[97;5u"))
+    }
+
+    @Test("A prompt is told of again when the shell takes a paste only after it")
+    func pasteAfterPrompt() {
+        let test = Fixture()
+        defer { test.close() }
+        var told: [Bool] = []
+        test.emulator.onPrompt = { told.append($0) }
+        // zsh turns the mode on when it has drawn its prompt.
+        test.show(Self.prompt)
+        test.show("\u{1B}[?2004h")
+        #expect(told == [true, true] && test.emulator.enter(Array("cd 'Å'".utf8)))
+        test.show("\u{1B}[?2004l" + Self.start + Self.end + Self.prompt + "\u{1B}[?2004h")
+        test.show("more")
+        #expect(told == [true, true, false, true])
+        test.emulator.terminal.send(txt: "l")
+        test.show("\u{1B}[?2004l")
+        test.show("\u{1B}[?2004h")
+        #expect(told == [true, true, false, true, false])
     }
 
     @Test("A line is entered as a paste, or only if it is ASCII where the shell knows no paste")

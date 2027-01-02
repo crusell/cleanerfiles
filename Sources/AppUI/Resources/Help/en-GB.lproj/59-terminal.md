@@ -21,7 +21,9 @@ Programs on the server can never read the clipboard of your Mac. They can put te
 
 With **Follow active pane**, the shell goes to each folder of its server that you open in the active pane. It does so only while it waits for a command and you have not begun to type one.
 
-The checkbox is available when the shell reports its prompts (shell integration, OSC 133). Some shells do so by themselves, others need a line in their start-up file on the server.
+The checkbox is available when the shell reports its prompts (shell integration, OSC 133). CleanerFiles sets this up for bash when it opens the session, without changing a file on the server. fish 4 does it by itself. Others, such as zsh, need a line in their start-up file on the server.
+
+If a start-up file of bash replaces `PROMPT_COMMAND`, the checkbox stays unavailable. Let the file add to it instead: `PROMPT_COMMAND="my_command; $PROMPT_COMMAND"`.
 
 In bash before version 5.1 the shell does not follow into a folder whose path has letters such as å or é.
 

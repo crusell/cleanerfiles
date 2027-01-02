@@ -411,28 +411,37 @@ struct Unit_App_TerminalSessions {
         screen.onPrompt?(true)
         #expect(screen.typed.count == 2)
 
-        // Nor with one that the shell cannot be given.
+        // One that the shell cannot take yet waits at this prompt, the last of them, and not for the next one.
+        screen.refuses = true
+        try await go("y")
+        screen.onPrompt?(false)
+        screen.onPrompt?(true)
+        screen.refuses = false
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 2)
         screen.refuses = true
         try await go("y")
         try await go("z")
         screen.refuses = false
         screen.onPrompt?(true)
-        #expect(screen.typed.count == 2)
+        #expect(screen.typed.count == 3 && screen.typed.last == "cd '/z'")
+        screen.onPrompt?(true)
+        #expect(screen.typed.count == 3)
 
         // Not to a folder on the Mac, nor to one whose name no shell gets.
         test.window.activePane = .second
         await mainActorTurns()
-        #expect(screen.typed.count == 2)
+        #expect(screen.typed.count == 3)
         test.window.activePane = .first
         await mainActorTurns()
-        #expect(screen.typed.count == 3 && screen.typed.last == "cd '/z'")
+        #expect(screen.typed.count == 4 && screen.typed.last == "cd '/z'")
         screen.onPrompt?(true)
         try await go("a\nb")
-        #expect(screen.typed.count == 3)
+        #expect(screen.typed.count == 4)
 
         screen.exit(0)
         try await go("f")
-        #expect(screen.typed.count == 3)
+        #expect(screen.typed.count == 4)
         try await test.engineHearsOfTheEnd()
     }
 

@@ -13,11 +13,10 @@ import VFS
     private let confirmPaste: ConfirmPaste
 
     private var prompts = PromptReader()
-    private var showsPrompt = false
-    /// The last byte that the user has typed for the shell since a command began. What is typed while one runs can be for
-    /// the shell too, which then shows it at the next prompt.
-    private var lastTyped: UInt8?
+    private var line = TypedLine()
     private var isAtPrompt = false
+    /// What was known of it when `onPrompt` last told of the prompt.
+    private var promptTakesPaste = false
     public var onPrompt: (@MainActor (Bool) -> Void)?
 
     /// Asks the user about a text of more than one line, over the window, and calls back if it may be pasted.
@@ -94,7 +93,7 @@ import VFS
     public func enter(_ line: [UInt8]) -> Bool {
         guard isAtPrompt else { return false }
         // In the C locale the line editor of bash takes a byte from 0x80 up for a key with Meta, but not in a paste.
-        let isPaste = modes?.bracketedPasteMode == true
+        let isPaste = takesPaste
         guard isPaste || line.allSatisfy({ $0 < 0x80 }) else { return false }
         terminal.send(isPaste ? Array("\u{1B}[200~".utf8) + line + Array("\u{1B}[201~\r".utf8) : line + [0x0D])
         return true
@@ -103,13 +102,20 @@ import VFS
     /// What the program prints.
     func show(_ output: ArraySlice<UInt8>) {
         terminal.feed(byteArray: output)
+        let wasRefusingPaste = isAtPrompt && !promptTakesPaste
         for mark in prompts.read(output) {
-            showsPrompt = mark == .prompt
-            // A shell can draw its prompt again while a line is half typed. After Return, ^C or ^D it is a new one.
-            if mark == .commandStart || lastTyped.map([0x0D, 0x03, 0x04].contains) == true { lastTyped = nil }
+            if mark == .commandStart { line.commandStarts() }
             let wasAtPrompt = isAtPrompt
-            isAtPrompt = showsPrompt && lastTyped == nil
-            if isAtPrompt, !wasAtPrompt { onPrompt?(true) }
+            isAtPrompt = mark == .prompt && line.isEmpty
+            if isAtPrompt, !wasAtPrompt {
+                promptTakesPaste = takesPaste
+                onPrompt?(true)
+            }
+        }
+        // zsh turns it on only when it has drawn the prompt. A line that it could not take before can be entered now.
+        if wasRefusingPaste, isAtPrompt, !promptTakesPaste, takesPaste {
+            promptTakesPaste = true
+            onPrompt?(true)
         }
     }
 
@@ -118,10 +124,12 @@ import VFS
         terminal.terminalContentSnapshot(region: .rows(0..<0))?.inputState
     }
 
-    private func hasTyped(_ byte: UInt8) {
+    private var takesPaste: Bool { modes?.bracketedPasteMode == true }
+
+    private func hasTyped(_ bytes: ArraySlice<UInt8>) {
         // In the alternate screen it is for `less`, `vim` and the like.
         guard modes?.isAlternateBuffer != true else { return }
-        lastTyped = byte
+        line.type(bytes)
         isAtPrompt = false
         onPrompt?(false)
     }
@@ -133,7 +141,7 @@ import VFS
         let paste: @MainActor () -> Void = { [weak self] in
             guard let self, program != nil else { return }
             // SwiftTerm does not send it as something typed.
-            hasTyped(0)
+            hasTyped(takesPaste ? [0] : Array(text.utf8)[...])
             terminal.pasteText(text)
         }
         // Each of the two ends a line for a shell.
@@ -154,7 +162,7 @@ import VFS
 /// SwiftTerm's view calls these on the main actor, also when its output comes from another thread.
 extension TerminalEmulator: TerminalViewDelegate {
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        if let byte = data.last { hasTyped(byte) }
+        if !data.isEmpty { hasTyped(data) }
         program?.write(data)
     }
 

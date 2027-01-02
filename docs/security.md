@@ -631,6 +631,8 @@ A debug engine has one more difference: if the folder `debug-home` exists in the
 | Terminal: a server writes the clipboard by escape sequence | Off | Yes, in Settings (product owner, 2027-01-02) |
 | Terminal: a server reads the clipboard by escape sequence, inline images | Off. SwiftTerm 1.99.6 still decodes a sixel image, up to its fixed limits of 64 MiB of input and 64 MiB of pixels, and then drops it | No: the clipboard can hold passwords |
 | Terminal: pasting text that contains a newline | Asks for confirmation | Yes |
+| Terminal: what the app runs on the server | `cd` to the folder of the pane and the login shell. bash also gets fixed code of ours in its environment, with the quoted folder, which goes there again after the login files and lets the prompt report itself ([ui.md](ui.md) section 9.7). No file is written, and no control character gets in (section 4.2) | No |
+| Terminal: the shell follows the active pane | Off; it then types `cd` and the quoted folder at an empty prompt | Yes, per session |
 | Logging of hosts, users, paths | Hashed in the system log | No |
 | Telemetry, system profiling in the update check | None | No |
 | Automatic update checks | Off until the user answers Sparkle's question on the second launch; then daily if allowed | Yes, in Settings (General) and in Sparkle's prompt |
