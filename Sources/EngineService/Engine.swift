@@ -22,23 +22,32 @@ final class Engine: Sendable {
     private final class Greeting: Sendable {
         let hello = Mutex<Hello?>(nil)
         let knownHosts = Mutex<KnownHostsStore?>(nil)
+        let cache = Mutex<FileCache?>(nil)
     }
 
+    let clock: EngineClock
     let backends: BackendRegistry
     let pools: ConnectionPools
     let jobs: JobHost
+    let plans = SyncPlanStore()
     private let greeting = Greeting()
 
     /// `runtimeDirectory` is the one of `RuntimeDirectory`. Without it no backend can start `ssh`.
     init(
         backends: BackendRegistry = BackendRegistry(), clock: EngineClock = .system, runtimeDirectory: String? = nil
     ) {
+        self.clock = clock
         self.backends = backends
         pools = ConnectionPools(
             clock: clock, localFileSystem: { try backends.fileSystem(.local) },
             makeLink: { [greeting] spec, certificatePin in
                 let ssh = runtimeDirectory.flatMap { Self.sshSettings(greeting, runtimeDirectory: $0) }
-                return try backends.makeLink(for: spec, BackendContext(certificatePin: certificatePin, ssh: ssh))
+                var context = BackendContext(certificatePin: certificatePin, ssh: ssh)
+                if let hello = greeting.hello.withLock({ $0 }) {
+                    // Zero would send without a pause.
+                    context.keepAlive = .seconds(max(1, hello.settings.keepAliveSeconds))
+                }
+                return try backends.makeLink(for: spec, context)
             })
         jobs = JobHost(
             sessions: pools, clock: clock, activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })
@@ -56,6 +65,10 @@ final class Engine: Sendable {
     /// sessions, because it makes all edits of the file (security.md section 6.3).
     var knownHosts: KnownHostsStore? { greeting.knownHosts.withLock { $0 } }
 
+    /// In the cache folder of `hello`. nil before the first `hello`. One for all sessions, because it knows who is at work
+    /// on a file.
+    var cache: FileCache? { greeting.cache.withLock { $0 } }
+
     func makeSession(transport: any EngineTransport) -> EngineSession {
         EngineSession(engine: self, transport: transport)
     }
@@ -64,6 +77,12 @@ final class Engine: Sendable {
         greeting.hello.withLock { $0 = hello }
         let path = "\(hello.supportDirectory)/known_hosts"
         greeting.knownHosts.withLock { if $0?.path != path { $0 = KnownHostsStore(path: path) } }
+        greeting.cache.withLock { cache in
+            guard cache?.directory != hello.cacheDirectory else { return }
+            let new = FileCache(directory: hello.cacheDirectory, clock: clock)
+            cache = new
+            Task { await new.cleanUp() }
+        }
     }
 
     func store(_ settings: EngineSettings) {
@@ -77,6 +96,44 @@ final class Engine: Sendable {
     func fileSystem(_ id: FileSystemID) async throws -> any FileSystem {
         if case .connection(let connection) = id, !backends.has(id) { return try await pools.fileSystem(connection) }
         return try backends.fileSystem(id)
+    }
+
+    /// The file system for a comparison whose last one has lost its connection. Waits while the connection comes back by
+    /// itself, and connects again one that was disconnected as idle. Throws when that is given up, and `connectionLost`
+    /// when the user has disconnected.
+    func fileSystemAfterLoss(_ id: FileSystemID) async throws -> any FileSystem {
+        if case .connection(let connection) = id, !backends.has(id) {
+            return try await pools.fileSystemAfterLoss(connection)
+        }
+        return try backends.fileSystem(id)
+    }
+
+    /// Runs as the job `id`, unless the cache has the file as it is on the server now.
+    func fetchToCache(_ location: Location, for purpose: CachePurpose, as id: JobID) async throws -> CachedFile {
+        guard let cache, let hello else { throw VFSError.unsupported(operation: "fetchToCache") }
+        let spec = JobSpec(
+            operation: .fetchToCache(source: location, purpose: purpose), conflictPolicy: .overwrite,
+            origin: purpose == .edit ? .remoteEdit : .preview, showInQueue: purpose != .preview)
+        do {
+            return try await cache.fetch(location, for: purpose, cap: hello.settings.cacheSizeLimit) {
+                try await self.fileSystem(location.fileSystem).stat(location.path, followSymlinks: true)
+            } download: { [jobs] item in
+                try await jobs.download(item, spec, as: id)
+            }
+        } catch let error as CacheUnavailable {
+            jobs.report(.cacheUnavailable(error.error))
+            throw error.error
+        }
+    }
+
+    /// The host aliases of the user's `ssh` configuration (protocols.md section 3.4). `@concurrent`, because it reads
+    /// files.
+    @concurrent
+    func sshConfigHosts() async throws -> [String] {
+        guard let hello, let account = Self.account else {
+            throw VFSError.unsupported(operation: "listSSHConfigHosts")
+        }
+        return SSHConfigHosts.aliases(homeDirectory: Self.homeDirectory(for: hello, account: account.home))
     }
 
     /// For the exit of the engine: the queue ends, and then the connections. Returns at once, and has the rules of
@@ -96,18 +153,24 @@ final class Engine: Sendable {
         guard let hello = greeting.hello.withLock({ $0 }), let knownHosts = greeting.knownHosts.withLock({ $0 }),
             let account
         else { return nil }
-        #if DEBUG
-            // For tests: the configuration of `ssh` then names no file of the user. This runs on the queue of the pools.
-            var isFolder: ObjCBool = false
-            let debugHome = "\(hello.supportDirectory)/debug-home"
-            let hasDebugHome = FileManager.default.fileExists(atPath: debugHome, isDirectory: &isFolder)
-            let home = hasDebugHome && isFolder.boolValue ? debugHome : account.home
-        #else
-            let home = account.home
-        #endif
+        // This runs on the queue of the pools.
+        let home = homeDirectory(for: hello, account: account.home)
         return SSHTransportSettings(
             runtimeDirectory: runtimeDirectory, knownHosts: knownHosts, homeDirectory: home,
             userName: account.name, authSocket: hello.sshAuthSock, askpassPath: askpassPath)
+    }
+
+    /// The home folder whose `.ssh` the engine reads: the one of the account. Checks a file in a debug engine.
+    private static func homeDirectory(for hello: Hello, account: String) -> String {
+        #if DEBUG
+            // For tests: the configuration of `ssh` then names no file of the user.
+            var isFolder: ObjCBool = false
+            let debugHome = "\(hello.supportDirectory)/debug-home"
+            let hasDebugHome = FileManager.default.fileExists(atPath: debugHome, isDirectory: &isFolder)
+            return hasDebugHome && isFolder.boolValue ? debugHome : account
+        #else
+            return account
+        #endif
     }
 
     /// From the password database and not from the environment.

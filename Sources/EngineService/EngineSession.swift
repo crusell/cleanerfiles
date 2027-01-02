@@ -64,6 +64,9 @@ final class EngineSession: Sendable {
             reply(.done)
         case .cancelRequest(let id):
             state.withLock { $0.running[id] }?.cancel()
+            // The app has not got the reply, so it does not know the plan. Under the lock, like the adding in `compare`: a
+            // plan is there now, or is not added any more.
+            state.withLock { _ in engine.plans.remove(of: id, session: session) }
             reply(.done)
         case .disconnect(let connection):
             accept(id, reply) {
@@ -93,7 +96,7 @@ final class EngineSession: Sendable {
                 .capabilities(try await engine.fileSystem(location.fileSystem).capabilities(at: location.path))
             }
         case .submit(let spec):
-            command(id, reply) { .jobID(try await $0.submit(spec)) }
+            accept(id, reply) { jobs.enqueueSubmission(of: spec, plans: engine.plans) }
         case .pause(let job):
             perform(id, reply) { try await $0.pause(job) }
         case .resume(let job):
@@ -102,9 +105,15 @@ final class EngineSession: Sendable {
             perform(id, reply) { try await $0.cancel(job) }
         case .resolveConflict(let resolution):
             perform(id, reply) { try await $0.resolveConflict(resolution) }
-        case .syncCompare: unsupported("syncCompare")
-        case .fetchToCache: unsupported("fetchToCache")
-        case .removeFromCache: unsupported("removeFromCache")
+        case .syncCompare(let spec):
+            run(id, reply) { [self] in .syncPlan(try await compare(spec, for: id)) }
+        case .fetchToCache(let location, let purpose):
+            run(id, reply) { .cachedFile(try await engine.fetchToCache(location, for: purpose, as: id)) }
+        case .removeFromCache(let location):
+            run(id, reply) {
+                try await engine.cache?.remove(location)
+                return .done
+            }
         case .openTerminalInfo: unsupported("openTerminalInfo")
         case .measureTree(let location):
             run(id, reply) { [transport] in
@@ -114,7 +123,8 @@ final class EngineSession: Sendable {
                 }
                 return .treeSize(size)
             }
-        case .listSSHConfigHosts: unsupported("listSSHConfigHosts")
+        case .listSSHConfigHosts:
+            run(id, reply) { .sshConfigHosts(try await engine.sshConfigHosts()) }
         case .listJobs:
             run(id, reply) { try await jobs.read { .jobs(try await $0.jobs()) } }
         case .jobItems(let job, let page):
@@ -125,8 +135,13 @@ final class EngineSession: Sendable {
             accept(id, reply) { jobs.enqueueRemoval(of: ids) }
         case .reorder(let job, let other):
             perform(id, reply) { try await $0.reorder(job, before: other) }
-        case .syncPlanPage: unsupported("syncPlanPage")
-        case .discardSyncPlan: unsupported("discardSyncPlan")
+        case .syncPlanPage(let plan, let page):
+            run(id, reply) { .syncPlanPage(try engine.plans.page(plan, page)) }
+        case .discardSyncPlan(let plan):
+            accept(id, reply) {
+                engine.plans.remove(plan)
+                return { .done }
+            }
         case .probeFullDiskAccess: unsupported("probeFullDiskAccess")
         case .makeName(let fileSystem, let text):
             run(id, reply) { .name(try await engine.fileSystem(fileSystem).makeName(text)) }
@@ -159,13 +174,16 @@ final class EngineSession: Sendable {
         }
     }
 
-    /// Cancels everything that runs for this session. The commands for the queue that it has accepted still run.
+    /// Cancels everything that runs for this session and frees its plans. The commands for the queue that it has accepted
+    /// still run.
     func end() {
         let running = state.withLock { state in
             state.hasEnded = true
             return state.running.values
         }
         for request in running { request.cancel() }
+        // Nothing is added after `hasEnded`.
+        engine.plans.removeAll(of: ObjectIdentifier(self))
         engine.pools.detach(session: ObjectIdentifier(self))
         engine.jobs.detach(session: ObjectIdentifier(self))
     }
@@ -237,6 +255,22 @@ final class EngineSession: Sendable {
         // The stream of a cancelled task ends without an error.
         try Task.checkCancellation()
         return .list(batchCount: batchCount)
+    }
+
+    /// Keeps the plan, unless the comparison was cancelled or the session has ended.
+    private func compare(_ spec: SyncSpec, for id: RequestID) async throws -> SyncPlan {
+        let result = try await SyncComparison(engine: engine).run(spec) { [transport] items, path in
+            transport.send(
+                .event(
+                    .syncCompareProgress(
+                        SyncCompareProgress(requestID: id, itemsCompared: items, currentPath: path))))
+        }
+        try state.withLock { state in
+            try Task.checkCancellation()
+            if state.hasEnded { throw CancellationError() }
+            engine.plans.add(result, request: id, session: ObjectIdentifier(self))
+        }
+        return result.plan
     }
 }
 

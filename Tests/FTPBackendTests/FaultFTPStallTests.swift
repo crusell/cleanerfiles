@@ -342,6 +342,10 @@ struct DataPathPerformer: ItemPerformer {
     func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
         try await path.discard(item, on: destination)
     }
+
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack { try await path.takeBack(item, cycle, on: fileSystem) }
 }
 
 /// F09: the server is frozen in the middle of a transfer and goes on 5 s later.

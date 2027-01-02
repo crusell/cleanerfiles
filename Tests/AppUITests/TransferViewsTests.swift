@@ -180,6 +180,30 @@ struct Unit_App_TransferViews {
         #expect(PreparedSection.destination(of: group).contains("/b/c"))
     }
 
+    @Test("The sheets for saved lists show, and their texts are in the catalog and differ")
+    func transferLists() async throws {
+        let panel = await Panel()
+        let prepared = try #require(panel.window.model.prepared)
+        #expect(rendered(SaveListView(prepared: prepared, save: { _, _ in }, close: {})).height > 0)
+        #expect(rendered(ManageListsView(prepared: prepared, close: {})).height > 0)
+
+        let reasons: [CommandState.DisabledReason] = [
+            .nothingPrepared, .moveIsPrepared, .listsAreNotRead, .noTransferLists,
+        ]
+        let texts =
+            reasons.map { TransferListTexts.reason($0) ?? "" } + [
+                TransferListTexts.text(of: .nameIsTaken) ?? "", TransferListTexts.menu, TransferListTexts.name,
+                TransferListTexts.cancel, TransferListTexts.replaceTitle("Site"), TransferListTexts.deleteTitle("Site"),
+                TransferListTexts.summary(
+                    of: SavedTransferList(name: "Site", transfers: PreparedTransfers(entries: [], policy: .skip))),
+            ]
+        #expect(Set(texts).count == texts.count)
+        for text in texts { expectText(text) }
+        #expect(texts[8].contains("Site") && texts[9].contains("Site"))
+        #expect(rendered(TransferListsMenu(window: panel.window.model)).height > 0)
+        #expect(Command.openTransferList("Site").title.contains("Site"))
+    }
+
     // MARK: - Panel
 
     @Test("Header: filter titles with counts, totals marked while they are estimates, Pause All or Resume All")
@@ -214,7 +238,8 @@ struct Unit_App_TransferViews {
         let panel = await Panel()
         expectText(TransfersEmptyState.title)
         expectText(TransfersEmptyState.text)
-        #expect(!TransfersEmptyState.text.localizedCaseInsensitiveContains("drag"))
+        #expect(TransfersEmptyState.text.contains("F5"))
+        #expect(TransfersEmptyState.text.localizedCaseInsensitiveContains("drag"))
         #expect(rendered(TransfersEmptyState()).height > 0)
         #expect(rendered(BottomPanelView(model: panel.model).frame(height: 244)).height == 244)
     }

@@ -9,6 +9,8 @@ final class ConnectionPrompts: Sendable {
     private final class Notes: Sendable {
         struct State {
             var trustRefusal: VFSError?
+            var isPinStale = false
+            var acceptedCertificates = 0
             var unsavedHostKeys: [(host: String, port: UInt16)] = []
         }
 
@@ -17,7 +19,7 @@ final class ConnectionPrompts: Sendable {
 
     private let connection: ConnectionID
     private let broker: PromptBroker
-    private let isReconnection: Bool
+    let isReconnection: Bool
     private let sendNotice: @Sendable (ConnectionNotice) -> Void
     private let notes: Notes
 
@@ -45,11 +47,22 @@ final class ConnectionPrompts: Sendable {
 
     func confirmCertificate(_ request: CertificateRequest) async throws -> CertificateDecision {
         try refuseInReconnection(.certificateRejected(reason: "A reconnection does not ask about a certificate."))
-        return try await broker.confirmCertificate(request)
+        let decision = try await broker.confirmCertificate(request)
+        if decision == .accept { notes.state.withLock { $0.acceptedCertificates += 1 } }
+        return decision
     }
 
+    /// How many certificates the user has accepted in this attempt.
+    var acceptedCertificates: Int { notes.state.withLock { $0.acceptedCertificates } }
+
     /// The pin that came with `connect` is not needed any more (security.md section 7.2). Also in a reconnection.
-    func certificatePinIsStale() { broker.certificatePinIsStale(connection) }
+    func certificatePinIsStale() {
+        notes.state.withLock { $0.isPinStale = true }
+        broker.certificatePinIsStale(connection)
+    }
+
+    /// Set by `certificatePinIsStale`. The app deletes the pin then, so the pool must not use it for another link.
+    var isPinStale: Bool { notes.state.withLock { $0.isPinStale } }
 
     func notice(_ text: String) {
         sendNotice(ConnectionNotice(connection: connection, text: text))

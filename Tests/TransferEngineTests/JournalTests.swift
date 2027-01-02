@@ -50,11 +50,12 @@ private func newJob(
 }
 
 private func newItem(
-    _ id: JobItemID, of job: TransferJob, state: JobItem.State = .pending, size: UInt64 = 10
+    _ id: JobItemID, of job: TransferJob, _ action: JobItem.Action = .copy, state: JobItem.State = .pending,
+    size: UInt64 = 10
 ) throws -> TransferItem {
     TransferItem(
         item: JobItem(
-            id: id, jobID: job.job.id, kind: .file, action: .copy, source: try location("a", "file \(id)"),
+            id: id, jobID: job.job.id, kind: .file, action: action, source: try location("a", "file \(id)"),
             destination: try location("b", "file \(id)"), size: size, bytesDone: 0, state: state, lastError: nil,
             conflict: nil, resultPath: nil, resultSnapshot: nil, wasServerSide: false, verification: .notRun,
             warnings: [], previousAttributes: nil))
@@ -558,9 +559,9 @@ struct Unit_Transfer_Journal {
         try withDirectory { directory in
             _ = try open(directory)
             let observer = try observer(directory)
-            try observer.execute("UPDATE meta SET schema_version = 4, clean_shutdown = 1, last_opened_at = 5.0")
+            try observer.execute("UPDATE meta SET schema_version = 5, clean_shutdown = 1, last_opened_at = 5.0")
             let before = try observer.run("SELECT * FROM meta")
-            #expect(throws: JournalError.unknownSchema(version: 4)) { try open(directory) }
+            #expect(throws: JournalError.unknownSchema(version: 5)) { try open(directory) }
             #expect(try observer.run("SELECT * FROM meta") == before)
         }
     }
@@ -678,6 +679,14 @@ struct Unit_Transfer_Journal {
                     job, items: [item],
                     discovered: [PendingDirectory(itemID: item.item.id, source: try location("a"), depth: 0)])
             }
+
+            // Only its rows know the names of a file that has a temporary one.
+            let item = try #require(try journal.items(of: oldest[0].job.id).first)
+            var parked = try newItem(item.item.id, of: oldest[0], .rename, state: .failed)
+            parked.step = .renamedToTemp
+            try journal.save(oldest[0], items: [parked])
+            #expect(Set(try journal.jobsOverLimit()) == Set(oldest.dropFirst().map(\.job.id)))
+            try journal.save(oldest[0], items: [item])
 
             let removed = try journal.jobsOverLimit()
             #expect(Set(removed) == Set(oldest.map(\.job.id)))

@@ -1,0 +1,349 @@
+import Darwin
+import Diagnostics
+import EngineProtocol
+import Foundation
+import LocalFS
+import TransferEngine
+import VFS
+
+private let log = Log(.engineService)
+
+/// The files of servers that the app shows, edits or opens as archives (transfers.md section 15). Each has a folder of
+/// its own, `Remote/<ConnectionID>/<hash of the path>`, with its record beside it.
+///
+/// One actor makes all changes. What is done with one file waits for its turn; the files of others go on meanwhile.
+actor FileCache {
+    /// Downloads the source of the item to its destination. When it returns or throws, nothing of it can write any more.
+    typealias Download = @Sendable (PlannedItem) async throws -> Void
+
+    private static let lifetime: TimeInterval = 7 * 24 * 3_600
+    /// What a file that is larger than the cap leaves free on the volume.
+    private static let reserve: UInt64 = 1 << 30
+
+    /// What the cache knows of a file, in `entry.json`.
+    private struct Record: Codable {
+        var location: Location
+        /// Of the file on the server, from before the download.
+        var snapshot: Snapshot
+        var purpose: CachePurpose
+        var lastUsed: Date
+        /// Of the file here, after the download.
+        var copy: Copy
+    }
+
+    private struct Copy: Codable, Equatable {
+        var size: UInt64
+        var modified: Date
+
+        /// Nil if no regular file is there.
+        init?(_ file: URL) {
+            var status = stat()
+            guard lstat(file.path(percentEncoded: false), &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+                return nil
+            }
+            size = UInt64(clamping: status.st_size)
+            modified = Date(
+                timeIntervalSince1970: Double(status.st_mtimespec.tv_sec)
+                    + Double(status.st_mtimespec.tv_nsec) / 1_000_000_000)
+        }
+    }
+
+    private struct Entry {
+        let folder: URL
+        let file: URL
+        var record: Record
+        /// What is there now.
+        let copy: Copy?
+
+        /// An edit copy that is not as it was downloaded. Nothing but its upload may end it.
+        var hasUnsentChanges: Bool { record.purpose == .edit && copy != nil && copy != record.copy }
+    }
+
+    nonisolated let directory: String
+    private let root: URL
+    private let clock: EngineClock
+    private let freeSpace: @Sendable (URL) throws -> UInt64
+    /// The last one in line for each folder.
+    private var turns: [URL: Task<Void, Never>] = [:]
+    /// What the downloads that run now will need.
+    private var expected: [URL: UInt64] = [:]
+
+    /// `directory` is the one of `Hello`. Reads and creates nothing.
+    init(
+        directory: String, clock: EngineClock,
+        freeSpace: @escaping @Sendable (URL) throws -> UInt64 = FileCache.freeSpace
+    ) {
+        self.directory = directory
+        root = URL(filePath: directory, directoryHint: .isDirectory).appending(
+            path: "Remote", directoryHint: .isDirectory)
+        self.clock = clock
+        self.freeSpace = freeSpace
+    }
+
+    // MARK: Requests
+
+    /// The file, from the cache if the server still has the same one. `source` looks at it there and follows links.
+    ///
+    /// An edit copy with changes that have not been sent is returned as it is, with the snapshot of its download: nothing
+    /// may replace it, and its upload compares that snapshot with the server.
+    func fetch(
+        _ location: Location, for purpose: CachePurpose, cap: UInt64,
+        source: @Sendable () async throws -> VFS.Entry, download: Download
+    ) async throws -> CachedFile {
+        let (folder, file) = try place(of: location)
+        return try await inTurn(folder) {
+            if let entry = entry(in: folder), entry.hasUnsentChanges { return try use(entry, for: purpose) }
+            let original = try await source()
+            guard original.kind != .directory else { throw VFSError.isADirectory(location.path) }
+            guard original.kind == .file else { throw VFSError.unsupported(operation: "fetchToCache") }
+            let snapshot = Snapshot(size: original.size, modified: original.modified, etag: nil)
+            var purpose = purpose
+            // Read again: an editor can have saved meanwhile.
+            if let entry = entry(in: folder) {
+                // A size alone proves nothing.
+                let isCurrent =
+                    entry.copy == entry.record.copy && entry.record.snapshot == snapshot && snapshot.modified != nil
+                if isCurrent || entry.hasUnsentChanges { return try use(entry, for: purpose) }
+                purpose = Self.purpose(entry.record.purpose, and: purpose)
+            }
+
+            remove(folder)
+            let size = original.size ?? 0
+            try makeRoom(for: size, cap: cap)
+            let copy: Copy
+            do {
+                expected[folder] = size
+                defer { expected[folder] = nil }
+                try makeFolder(folder)
+                try await download(
+                    PlannedItem(
+                        kind: .file, action: .copy, source: location,
+                        destination: Location(
+                            fileSystem: .local, path: try vfsPath(Array(file.path(percentEncoded: false).utf8))),
+                        size: size))
+                guard let downloaded = Copy(file) else { throw VFSError.notFound(location.path) }
+                copy = downloaded
+                let record = Record(
+                    location: location, snapshot: snapshot, purpose: purpose, lastUsed: clock.date(), copy: copy)
+                try write(record, in: folder)
+            } catch {
+                remove(folder)
+                throw error
+            }
+            // The size was unknown, or the file has grown meanwhile.
+            if copy.size != size { _ = evict(for: 0, cap: cap) }
+            return CachedFile(path: file.path(percentEncoded: false), snapshot: snapshot)
+        }
+    }
+
+    /// Nothing is an error: what is not there is what was wanted. An edit copy with changes that have not been sent
+    /// stays.
+    func remove(_ location: Location) async throws {
+        let (folder, _) = try place(of: location)
+        try await inTurn(folder) {
+            if entry(in: folder)?.hasUnsentChanges != true { remove(folder) }
+        }
+    }
+
+    /// For the start of the engine: what an earlier process has left half done, and what nobody has used for 7 days.
+    func cleanUp() {
+        let limit = clock.date().addingTimeInterval(-Self.lifetime)
+        for folder in folders() where turns[folder] == nil {
+            if let entry = entry(in: folder) {
+                if entry.record.lastUsed < limit, !entry.hasUnsentChanges { remove(folder) }
+                continue
+            }
+            // Without a record nobody can tell what it is. Only what is certain goes at once.
+            let files = contents(of: folder)
+            for file in files where file.lastPathComponent.hasSuffix(FileName.partSuffix) {
+                try? FileManager.default.removeItem(at: file)
+            }
+            let changed = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if contents(of: folder).isEmpty || changed.map({ $0 < limit }) == true { remove(folder) }
+        }
+    }
+
+    // MARK: Room
+
+    private func makeRoom(for size: UInt64, cap: UInt64) throws {
+        if evict(for: size, cap: cap) { return }
+        // Larger than the cap, or there is too much that must stay.
+        let (needed, overflows) = size.addingReportingOverflow(Self.reserve)
+        guard !overflows, try freeSpace(root) >= needed else { throw VFSError.insufficientSpace }
+    }
+
+    /// Removes the previews that were not used for the longest time until the cache keeps the cap with `size` more.
+    /// False if it does not. The other copies stay until the app removes them: it alone knows whether somebody works with
+    /// them.
+    private func evict(for size: UInt64, cap: UInt64) -> Bool {
+        let entries = folders().compactMap(entry)
+        // The sizes of servers can be anything.
+        let sizes: [UInt64] = entries.map { $0.copy?.size ?? 0 } + expected.values + [size]
+        var total = sizes.reduce(UInt64(0)) { total, size in
+            let (sum, overflows) = total.addingReportingOverflow(size)
+            return overflows ? .max : sum
+        }
+        for entry in entries.sorted(by: { $0.record.lastUsed < $1.record.lastUsed }) where total > cap {
+            guard entry.record.purpose == .preview, turns[entry.folder] == nil else { continue }
+            remove(entry.folder)
+            total -= min(total, entry.copy?.size ?? 0)
+        }
+        return total <= cap
+    }
+
+    private static func freeSpace(at root: URL) throws -> UInt64 {
+        // The folder itself may not be there yet.
+        var folder = root
+        var info = statfs()
+        while statfs(folder.path(percentEncoded: false), &info) != 0 {
+            guard errno == ENOENT, folder.pathComponents.count > 1 else { throw VFSError.insufficientSpace }
+            folder.deleteLastPathComponent()
+        }
+        return UInt64(info.f_bavail) * UInt64(info.f_bsize)
+    }
+
+    // MARK: The disk
+
+    private func place(of location: Location) throws -> (folder: URL, file: URL) {
+        guard case .connection(let connection) = location.fileSystem else {
+            throw VFSError.unsupported(operation: "fetchToCache")
+        }
+        guard let name = location.path.components.last else { throw VFSError.isADirectory(location.path) }
+        let folder = root.appending(path: connection.uuidString, directoryHint: .isDirectory)
+            .appending(path: Self.hash(of: location.path), directoryHint: .isDirectory)
+        // The Mac stores no name that is not UTF-8.
+        let text = String(decoding: name.raw, as: UTF8.self)
+        return (folder, folder.appending(component: text, directoryHint: .notDirectory))
+    }
+
+    private static func hash(of path: VFSPath) -> String {
+        var digest = Digest(.sha256)
+        for name in path.components { digest.update(Data("/".utf8) + name.raw) }
+        return digest.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func recordName(beside name: FileName) -> String {
+        // The volume may not tell case.
+        name.display.lowercased() == "entry.json" ? "entry-record.json" : "entry.json"
+    }
+
+    /// Nil without a record that can be read. The file in the folder can have the name of a record, and a server can have
+    /// written anything into it: so the record has to name the path that belongs to the folder.
+    private func entry(in folder: URL) -> Entry? {
+        for name in ["entry.json", "entry-record.json"] {
+            guard let data = try? Data(contentsOf: folder.appending(path: name)),
+                let record = try? JSONDecoder().decode(Record.self, from: data),
+                let place = try? place(of: record.location), place.folder == folder,
+                record.location.path.components.last.map(Self.recordName) == name
+            else { continue }
+            return Entry(folder: folder, file: place.file, record: record, copy: Copy(place.file))
+        }
+        return nil
+    }
+
+    private func write(_ record: Record, in folder: URL) throws {
+        guard let name = record.location.path.components.last else { return }
+        let file = folder.appending(path: Self.recordName(beside: name))
+        let data = try JSONEncoder().encode(record)
+        do {
+            try data.write(to: file, options: .atomic)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: file.path(percentEncoded: false))
+        } catch { throw CacheUnavailable(error) }
+    }
+
+    private func use(_ entry: Entry, for purpose: CachePurpose) throws -> CachedFile {
+        var record = entry.record
+        record.lastUsed = clock.date()
+        record.purpose = Self.purpose(record.purpose, and: purpose)
+        try write(record, in: entry.folder)
+        return CachedFile(path: entry.file.path(percentEncoded: false), snapshot: record.snapshot)
+    }
+
+    /// A look at a file that is being edited does not end that.
+    private static func purpose(_ old: CachePurpose, and new: CachePurpose) -> CachePurpose {
+        old == .preview ? new : old
+    }
+
+    private func makeFolder(_ folder: URL) throws {
+        let manager = FileManager.default
+        do {
+            try manager.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch { throw CacheUnavailable(error) }
+        for folder in [root, folder.deletingLastPathComponent(), folder] {
+            let path = folder.path(percentEncoded: false)
+            if mkdir(path, 0o700) != 0 {
+                let code = errno
+                guard code == EEXIST else { throw CacheUnavailable(code: code) }
+                // `Remote` can be from somebody else.
+                guard chmod(path, 0o700) == 0 else { throw CacheUnavailable(code: errno) }
+            }
+        }
+    }
+
+    /// With the folder of its connection, if nothing else is in that.
+    private func remove(_ folder: URL) {
+        do {
+            try FileManager.default.removeItem(at: folder)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            log.warning("A file could not be removed from the cache: \(.public(String(reflecting: type(of: error))))")
+        }
+        rmdir(folder.deletingLastPathComponent().path(percentEncoded: false))
+    }
+
+    /// Of all connections.
+    private func folders() -> [URL] {
+        contents(of: root).flatMap { connection in
+            contents(of: connection).map {
+                // As `place` makes them.
+                root.appending(path: connection.lastPathComponent, directoryHint: .isDirectory)
+                    .appending(path: $0.lastPathComponent, directoryHint: .isDirectory)
+            }
+        }
+    }
+
+    private func contents(of folder: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    // MARK: Turns
+
+    /// One after the other for each folder. A task that is cancelled leaves the line only when its turn comes, so the next
+    /// one never overtakes the one before it.
+    private func inTurn<Result: Sendable>(_ folder: URL, _ body: () async throws -> Result) async throws -> Result {
+        let previous = turns[folder]
+        let (wait, end) = AsyncStream.makeStream(of: Never.self)
+        let turn = Task { for await _ in wait {} }
+        turns[folder] = turn
+        defer {
+            end.finish()
+            if turns[folder] == turn { turns[folder] = nil }
+        }
+        await previous?.value
+        try Task.checkCancellation()
+        return try await body()
+    }
+}
+
+/// A folder or a record of the cache could not be written.
+struct CacheUnavailable: Error {
+    private let code: Int32
+
+    init(code: Int32) { self.code = code }
+
+    /// Of Foundation, which has the reason inside.
+    init(_ error: any Error) {
+        let reasons = (error as NSError).underlyingErrors.map { $0 as NSError }
+        code = reasons.first { $0.domain == NSPOSIXErrorDomain }.map { Int32($0.code) } ?? EIO
+    }
+
+    var error: VFSError {
+        switch code {
+        case ENOSPC: .insufficientSpace
+        case EDQUOT: .quotaExceeded
+        case EROFS: .readOnly
+        default: .other(domain: "POSIX", code: Int(code), message: "The cache folder cannot be written.")
+        }
+    }
+}

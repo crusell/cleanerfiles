@@ -113,7 +113,9 @@ struct Fault_FTP_Certificates {
             }
             let log = try #require(logs.values.first)
             let loggedIn = log.filter { $0.contains("\"USER \(user)\"") }.compactMap(Integration_FTP_Certificates.pid)
-            #expect(loggedIn.count == 1)
+            // The user is asked for the password again after a wrong one, three times in all.
+            #expect(loggedIn.count == 3)
+            #expect(harness.passwordQuestions == 3)
             let refused = try await direct.securedPIDs(server).subtracting(earlier).subtracting(loggedIn)
             #expect(!refused.isEmpty)
             for pid in refused { direct.expectNoLogin(log, of: pid) }
@@ -157,11 +159,11 @@ struct Fault_FTP_Certificates {
     // MARK: Helpers
 
     private func withHarness(
-        _ server: Server, user: String? = nil, _ body: (FTPPoolHarness) async throws -> Void
+        _ server: Server, user: String? = nil, _ body: (FTPFaultHarness) async throws -> Void
     ) async throws {
-        let harness = try FTPPoolHarness(
+        let harness = try FTPFaultHarness(
             spec: .ftp(server.server, .ftpsExplicit, user: user),
-            setup: FTPTestLink.Setup(limits: FTPTimeLimits(), makeTrust: testAuthorityTrust))
+            setup: FTPFaultHarness.Setup())
         try await withCleanup {
             try await body(harness)
         } cleanup: {
@@ -176,7 +178,7 @@ struct Fault_FTP_Certificates {
     }
 
     /// In a transfer session of the pool.
-    private func listAndTransfer(_ harness: FTPPoolHarness) async throws {
+    private func listAndTransfer(_ harness: FTPFaultHarness) async throws {
         let scratch = try scratch(of: #require(harness.sessions.first))
         let file = try scratch.appending("certificates-\(UUID().uuidString)")
         let content = SeededContent(seed: 22).bytes(at: 0, count: 100_000)

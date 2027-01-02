@@ -25,7 +25,8 @@ final class Run {
         var attempt: FailedAttempt?
         /// Nil if the performer returned none. What it saved last then stays.
         var details: ItemDetails?
-        /// A directory that cannot be renamed. It is copied and removed item by item instead.
+        /// A directory that cannot be renamed, which is copied and removed item by item instead, or one of a sync that
+        /// was compared, which is copied item by item.
         var needsExpansion = false
         /// The name at the destination is taken.
         var conflict: ConflictOutcome?
@@ -42,6 +43,9 @@ final class Run {
     let lane: Lane
     /// All items are files and links that one call of `removeMany` deletes.
     let removesMany: Bool
+    /// The transfer slots that it holds on each of its connections. Two if it has a second session, which was decided
+    /// when it started.
+    let slots: Int
     let control: RunControl
     var task: Task<Void, Never>?
     /// Cancels `task` if the performer does not react to a pause.
@@ -63,7 +67,7 @@ final class Run {
 
     init(
         id: ID, job: ActiveJob, items: [TransferItem], phase: ItemWork.Phase, lane: Lane, removesMany: Bool,
-        control: RunControl
+        slots: Int, control: RunControl
     ) {
         self.id = id
         self.job = job
@@ -71,10 +75,16 @@ final class Run {
         self.phase = phase
         self.lane = lane
         self.removesMany = removesMany
+        self.slots = slots
         self.control = control
     }
 
     var priority: JobPriorityClass { job.job.job.priorityClass }
+
+    /// What it holds of the transfer slots of a connection with `limit`. Two count as one where there is only one.
+    func slots(on fileSystem: FileSystemID, limit: Int) -> Int {
+        lane.transferFileSystems.contains(fileSystem) ? SlotLedger.need(slots, limit: limit) : 0
+    }
 }
 
 /// A name that only one item may write to at a time. Two spellings of one name count as one, although some file systems
@@ -164,9 +174,16 @@ extension TransferQueue {
     private func isOpen(_ lane: Lane, reserved: [FileSystemID: Int]) -> Bool {
         isConnected(lane.fileSystems)
             && lane.transferFileSystems.allSatisfy { id in
-                let limit = sessions.status(of: id).transferSlots.map { $0 - reserved[id, default: 0] }
-                return ledger.hasTransferSlot(on: id, limit: limit)
+                ledger.hasTransferSlots(
+                    slots(for: lane), on: id, limit: sessions.status(of: id).transferSlots,
+                    reserved: reserved[id, default: 0])
             }
+    }
+
+    /// The transfer slots that a run takes on each of its connections: two if it needs a second session.
+    private func slots(for lane: Lane) -> Int {
+        guard lane.copiesWithin, let id = lane.source else { return 1 }
+        return sessions.status(of: id).doesOneThingAtATime ? 2 : 1
     }
 
     private func canRemoveMany(_ lane: Lane) -> Bool {
@@ -187,7 +204,7 @@ extension TransferQueue {
         for item in record.items.values where !item.item.state.isTerminal {
             // These wait for the user, or for other items.
             if item.item.state == .needsDecision { continue }
-            if item.item.state == .pending, !item.mayStart(under: record.liveParent(of: item)) { continue }
+            if item.item.state == .pending, !record.mayStart(item) { continue }
             if item.item.state == .awaitingChildren, !record.order.mayFinish(item.item.id) { continue }
             if isConnected(Lane(item).fileSystems) { return false }
             isWaiting = true
@@ -206,28 +223,46 @@ extension TransferQueue {
         for lane in records.flatMap(\.ready.lanes) where isConnected(lane.fileSystems) {
             // Without those that make way already.
             let staying = runs.filter { !$0.isHeld && $0.control.stop == nil }.sorted { $0.id > $1.id }
-            let free = lane.transferFileSystems.reduce(into: [FileSystemID: Int]()) { free, id in
-                guard let slots = sessions.status(of: id).transferSlots else { return }
-                let used = staying.count { $0.lane.transferFileSystems.contains(id) }
-                free[id] = slots - reserved[id, default: 0] - used
+            let limits = lane.transferFileSystems.reduce(into: [FileSystemID: Int]()) { limits, id in
+                limits[id] = sessions.status(of: id).transferSlots
+            }
+            let needed = limits.mapValues { SlotLedger.need(slots(for: lane), limit: $0) }
+            let free = limits.reduce(into: [FileSystemID: Int]()) { free, entry in
+                let (id, limit) = entry
+                let used = staying.reduce(0) { $0 + $1.slots(on: id, limit: limit) }
+                free[id] = limit - reserved[id, default: 0] - used
             }
             // Below zero after the limit of a connection was lowered: one stop would not free a slot.
             guard free.values.allSatisfy({ $0 >= 0 }) else { continue }
-            let full = Set(free.filter { $0.value == 0 }.keys)
-            if !full.isEmpty {
+            let missing = needed.merging(free, uniquingKeysWith: -).filter { $0.value > 0 }
+            if !missing.isEmpty {
                 let candidates = staying.filter { $0.priority != .interactive && canResume($0) }
-                let stopped: [Run]
-                if let one = candidates.first(where: { full.isSubset(of: $0.lane.transferFileSystems) }) {
-                    stopped = [one]
-                } else {
-                    stopped = full.compactMap { id in candidates.first { $0.lane.transferFileSystems.contains(id) } }
-                    guard stopped.count == full.count else { continue }
-                }
+                guard let stopped = runs(among: candidates, thatFree: missing, limits) else { continue }
                 for run in stopped { pause(run) }
             }
-            for id in free.keys { reserved[id, default: 0] += 1 }
+            reserved.merge(needed, uniquingKeysWith: +)
         }
         return reserved
+    }
+
+    /// The first that frees all of `missing`, or else the first ones that do it together. Nil if they cannot.
+    private func runs(
+        among candidates: [Run], thatFree missing: [FileSystemID: Int], _ limits: [FileSystemID: Int]
+    ) -> [Run]? {
+        func freed(by run: Run, _ id: FileSystemID) -> Int { run.slots(on: id, limit: limits[id] ?? 0) }
+        if let one = candidates.first(where: { run in missing.allSatisfy { freed(by: run, $0.key) >= $0.value } }) {
+            return [one]
+        }
+        var chosen: [Run] = []
+        for (id, count) in missing {
+            var left = count
+            for run in candidates where left > 0 && freed(by: run, id) > 0 {
+                chosen.append(run)
+                left -= freed(by: run, id)
+            }
+            if left > 0 { return nil }
+        }
+        return chosen
     }
 
     private func canResume(_ run: Run) -> Bool {
@@ -258,8 +293,8 @@ extension TransferQueue {
             speedLimit: isLocal ? nil : speedLimit, now: clock.now, onHold: isLocal ? onHold : nil)
         let run = Run(
             id: id, job: record, items: items, phase: isFinish ? .finish : .start, lane: lane,
-            removesMany: batch.removesMany, control: control)
-        ledger.take(run.priority, on: lane.transferFileSystems)
+            removesMany: batch.removesMany, slots: slots(for: lane), control: control)
+        ledger.take(run.priority, on: lane.transferFileSystems, slots: run.slots)
         record.runs.append(run)
         for id in ids { runOfItem[id] = run }
         run.task = Task { await self.work(on: run) }
@@ -285,8 +320,20 @@ extension TransferQueue {
                     fileSystems[id] = session.fileSystem
                 }
             }
+            var counterpart: (any FileSystem)?
+            if let id = run.lane.counterpart, run.control.stop == nil {
+                counterpart = try await sessions.browseSession(id)
+            }
             let source = run.lane.source.flatMap { fileSystems[$0] }
-            let destination = run.lane.destination.flatMap { fileSystems[$0] }
+            var destination = run.lane.destination.flatMap { fileSystems[$0] }
+            if run.slots > 1, let id = run.lane.destination, run.control.stop == nil {
+                let second = try await sessions.openSecondTransferSession(id)
+                opened.append(second)
+                destination = second.fileSystem
+            }
+            if let held = Self.heldPlace(of: run.job.job.job.spec) {
+                destination = destination?.withAccessHeld(at: held)
+            }
             if run.removesMany { await removeItems(of: run, on: source) }
             for item in run.items where !run.removesMany {
                 // The other items have left a run that was held.
@@ -306,11 +353,15 @@ extension TransferQueue {
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
                     quarantinesDownloads: quarantinesDownloads,
-                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id))
+                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id),
+                    hasTwoSessions: run.slots > 1,
+                    renameTurn: run.job.renames?.turn(of: id, among: run.job.items) ?? RenameTurn(),
+                    sync: run.job.job.sync, counterpart: counterpart)
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
                 } catch {
+                    await takeBack(after: error, id, of: run, on: source)
                     record(error, for: item, of: run)
                 }
                 // The session can be lost, even if the connection is there again by now. On a full disk the others
@@ -324,6 +375,14 @@ extension TransferQueue {
         }
         for session in opened { await session.close() }
         ended(run)
+    }
+
+    /// The name under which a promised item arrives. A promise has one source.
+    private static func heldPlace(of spec: JobSpec) -> VFSPath? {
+        guard spec.destinationIsHeld == true, case .copy(let sources, let directory) = spec.operation,
+            let name = sources.first?.finalName
+        else { return nil }
+        return try? directory.path.appending(name)
     }
 
     /// Performs a run that `removesMany`. After an earlier stop there may be no session, and nothing is done.
@@ -355,7 +414,7 @@ extension TransferQueue {
 
     /// The journal first, then memory. Throws if the item has ended or the queue has halted. Only of a cancelled item
     /// that is still to be cleaned up are the details saved all the same.
-    private func save(_ details: ItemDetails, of id: JobItemID, in job: JobID) throws {
+    func save(_ details: ItemDetails, of id: JobItemID, in job: JobID) throws {
         if let haltError { throw haltError }
         guard let record = active[job] else { throw CancellationError() }
         guard record.items[id]?.item.state.isTerminal == false else {
@@ -377,7 +436,8 @@ extension TransferQueue {
     ) {
         var error = error
         if error is NeedsExpansion {
-            if item.item.kind != .directory || item.item.action != .moveByRename || run.job.expansion == nil {
+            let mayExpand = item.item.action == .moveByRename || item.item.action == .copy && item.expectation != nil
+            if item.item.kind != .directory || !mayExpand || run.job.expansion == nil {
                 error = VFSError.unsupported(operation: "rename")
             } else if run.control.stop == nil {  // after a stop the rename is tried again
                 run.results[item.item.id] = Run.Result(
@@ -403,6 +463,8 @@ extension TransferQueue {
             result.isInterrupted =
                 error.map { run.control.stop != nil || VFSError(recording: $0).isInterruption } ?? false
         }
+        // It waits for the rest of its cycle.
+        if item.item.action == .rename, details?.step == .renamedToTemp { result.state = Self.unperformed(run.phase) }
         if outcome.isAttempt { count(&result, for: item, of: run) }
         noteStop(of: item.item.id, in: run)
         run.results[item.item.id] = result
@@ -429,7 +491,7 @@ extension TransferQueue {
         run.watchdog?.cancel()
         measure(run)
         run.job.runs.removeAll { $0 === run }
-        if !run.isHeld { ledger.release(run.priority, on: run.lane.transferFileSystems) }
+        if !run.isHeld { ledger.release(run.priority, on: run.lane.transferFileSystems, slots: run.slots) }
         save(run, leaving: run.items)
         // A directory of the run can be to list.
         startLister(of: run.job)
@@ -455,7 +517,12 @@ extension TransferQueue {
                     run.results[item.item.id]
                     ?? Run.Result(state: Self.unperformed(run.phase), error: nil, bytesDone: item.item.bytesDone)
                 try change.settle(item.item.id, result, isConnected: isConnected)
-                if result.needsExpansion { try change.copyInstead(item.item.id) }
+                guard result.needsExpansion else { continue }
+                if item.item.action == .copy {
+                    change.handOver(item.item.id)
+                } else {
+                    try change.copyInstead(item.item.id)
+                }
             }
         }
         for item in leaving {
@@ -499,7 +566,7 @@ extension TransferQueue {
         }
         run.pauseLimit?.cancel()
         run.isHeld = true
-        ledger.release(run.priority, on: run.lane.transferFileSystems)
+        ledger.release(run.priority, on: run.lane.transferFileSystems, slots: run.slots)
         run.results[current.item.id] = Run.Result(
             state: Self.unperformed(run.phase), error: nil, bytesDone: run.control.bytesDone, isInterrupted: true)
         save(run, leaving: run.items.filter { $0.item.id != current.item.id })
@@ -515,7 +582,7 @@ extension TransferQueue {
             if run.phase == .start { try change.update(run.items[0].item.id) { $0.state = .running } }
         }
         guard isSaved else { return false }
-        ledger.take(run.priority, on: run.lane.transferFileSystems)
+        ledger.take(run.priority, on: run.lane.transferFileSystems, slots: run.slots)
         run.isHeld = false
         run.control.resume()
         return true
@@ -561,7 +628,8 @@ extension TransferQueue {
         guard let keys = record.claimed[id], runOfItem[id] == nil, record.leftovers[id] == nil else { return }
         if let item = record.items[id], !item.item.state.isTerminal, item.item.state != .awaitingChildren {
             let mayGo = item.item.state == .needsDecision || item.claimKeys != keys
-            guard mayGo, !item.hasPartialData, item.step == .none else { return }
+            // One with a temporary name waits for others of its batch, which can need what counts as the same name.
+            guard item.holdsTemporaryName || mayGo && !item.hasPartialData && item.step == .none else { return }
         }
         dropClaim(of: id, in: record)
     }
@@ -595,6 +663,11 @@ extension JobChange {
         if state == .waitingForConnection, isConnected { state = .pending }
         if state == .pending, job.job.state == .paused { state = .paused }
         if let details = result.details { save(details, of: id) }
+        if state == .failed, let item = liveItem(id), item.holdsTemporaryName, !isNotFound(result.error) {
+            var details = ItemDetails(item)
+            details.warn(ItemWarning.keptTemporaryName)
+            save(details, of: id)
+        }
         if let attempt = result.attempt { count(attempt, of: id) }
         try update(id) {
             $0.bytesDone = result.bytesDone
@@ -606,6 +679,8 @@ extension JobChange {
         if state == .failed { try fail(id, with: result.error) }
     }
 }
+
+private func isNotFound(_ error: VFSError?) -> Bool { if case .notFound? = error { true } else { false } }
 
 extension JobPriorityClass {
     fileprivate var rank: Int {

@@ -5,22 +5,31 @@ import VFS
 extension TransferQueue {
     /// Puts a job that ended with failures back at its old place in the queue. Only its failed items are performed
     /// again, with all their attempts, and what the lister could not list is listed. Does nothing for any other job.
+    /// Throws `unsupported` for a sync that the performer does not know.
     package func retryFailed(_ id: JobID) throws {
         if let haltError { throw haltError }
-        guard let job = try journal.job(id) else { throw JournalError.unknownJob(id) }
+        guard var job = try journal.job(id) else { throw JournalError.unknownJob(id) }
         guard job.job.state == .failed || job.job.state == .completedWithErrors else { return }
+        if let sync = job.sync, !knows(sync) { throw VFSError.syncUnknown }
+        if job.job.spec.destinationIsHeld == true {
+            job.releaseDestination()
+            try journal.replaceSpec(of: job.job)
+            active[id]?.job.releaseDestination()
+        }
 
         let ended = try journal.itemsOfSummary(of: id)
 
         // Its lister may not have returned yet. Then nothing of the job may be made twice.
-        let record = active[id] ?? makeRecord(of: job)
+        let record = try active[id] ?? makeRecord(of: job)
         active[id] = record
         record.tally = OutcomeTally(ended)
         // Also if there was nothing to do.
         defer { dropIfEnded(record) }
-        var failed = Self.retriable(ended.filter { $0.item.state == .failed })
+        var failed = ended.filter { $0.item.state == .failed }
+        // The lister does not look at the items that a sync is submitted with, so it has refused none of them.
+        if job.sync == nil { failed = Self.retriable(failed) }
         // Those of the lister that it could not look at. Not even their kind is known.
-        let isListed = Expansion.sourceCount(of: job.job.spec.operation) > 0
+        let isListed = job.sync == nil && Expansion.sourceCount(of: job.job.spec.operation) > 0
         let unseen = failed.filter { isListed && $0.parentItemID == nil && $0.sourceSnapshot == nil }
         let unseenIDs = Set(unseen.map(\.item.id))
         failed.removeAll { unseenIDs.contains($0.item.id) }

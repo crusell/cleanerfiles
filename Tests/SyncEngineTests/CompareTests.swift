@@ -161,7 +161,9 @@ struct Unit_Sync_Compare {
         let right = try await Side([file("a", size: 2)])
         let result = try await compare(left, right, by: .sizeOnly)
         #expect(result.differences == ["b: leftOnly"])
-        #expect(result.entries.last?.contents == SyncPlanEntry.Contents(items: 1, bytes: 2))
+        #expect(
+            result.entries.last?.contents
+                == SyncPlanEntry.Contents(items: 1, bytes: 2, newest: time(noon, .nanosecond)))
     }
 
     @Test("Roots of which one is the other or lies in it are refused", arguments: [true, false])
@@ -220,7 +222,7 @@ struct Unit_Sync_Compare {
         let result = try await compare(left, right)
         #expect(result.differences == ["only: leftOnly", "both/x: leftOnly", "both/deep/y: leftOnly"])
         let only = try #require(result.entries.first { $0.relativePath == path("only").components })
-        #expect(only.contents == SyncPlanEntry.Contents(items: 4, bytes: 7))
+        #expect(only.contents == SyncPlanEntry.Contents(items: 4, bytes: 7, newest: time(noon, .nanosecond)))
         #expect(only.right == nil)
         let opposite = try await compare(right, left)
         #expect(opposite.differences == ["only: rightOnly", "both/x: rightOnly", "both/deep/y: rightOnly"])
@@ -244,7 +246,9 @@ struct Unit_Sync_Compare {
         for (first, second) in [(left, right), (right, left)] {
             let result = try await compare(first, second)
             #expect(result.differences == ["a: typeMismatch"])
-            #expect(result.entries[0].contents == SyncPlanEntry.Contents(items: 1, bytes: 3))
+            #expect(
+                result.entries[0].contents
+                    == SyncPlanEntry.Contents(items: 1, bytes: 3, newest: time(noon, .nanosecond)))
         }
     }
 

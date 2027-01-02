@@ -8,16 +8,22 @@ package struct PlannedItem: Sendable, Equatable {
     package var source: Location?
     package var destination: Location?
     package var size: UInt64
+    /// Only for a job with a `SyncSpec`. A folder that has it is not expanded before its performer asks for that.
+    package var expectation: SyncExpectation?
+    /// The item is not performed, and is skipped from the start with this code in its warnings.
+    package var skipReason: String?
 
     package init(
         kind: JobItem.Kind, action: JobItem.Action, source: Location? = nil, destination: Location? = nil,
-        size: UInt64 = 0
+        size: UInt64 = 0, expectation: SyncExpectation? = nil, skipReason: String? = nil
     ) {
         self.kind = kind
         self.action = action
         self.source = source
         self.destination = destination
         self.size = size
+        self.expectation = expectation
+        self.skipReason = skipReason
     }
 }
 
@@ -37,7 +43,7 @@ extension JobSpec.Operation {
                 // What the targets are is not known, and does not matter.
                 targets.map { PlannedItem(kind: .file, action: .setAttributes, source: $0) }
             case .renameBatch(let directory, let renames):
-                try renames.map {
+                try renames.checkingNewNames(in: directory).map {
                     PlannedItem(
                         kind: .file, action: .rename, source: try directory.appending($0.from),
                         destination: try directory.appending($0.to))
@@ -46,6 +52,23 @@ extension JobSpec.Operation {
                 nil
             }
         }
+    }
+}
+
+extension [RenamePair] {
+    /// Throws if two of them want the same name, also if only the Unicode form differs: hardly any file system could keep
+    /// both, and nobody could tell them apart. Whether case counts is only known with a session (`RenameBatch`).
+    fileprivate func checkingNewNames(in directory: Location) throws -> Self {
+        var texts: Set<String> = []
+        var names: Set<FileName> = []
+        for pair in self {
+            // Equal strings are canonically equivalent.
+            let isNew =
+                String(validating: pair.to.raw, as: UTF8.self).map { texts.insert($0).inserted }
+                ?? names.insert(pair.to).inserted
+            if !isNew { throw VFSError.alreadyExists(try directory.path.appending(pair.to)) }
+        }
+        return self
     }
 }
 

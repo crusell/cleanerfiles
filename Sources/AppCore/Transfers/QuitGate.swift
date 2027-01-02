@@ -16,6 +16,8 @@ import Observation
     }
 
     private static let shutdownLimit = Duration.seconds(5)
+    /// Of `beforeShutdown`: the end of the queue must not wait for it.
+    private static let preparationLimit = Duration.seconds(1)
 
     /// Set while the user has to choose.
     public private(set) var question: Question?
@@ -32,6 +34,8 @@ import Observation
     @ObservationIgnored public var onBringForward: (() -> Void)?
     /// Called once, when the quit can no longer be cancelled.
     @ObservationIgnored public var onEnding: (() -> Void)?
+    /// What the engine has to do before it is told to shut down, which it is after 1 s in any case.
+    @ObservationIgnored public var beforeShutdown: (() async -> Void)?
 
     @ObservationIgnored private let transfers: TransferQueueModel
     @ObservationIgnored private let engine: JobEngine
@@ -153,11 +157,27 @@ import Observation
             reply()
         }
         Task {
+            await prepare()
             // Whatever it answers, the app quits.
             _ = try? await engine.send(.prepareShutdown)
             limit.cancel()
             reply()
         }
+    }
+
+    private func prepare() async {
+        guard let beforeShutdown else { return }
+        let (ends, end) = AsyncStream.makeStream(of: Never.self)
+        Task {
+            await beforeShutdown()
+            end.finish()
+        }
+        let limit = Task {
+            try? await clock.sleep(for: Self.preparationLimit)
+            end.finish()
+        }
+        for await _ in ends {}
+        limit.cancel()
     }
 
     private func reply() {

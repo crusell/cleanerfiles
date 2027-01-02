@@ -5,31 +5,50 @@ import VFS
 package struct Lane: Hashable, Sendable {
     package var source: FileSystemID?
     package var destination: FileSystemID?
+    /// Of a deletion of a sync: where its counterpart is looked at. That takes no transfer slot.
+    package var counterpart: FileSystemID?
     /// For the operations on single entries, which take no transfer slot (transfers.md section 6.7).
     package var usesBrowseSession: Bool
+    /// Files that are copied from one place of a connection to another. Where that does one thing at a time, a run
+    /// takes two transfer slots (transfers.md section 4.1).
+    package var copiesWithin: Bool
 
     package init(_ item: TransferItem) {
         source = item.item.source?.fileSystem
         destination = item.item.destination?.fileSystem
+        counterpart = item.expectation?.counterpart?.fileSystem
         usesBrowseSession =
             switch item.item.action {
             case .rename, .makeDirectory, .createFile, .createSymlink, .setAttributes: true
             case .copy, .moveByRename, .removeSource, .delete, .trash: false
             }
+        copiesWithin =
+            if case .connection = source, source == destination {
+                item.item.action == .copy && item.item.kind == .file
+            } else {
+                false
+            }
     }
 
-    /// The distinct ones, `.local` included.
+    /// The distinct ones, `.local` included. All of them have to be connected.
     package var fileSystems: Set<FileSystemID> {
-        Set([source, destination].compactMap(\.self))
+        Set([source, destination, counterpart].compactMap(\.self))
     }
 
     /// Those on which a run takes a transfer slot and opens a session of its own.
-    package var transferFileSystems: Set<FileSystemID> { usesBrowseSession ? [] : fileSystems }
+    package var transferFileSystems: Set<FileSystemID> {
+        usesBrowseSession ? [] : Set([source, destination].compactMap(\.self))
+    }
 }
 
 extension TransferItem {
-    /// `removeMany` can do it, if the file system has that.
-    var isRemovalOfOneEntry: Bool { item.action == .delete && item.kind != .directory }
+    fileprivate var isDeletionOfOneEntry: Bool { item.action == .delete && item.kind != .directory }
+
+    /// `removeMany` can do it, if the file system has that. What a sync deletes is looked at again one by one.
+    var isRemovalOfOneEntry: Bool { isDeletionOfOneEntry && expectation == nil }
+
+    /// What a sync deletes, which waits until everything else of the job has ended (transfers.md section 18.6).
+    var isSyncDeletion: Bool { expectation != nil && (item.action == .delete || item.action == .trash) }
 
     /// It can be written under a temporary name, also when a rename turns out to be impossible.
     var isCopyOfOneEntry: Bool {
@@ -67,10 +86,10 @@ package struct ReadyItems: Sendable {
     /// Inserting an id twice changes nothing.
     package mutating func insert(_ item: TransferItem) {
         let value = item.item
-        let isRemoval = item.isRemovalOfOneEntry
         let isSmall = value.kind == .file && value.state == .pending && value.size <= Self.smallFile
         let entry = Entry(
-            id: value.id, smallSize: isRemoval ? 0 : isSmall ? value.size : nil, isRemoval: isRemoval)
+            id: value.id, smallSize: item.isDeletionOfOneEntry ? 0 : isSmall ? value.size : nil,
+            isRemoval: item.isRemovalOfOneEntry)
         Self.insert(entry, into: &queues[Lane(item), default: []])
     }
 

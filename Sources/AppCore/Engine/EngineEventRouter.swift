@@ -18,10 +18,10 @@ public final class EngineEventRouter {
 
     /// `jobProgress`, `jobStateChanged`, `conflictRaised` and `queueProblem`.
     public weak var jobs: (any EngineEventReceiver)?
+    /// `jobProgress` of its own jobs, which the queue does not show.
+    public weak var previews: (any EngineEventReceiver)?
     /// `logLine`.
     public weak var activityLog: (any EngineEventReceiver)?
-    /// `measureTreeProgress`.
-    public weak var folderSizes: (any EngineEventReceiver)?
     /// `syncCompareProgress`.
     public weak var sync: (any EngineEventReceiver)?
     /// `certificatePinIsStale`.
@@ -88,15 +88,16 @@ public final class EngineEventRouter {
             }
         case .connectionNotice(let notice):
             if !connections.show(notice) { drop("connectionNotice") }
-        case .jobProgress: route(event, to: jobs, "jobProgress")
+        case .jobProgress:
+            if previews?.receive(event) != true { route(event, to: jobs, "jobProgress") }
         case .jobStateChanged: route(event, to: jobs, "jobStateChanged")
         case .conflictRaised: route(event, to: jobs, "conflictRaised")
         case .queueProblem: route(event, to: jobs, "queueProblem")
         case .logLine: _ = activityLog?.receive(event)  // logging a dropped line could make another one
-        case .measureTreeProgress: route(event, to: folderSizes, "measureTreeProgress")
         case .syncCompareProgress: route(event, to: sync, "syncCompareProgress")
         case .certificatePinIsStale: route(event, to: certificatePins, "certificatePinIsStale")
-        case .listingBatch: drop("listingBatch")  // `EngineClient` keeps these two
+        case .listingBatch: drop("listingBatch")  // `EngineClient` keeps these three
+        case .measureTreeProgress: drop("measureTreeProgress")
         case .requestCancelled: drop("requestCancelled")
         case .unknown(let name): log.warning("Dropped an unknown event of the engine: \(.public(name))")
         }

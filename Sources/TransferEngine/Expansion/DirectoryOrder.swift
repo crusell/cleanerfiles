@@ -3,9 +3,10 @@ import EngineProtocol
 // The order of execution within a job, apart from discovery order (transfers.md section 3).
 
 extension TransferItem {
-    /// Its children become items of their own: a directory with the action `copy` or `delete`.
+    /// Its children become items of their own: a directory with the action `copy` or `delete`. One of a sync is a single
+    /// entry until its performer has compared it and hands it over.
     package var isExpanded: Bool {
-        item.kind == .directory && (item.action == .copy || item.action == .delete)
+        item.kind == .directory && (item.action == .copy || item.action == .delete) && expectation == nil
     }
 
     /// A child waits until its directory exists at the destination, that is until the parent is `awaitingChildren`.

@@ -36,6 +36,12 @@ package struct DataPath: ItemPerformer {
         try await ItemCopy.discard(item, on: destination)
     }
 
+    package func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack {
+        try await RenameBatch.takeBack(item, cycle, on: fileSystem)
+    }
+
     // MARK: Starting
 
     private func start(_ work: ItemWork) async throws -> ItemDetails {
@@ -50,13 +56,7 @@ package struct DataPath: ItemPerformer {
         case .moveByRename:
             return try await move(work)
         case .rename:
-            if item.step == .renamedToTemp, let tempName = item.tempName {
-                try await finishParked(tempName, work, &details)
-            } else if try await !work.hasRenamed(&details) {
-                let (source, from) = try work.requiredSource
-                try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
-            }
-            details.wasServerSide = true
+            return try await RenameBatch.perform(work)
         case .delete:
             // A directory goes when its children are gone.
             guard item.item.kind != .directory else { break }
@@ -89,19 +89,6 @@ package struct DataPath: ItemPerformer {
             throw VFSError.unsupported(operation: "removeSource")
         }
         return details
-    }
-
-    /// The earlier run has renamed the file to `tempName` (transfers.md section 20.3).
-    private func finishParked(_ tempName: FileName, _ work: ItemWork, _ details: inout ItemDetails) async throws {
-        let (source, from) = try work.requiredSource
-        let parked = try (from.parent ?? from).appending(tempName)
-        if try await source.entryIfPresent(at: parked) != nil {
-            try await source.rename(parked, to: try work.requiredDestination.path, overwrite: false)
-        } else if try await !work.isRenamed(details) {
-            throw VFSError.notFound(parked)
-        }
-        details.step = .none
-        details.tempName = nil
     }
 
     /// One rename if the name is free. Only where that is not possible at all is the item copied, verified and removed.
@@ -335,12 +322,12 @@ package struct DataPath: ItemPerformer {
 extension ItemWork {
     /// An earlier run ended with an interruption, or with the engine. What it asked for last may have been done all the
     /// same.
-    var isRepeat: Bool { item.wasInterrupted || item.item.lastError?.isInterruption == true }
+    package var isRepeat: Bool { item.wasInterrupted || item.item.lastError?.isInterruption == true }
 
     /// Call before the first rename of the source. True if an earlier run has done it and only the answer was lost: the
     /// source is gone, and what has the new name is what the source was. Otherwise the journal has what the source was
     /// when this returns, so that a repeat can tell.
-    fileprivate func hasRenamed(_ details: inout ItemDetails) async throws -> Bool {
+    func hasRenamed(_ details: inout ItemDetails) async throws -> Bool {
         // The expansion has saved it. Only a repeat has to look, which costs a round trip.
         if !isRepeat, details.sourceSnapshot?.modified != nil { return false }
         let (fileSystem, from) = try requiredSource
@@ -363,7 +350,7 @@ extension ItemWork {
 
     /// Whether what has the new name is what the source was: the same size and date, or by the weak proof. Nothing may be
     /// removed because of it.
-    fileprivate func isRenamed(_ details: ItemDetails) async throws -> Bool {
+    func isRenamed(_ details: ItemDetails) async throws -> Bool {
         guard let snapshot = details.sourceSnapshot, snapshot.modified != nil,
             let renamed = try await requiredSource.fileSystem.entryIfPresent(at: try requiredDestination.path)
         else { return false }

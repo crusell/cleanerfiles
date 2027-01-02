@@ -221,6 +221,10 @@ import VFS
     private func receive(_ change: JobStateChange) -> Bool {
         let id = change.jobID
         guard rows[id] != nil else {
+            if !change.showInQueue {
+                hidden.insert(id)
+                return true
+            }
             return receiveUnknown(id) { unknown in
                 if let known = unknown.change, change.revision <= known.revision { return }
                 unknown.change = change
@@ -431,6 +435,9 @@ import VFS
     /// The same without a request of its own.
     func listed() async { await listing?.value }
 
+    /// Whether the last request for the queue was answered, so that a job without a row has left it.
+    @ObservationIgnored private(set) var isListRead = false
+
     private func ask(_ cause: Cause) {
         if cause == .event, isListBlocked { return }
         if listing == nil {
@@ -450,8 +457,12 @@ import VFS
                 guard case .jobs(let jobs) = try await engine.send(.listJobs) else { throw Self.wrongReply }
                 // A reply that a new session has overtaken may count its revisions like another process. `running` asks
                 // again, or has done so.
-                if session == self.session { take(jobs, from: request) }
+                if session == self.session {
+                    isListRead = true
+                    take(jobs, from: request)
+                }
             } catch {
+                isListRead = false
                 listFailed(Self.vfsError(error))
             }
         } while again != nil
@@ -597,6 +608,9 @@ import VFS
         return items
     }
 
+    /// The item of the first source. The engine gives the items in the order in which it has found them.
+    func topItem(of job: JobID) async throws -> JobItem? { try await itemPage(0, of: job).items.first }
+
     private func itemPage(_ page: Int, of job: JobID) async throws -> JobItemPage {
         guard case .jobItems(let items) = try await engine.send(.jobItems(job, page: page)) else {
             throw Self.wrongReply
@@ -636,6 +650,9 @@ import VFS
     }
 
     // MARK: - Commands
+
+    /// Running totals and, as the last element, the total. No job, and no row of the queue.
+    func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> { engine.measureTree(root) }
 
     /// The row comes with the first event of the job or with the next reply. After `cancelled` the engine may have
     /// accepted the job all the same.

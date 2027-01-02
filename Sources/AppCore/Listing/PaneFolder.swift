@@ -23,7 +23,7 @@ public final class PaneFolder {
     /// The name of the volume that the local folder is on.
     public var volumeName: String? {
         guard tab.location.fileSystem == .local else { return nil }
-        return Self.volume(of: tab.location.path, in: volumes)?.value.name
+        return tab.location.path.mountPoint(in: volumes.keys).flatMap { volumes[$0]?.name }
     }
     /// Set by whoever sees the activation of the app. AppCore does not import AppKit.
     public var isAppActive = true {
@@ -54,6 +54,8 @@ public final class PaneFolder {
         let note: PaneNote
     }
 
+    /// nil where nothing connects. A folder on a server is then listed at once.
+    @ObservationIgnored let remote: RemoteConnections?
     @ObservationIgnored private let services: FolderServices
     @ObservationIgnored private let now: () -> Duration
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -66,6 +68,8 @@ public final class PaneFolder {
     @ObservationIgnored private var inactiveSince: Duration?
     @ObservationIgnored private var notice: Notice?
     @ObservationIgnored private var watchPolls = false
+    /// The folder is on a server and shows, and is to be read once that is connected.
+    @ObservationIgnored private var awaitsConnection = false
 
     @ObservationIgnored private var selectionTrackings = 0
     @ObservationIgnored private var needsMeasuring = false
@@ -79,24 +83,30 @@ public final class PaneFolder {
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var measuring: Task<Void, Never>?
     @ObservationIgnored private var askingCapabilities: Task<Void, Never>?
+    /// Of the last question for the capabilities: the answer of an older one is too old to keep.
+    @ObservationIgnored private var capabilityQuestion = 0
     @ObservationIgnored private var askingFreeSpace: Task<Void, Never>?
 
     public init(
-        window: WindowModel, side: PaneSide, services: FolderServices = .system,
+        window: WindowModel, side: PaneSide, services: FolderServices = .system, remote: RemoteConnections? = nil,
         clock: some Clock<Duration> = ContinuousClock()
     ) {
         self.window = window
         self.side = side
         self.services = services
+        self.remote = remote
         let start = clock.now
         let now = { start.duration(to: clock.now) }
         let sleep: @Sendable (Duration) async throws -> Void = { try await clock.sleep(for: $0) }
         self.now = now
         self.sleep = sleep
-        columnListings = ColumnListings(services: services, now: now, sleep: sleep)
+        columnListings = ColumnListings(services: services, remote: remote, now: now, sleep: sleep) { [weak window] in
+            window?.folderSizes?.drop(around: $0)
+        }
 
         follow(since: .zero)
         followColumns()
+        if remote != nil { followConnection() }
         followingVolumes = Task { [weak self, volumes = services.volumes()] in
             for await mounted in volumes {
                 self?.volumesChanged(to: mounted)
@@ -122,7 +132,9 @@ public final class PaneFolder {
 
     /// A job has changed these folders. A pane that is hidden reads its folder again when it is shown.
     func directoriesChanged(_ directories: Set<Location>) {
-        if isVisible, let visit, isCurrent(visit), visit.search == nil, directories.contains(visit.location) {
+        if isVisible, let visit, isCurrent(visit), visit.search == nil, directories.contains(visit.location),
+            isReachable(visit)
+        {
             visit.refresh.request()
         }
         columnListings.refresh(in: directories)
@@ -137,6 +149,8 @@ public final class PaneFolder {
         guard let fileSystem = services.fileSystem(location.fileSystem) else {
             throw VFSError.unsupported(operation: "makeName")
         }
+        // The engine would connect again for it.
+        guard location.fileSystem.isReachable(through: remote) else { throw VFSError.connectionLost }
         var path: VFSPath
         switch typed.start {
         case .root: path = .root
@@ -177,7 +191,7 @@ public final class PaneFolder {
             stopWatching()
         } else if isNewVisit || !wasVisible {
             show()
-        } else if wasInactiveLong, let visit, visit.search == nil {
+        } else if wasInactiveLong, let visit, visit.search == nil, isReachable(visit) {
             visit.refresh.request()
         }
     }
@@ -192,6 +206,35 @@ public final class PaneFolder {
         let columns = isVisible ? tab.folderColumns.filter { !$0.isActive } : []
         columnListings.follow(columns)
     }
+
+    private func followConnection() {
+        track(for: self) {
+            _ = (connectionState, remote?.states.isWaitingForService)
+        } onChange: { folder in
+            Task { [weak folder] in folder?.followConnection() }
+        }
+        guard let visit, isCurrent(visit), visit.location.fileSystem != .local else { return }
+        var summary = summary
+        summary.state = state(of: ListingUpdate(visit.tab.listing))
+        assign(summary)
+        guard isVisible else { return }
+        if !isReachable(visit) {
+            awaitsConnection = true
+        } else if awaitsConnection {
+            awaitsConnection = false
+            // What the end of the connection interrupted has been started again by `EngineEventRouter`.
+            switch visit.tab.listing.state {
+            case .idle: list(visit)
+            case .error: visit.refresh.request()
+            case .loading, .partial, .loaded, .disconnected: break
+            }
+            // Perhaps another mode of the same connection now, such as legacy SCP after a change of its protocol.
+            askCapabilities(of: visit, again: true)
+            columnListings.connected()
+        }
+    }
+
+    private func isReachable(_ visit: Visit) -> Bool { visit.location.fileSystem.isReachable(through: remote) }
 
     /// Whether the pane still shows this visit. Also right after a navigation that `follow` has not dealt with yet.
     private func isCurrent(_ visit: Visit) -> Bool {
@@ -209,8 +252,7 @@ public final class PaneFolder {
         self.visit = visit
 
         let updates = listing.changes
-        let update = ListingUpdate(
-            change: .stateChanged, rows: listing.rows, state: listing.state, isRefreshing: listing.isRefreshing)
+        let update = ListingUpdate(listing)
         let note = notice.flatMap { $0.tab === tab && $0.visit == tab.visit ? $0.note : nil }
         clearings += 1
         assign(
@@ -244,6 +286,7 @@ public final class PaneFolder {
     private func show() {
         guard let visit else { return }
         stopWatching()
+        awaitsConnection = false
         let location = visit.location
         watching = Task { [weak self, services] in
             if visit.tab.isUnchecked, location.fileSystem == .local {
@@ -280,22 +323,42 @@ public final class PaneFolder {
         watchedFolder = isWatched ? visit.location.path : nil
         watchPolls = watch?.polls ?? false
 
-        guard let fileSystem = services.fileSystem(visit.location.fileSystem) else { return isWatched }
+        connectIfFirstShown(visit.tab)
+        guard isReachable(visit) else {
+            awaitsConnection = true
+            return isWatched
+        }
         if let search = visit.search {
             // A search runs again only when the user asks for it.
             if visit.tab.listing.state == .idle { list(resultsOf: search, in: visit) }
         } else if visit.tab.listing.state == .idle {
-            visit.tab.listing.list(visit.location.path, on: fileSystem)
+            list(visit)
         } else {
             visit.refresh.request()
         }
-        if visit.tab.capabilities == nil {
-            askingCapabilities = Task { [weak tab = visit.tab, number = visit.number, location = visit.location] in
-                let capabilities = try? await fileSystem.capabilities(at: location.path)
-                if let tab, tab.visit == number { tab.capabilities = capabilities }
-            }
-        }
+        askCapabilities(of: visit)
         return isWatched
+    }
+
+    private func list(_ visit: Visit) {
+        guard let fileSystem = services.fileSystem(visit.location.fileSystem) else { return }
+        visit.tab.listing.list(visit.location.path, on: fileSystem)
+    }
+
+    /// `again` asks also when the tab has capabilities, and keeps them until the answer comes, so that nothing blinks.
+    private func askCapabilities(of visit: Visit, again: Bool = false) {
+        guard again || visit.tab.capabilities == nil, let fileSystem = services.fileSystem(visit.location.fileSystem)
+        else { return }
+        askingCapabilities?.cancel()
+        capabilityQuestion += 1
+        let question = capabilityQuestion
+        askingCapabilities = Task {
+            [weak self, weak tab = visit.tab, number = visit.number, location = visit.location] in
+            let capabilities = try? await fileSystem.capabilities(at: location.path)
+            guard let self, question == self.capabilityQuestion, let tab, tab.visit == number, let capabilities
+            else { return }
+            tab.capabilities = capabilities
+        }
     }
 
     /// The listing keeps this and runs it again when it is reloaded, also when another pane shows the tab by then.
@@ -365,7 +428,9 @@ public final class PaneFolder {
         let vanished = before.filter { mounted[$0.key] == nil && $0.key != .root }
         let location = tab.location
         guard location.fileSystem == .local else { return }
-        guard let (mountPoint, volume) = Self.volume(of: location.path, in: vanished) else { return }
+        guard let mountPoint = location.path.mountPoint(in: vanished.keys), let volume = vanished[mountPoint] else {
+            return
+        }
         stopWatching()
         // A volume that is renamed gets another mount point. A second volume with the same UUID was there before.
         let renamed = mounted.first { volume.uuid != nil && $0.value.uuid == volume.uuid && before[$0.key] == nil }
@@ -375,14 +440,6 @@ public final class PaneFolder {
         } else {
             leave(for: services.homeFolder, .volumeGone(name: volume.name))
         }
-    }
-
-    /// The volume with the longest mount point that `path` is in.
-    private static func volume(
-        of path: VFSPath, in volumes: [VFSPath: MountedVolume]
-    ) -> (key: VFSPath, value: MountedVolume)? {
-        volumes.filter { path.components.starts(with: $0.key.components) }
-            .max { $0.key.components.count < $1.key.components.count }
     }
 
     private func leave(for path: VFSPath, _ reason: PaneNote?) {
@@ -396,6 +453,11 @@ public final class PaneFolder {
         if let visit, isCurrent(visit) {
             visit.tab.listingChanged()
             window.fileCommands.listingChanged(in: visit.tab)
+            // The second is a listing from the start, as after a reconnect.
+            if update.isRefreshing || visit.isRecorded && update.state == .loading {
+                window.folderSizes?.drop(around: visit.location)
+            }
+            window.inspector?.listingChanged(in: visit.tab)
         }
         var summary = summary
         summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)
@@ -433,6 +495,10 @@ public final class PaneFolder {
         condition.hasFilter = tab.filter?.isEmpty == false
         condition.isSearch = visit?.search != nil
         condition.isPrivacyDenial = isPrivacyDenial
+        if let remote, tab.location.fileSystem != .local {
+            condition.connection = connectionState
+            condition.isWaitingForService = remote.states.isWaitingForService
+        }
         return condition.paneState
     }
 
@@ -486,9 +552,10 @@ public final class PaneFolder {
     }
 
     private func readFreeSpace() {
-        guard let visit, isCurrent(visit), let fileSystem = services.fileSystem(visit.location.fileSystem) else {
-            return
-        }
+        // The engine would connect again for it.
+        guard let visit, isCurrent(visit), isReachable(visit),
+            let fileSystem = services.fileSystem(visit.location.fileSystem)
+        else { return }
         let location = visit.location
         let time = now()
         freeSpace = freeSpace.filter { $0.key == location || time - $0.value.time < Self.freeSpaceInterval }
@@ -566,6 +633,14 @@ extension TabModel {
     }
 }
 
+extension ListingUpdate {
+    /// What the listing shows now.
+    @MainActor fileprivate init(_ listing: ListingModel) {
+        self.init(
+            change: .stateChanged, rows: listing.rows, state: listing.state, isRefreshing: listing.isRefreshing)
+    }
+}
+
 private func isLocalDenial(_ update: ListingUpdate, at location: Location) -> Bool {
     if case .error(.permissionDenied) = update.state { location.fileSystem == .local } else { false }
 }
@@ -600,5 +675,19 @@ extension FolderServices {
             path = parent
         }
         return .root
+    }
+}
+
+extension VFSPath {
+    /// The longest of these that the path is in.
+    func mountPoint(in mountPoints: some Sequence<VFSPath>) -> VFSPath? {
+        var longest: VFSPath?
+        for mountPoint in mountPoints
+        where mountPoint.components.count >= longest?.components.count ?? 0
+            && components.starts(with: mountPoint.components)
+        {
+            longest = mountPoint
+        }
+        return longest
     }
 }

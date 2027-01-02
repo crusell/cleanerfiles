@@ -21,6 +21,7 @@ package final class RunControl: Sendable {
         var isSending = false
         /// The last time something moved, or could again.
         var activeAt: Duration = .zero
+        var isCaseSensitive: Bool?
     }
 
     private let speedLimit: SpeedLimit?
@@ -117,6 +118,12 @@ package final class RunControl: Sendable {
 
     /// The new bytes of this attempt (transfers.md section 8).
     package var newBytes: UInt64 { condition.withLock { state.furthestByte - state.reached } }
+
+    /// Whether case counts in the folder of a batch rename, once an item of the run has asked.
+    package var isCaseSensitive: Bool? {
+        get { condition.withLock { state.isCaseSensitive } }
+        set { condition.withLock { state.isCaseSensitive = newValue } }
+    }
 
     /// The written data is being compared.
     package var isVerifying: Bool {
@@ -224,6 +231,8 @@ package struct ItemDetails: Sendable, Equatable {
     package var verification: JobItem.Verification
     /// See `TransferItem.distrustsPartialData`.
     package var distrustsPartialData: Bool
+    /// See `TransferItem.expectation`.
+    package var expectation: SyncExpectation?
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -238,6 +247,7 @@ package struct ItemDetails: Sendable, Equatable {
         uploadID = item.uploadID
         verification = item.item.verification
         distrustsPartialData = item.distrustsPartialData
+        expectation = item.expectation
     }
 
     mutating func warn(_ warning: String) {
@@ -252,7 +262,7 @@ package struct ItemWork: Sendable {
 
     package let item: TransferItem
     package let phase: Phase
-    package let spec: JobSpec
+    package var spec: JobSpec
     package let source: (any FileSystem)?
     package let destination: (any FileSystem)?
     package let control: RunControl
@@ -282,6 +292,14 @@ package struct ItemWork: Sendable {
     package let quarantinesDownloads: Bool
     /// The setting: if not, an interrupted item asks before it goes on (transfers.md section 7.2).
     package let resumesAutomatically: Bool
+    /// `source` and `destination` are one file system, but each has a session of its own.
+    package let hasTwoSessions: Bool
+    /// Only for a rename.
+    package let renameTurn: RenameTurn
+    /// What was compared, if the job is a sync.
+    package let sync: SyncSpec?
+    /// Where the counterpart of a deletion is looked at. Nil if the item has none.
+    package let counterpart: (any FileSystem)?
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
@@ -293,7 +311,8 @@ package struct ItemWork: Sendable {
         willReplaceFolder: @escaping @Sendable (_ folder: Location) async throws -> Void = { _ in },
         isWrittenByOther: @escaping @Sendable () async throws -> Bool = { false },
         hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true,
-        resumesAutomatically: Bool = true
+        resumesAutomatically: Bool = true, hasTwoSessions: Bool = false,
+        renameTurn: RenameTurn = RenameTurn(), sync: SyncSpec? = nil, counterpart: (any FileSystem)? = nil
     ) {
         self.item = item
         self.phase = phase
@@ -312,6 +331,10 @@ package struct ItemWork: Sendable {
         self.hasFailedChildren = hasFailedChildren
         self.quarantinesDownloads = quarantinesDownloads
         self.resumesAutomatically = resumesAutomatically
+        self.hasTwoSessions = hasTwoSessions
+        self.renameTurn = renameTurn
+        self.sync = sync
+        self.counterpart = counterpart
     }
 }
 
@@ -319,11 +342,14 @@ extension ItemWork {
     /// Of the marker folder that a replacement by this item makes.
     var markerName: FileName { FolderMarker.name(for: item.item.jobID, item: item.item.id) }
 
+    /// Whether the item is a fetch to the cache. A link at its source is followed, and its file is private to the user
+    /// (transfers.md section 15).
+    var isForCache: Bool { if case .fetchToCache = spec.operation { true } else { false } }
+
     /// Whether the new file is marked as downloaded: what comes from a server, also out of an archive there, to the
     /// Mac. The cache does not ask the setting (security.md section 15).
     var isDownload: Bool {
-        let isForCache = if case .fetchToCache = spec.operation { true } else { false }
-        return (quarantinesDownloads || isForCache) && destination?.id == .local && source?.id.connectionID != nil
+        (quarantinesDownloads || isForCache) && destination?.id == .local && source?.id.connectionID != nil
     }
 
     /// Whether an error of something that the item can do without ends the run all the same: the item is performed again
@@ -372,8 +398,11 @@ extension ItemWork {
     }
 }
 
-/// Thrown by `perform` for a directory that cannot be renamed and has to be copied and removed item by item.
-package struct NeedsExpansion: Error {}
+/// Thrown by `perform` for a directory that cannot be renamed and has to be copied and removed item by item, or for one
+/// of a sync that is as it was compared and is to be copied item by item.
+package struct NeedsExpansion: Error {
+    package init() {}
+}
 
 package protocol ItemPerformer: Sendable {
     /// Performs one phase of one item. The result is saved together with the end of the item. Throws the error the
@@ -385,4 +414,15 @@ package protocol ItemPerformer: Sendable {
     func removeMany(_ items: [TransferItem], on fileSystem: any FileSystem) async throws -> [JobItemID: VFSError]
     /// Deletes what a cancelled item has left at its destination.
     func discard(_ item: TransferItem, on destination: any FileSystem) async throws
+    /// See `RenameBatch.takeBack`.
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack
+    /// What the lister leaves out of every folder of the sync. Nil means that this performer does not know sync: the
+    /// queue then lists nothing and performs nothing of such a job.
+    func exclusions(of sync: SyncSpec) -> EntryFilter?
+}
+
+extension ItemPerformer {
+    package func exclusions(of sync: SyncSpec) -> EntryFilter? { nil }
 }

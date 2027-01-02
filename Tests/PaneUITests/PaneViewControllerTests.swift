@@ -29,6 +29,7 @@ private func files(_ count: Int) -> [Entry] {
     private(set) var banner: NSViewController?
     private let asked = AsyncStream.makeStream(of: PaneState.self)
 
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { false }
     func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? {
         banner = bannerView?()
         return banner

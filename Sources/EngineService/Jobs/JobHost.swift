@@ -1,6 +1,7 @@
 import Diagnostics
 import EngineProtocol
 import Foundation
+import SyncEngine
 import Synchronization
 import TransferEngine
 import VFS
@@ -46,6 +47,8 @@ final class JobHost: Sendable {
         /// The removals that have not been answered. All are of one queue: the next one opens only when the tasks that
         /// they wait for have ended.
         var removals: [UUID: Answer] = [:]
+        /// The downloads to the cache that run now. Each is told once when its job no longer goes on by itself.
+        var downloads: [JobID: AsyncStream<Never>.Continuation] = [:]
 
         var activeFileSystems: Set<FileSystemID> {
             guard let hosted, !hosted.isOver else { return [] }
@@ -58,6 +61,7 @@ final class JobHost: Sendable {
     private static let unknownJob = VFSError.other(
         domain: "EngineService", code: 2, message: "The job is no longer in the queue.")
 
+    let submittedPlans = SubmittedPlans()
     private let sessions: any SessionProvider
     private let clock: EngineClock
     private let activeFileSystemsChanged: @Sendable () -> Void
@@ -115,19 +119,25 @@ final class JobHost: Sendable {
                 directory: directory,
                 engineBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                 systemBootedAt: SystemBoot.date(), sessions: sessions,
-                settings: state.withLock { $0.settings }, clock: clock, performer: DataPath(),
+                settings: state.withLock { $0.settings }, clock: clock, performer: SyncPerformer(),
                 // The queue must not keep the host.
                 onConflict: { [weak self] in self?.send(.conflictRaised($0)) },
                 onEvent: { [weak self] event in
                     switch event {
                     case .queueProblem(.journalUnavailable(let error)):
                         self?.noteFailure(of: id)
-                        self?.endRemovals(with: error)
-                    case .jobStateChanged(let change): self?.noteState(change.state, of: change.jobID)
+                        self?.endWaits(with: error)
+                    case .jobStateChanged(let change):
+                        self?.noteState(change.state, of: change.jobID)
+                        // Nobody is asked about a file of the cache.
+                        if !change.state.isActive || change.counters.pendingDecisions > 0 {
+                            self?.state.withLock { $0.downloads[change.jobID] }?.finish()
+                        }
                     default: break
                     }
                     self?.send(event)
                 })
+            await endFetches(in: queue)
             await noteActiveJobs(of: queue, id)
             return queue
         } catch {
@@ -140,6 +150,9 @@ final class JobHost: Sendable {
     private func send(_ event: EngineEvent) {
         for transport in state.withLock({ Array($0.transports.values) }) { transport.send(.event(event)) }
     }
+
+    /// To every app, in no order with the events of the queue.
+    func report(_ problem: QueueProblem) { send(.queueProblem(problem)) }
 
     private func noteFailure(of id: Int) {
         let timer = changeState { state in
@@ -196,11 +209,15 @@ final class JobHost: Sendable {
     /// On the queue, as its events are, so no change of a job comes between the reading and the noting.
     private func noteActiveJobs(of queue: isolated TransferQueue, _ id: Int) {
         let jobs = queue.unendedJobs
+        let syncs = queue.unendedSyncs
         changeState { state in
             guard state.hosted?.id == id else { return }
             state.hosted?.isLookingUpJobs = false
             state.hosted?.activeJobs = Dictionary(
-                uniqueKeysWithValues: jobs.filter(\.state.isActive).map { ($0.id, $0.spec.operation.fileSystems) })
+                uniqueKeysWithValues: jobs.filter(\.state.isActive).map { job in
+                    let sides = syncs[job.id].map { [$0.left.fileSystem, $0.right.fileSystem] } ?? []
+                    return (job.id, job.spec.operation.fileSystems.union(sides))
+                })
         }
     }
 
@@ -301,13 +318,57 @@ final class JobHost: Sendable {
         }
     }
 
-    /// The queue is over. What a removal still waits for may never end.
-    private func endRemovals(with error: VFSError) {
-        let removals = state.withLock { state in
+    // MARK: The cache
+
+    /// Downloads a file to the cache as the job `id`. When this returns or throws, nothing of it can write any more. A
+    /// job that is not shown in the queue leaves it then.
+    func download(_ item: PlannedItem, _ spec: JobSpec, as id: JobID) async throws {
+        let (ends, end) = AsyncStream.makeStream(of: Never.self)
+        state.withLock { $0.downloads[id] = end }
+        defer { state.withLock { $0.downloads[id] = nil } }
+        let result: Result<Void, any Error>
+        do {
+            _ = try await enqueue { .jobID(try await $0.submit(spec, id: id, items: [item])) }()
+            for await _ in ends {}
+            try Task.checkCancellation()
+            guard case .jobItems(let page) = try await read({ .jobItems(try await $0.items(of: id, page: 0)) }),
+                let item = page.items.first
+            else { throw Self.unknownJob }
+            result = item.state == .done ? .success(()) : .failure(item.lastError ?? Self.notOpen)
+        } catch {
+            result = .failure(error)
+        }
+        // Not in this task, which can be cancelled.
+        await Task {
+            if case .failure = result {
+                _ = try? await enqueue { queue in
+                    try await queue.cancel(id)
+                    return .done
+                }()
+            }
+            if !spec.showInQueue { _ = try? await enqueueRemoval(of: [id])() }
+        }.value
+        try result.get()
+    }
+
+    /// The fetches of an earlier process: nobody waits for their files any more.
+    private func endFetches(in queue: TransferQueue) async {
+        let fetches = ((try? await queue.jobs()) ?? []).filter {
+            if case .fetchToCache = $0.spec.operation { true } else { false }
+        }
+        for job in fetches where !job.state.isTerminal { try? await queue.cancel(job.id) }
+        let hidden = fetches.filter { !$0.spec.showInQueue }.map(\.id)
+        if !hidden.isEmpty { try? await queue.removeJobsAfterCleanUp(hidden) }
+    }
+
+    /// The queue is over. What a removal still waits for may never end, and no event comes of the downloads any more.
+    private func endWaits(with error: VFSError) {
+        let (removals, downloads) = state.withLock { state in
             defer { state.removals = [:] }
-            return state.removals.values
+            return (Array(state.removals.values), Array(state.downloads.values))
         }
         for answer in removals { answer.finish(throwing: error) }
+        for end in downloads { end.finish() }
     }
 
     /// Does not wait in line, only for the opening. Works also when the queue has halted.
@@ -389,7 +450,7 @@ final class JobHost: Sendable {
             if await !queue.endInOrder(removingCompleted: removes) {
                 log.warning("The transfer queue did not end in order. The next opening recovers it.")
             }
-            endRemovals(with: Self.notOpen)
+            endWaits(with: Self.notOpen)
         }
         state.hosted?.ending = ending
         return ending
@@ -422,7 +483,7 @@ extension JobState {
 }
 
 extension JobSpec.Operation {
-    /// The file systems that the job needs.
+    /// The file systems that the operation names.
     fileprivate var fileSystems: Set<FileSystemID> {
         switch self {
         case .copy(let sources, let destination), .move(let sources, let destination):
@@ -432,7 +493,7 @@ extension JobSpec.Operation {
         case .renameBatch(let directory, _): [directory.fileSystem]
         case .makeDirectory(let location), .createFile(let location): [location.fileSystem]
         case .createSymlink(let links): Set(links.map(\.at.fileSystem))
-        // The engine keeps no plans yet (M4-T03).
+        // It names only the plan. The queue has the sides.
         case .syncExecution: []
         case .fetchToCache(let source, _): [source.fileSystem]
         case .uploadEditedFile(_, let destination, _, _): [destination.fileSystem]

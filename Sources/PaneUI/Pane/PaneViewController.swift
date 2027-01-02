@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import EngineProtocol
 import Observation
 import VFS
 
@@ -29,6 +30,8 @@ public final class PaneViewController: NSViewController {
     /// Always in the stack, and hidden without a filter: its field keeps the focus while the state views change.
     let filterBar = FilterBarView()
     let statusBar = StatusBarView()
+    /// For every view of the pane that takes or starts a drag.
+    let drops: DropController
     /// Holds the file view, and the state view over it.
     let container: NSView = ContainerView()
     private let stack: NSStackView
@@ -43,6 +46,9 @@ public final class PaneViewController: NSViewController {
     private var searchBarViewController: NSViewController?
     /// The tab that the search bar has been asked for; nil without a search.
     private var searchedTab: ObjectIdentifier?
+    /// Whether the last capabilities that were known said legacy SCP, and of which file system. A navigation forgets the
+    /// capabilities of the tab until the new folder answers, and the mark must not blink meanwhile.
+    private var knownLimited: (fileSystem: FileSystemID, isLimited: Bool)?
     /// While the pane controls the Quick Look panel, which does not keep them.
     var previewItems: PreviewItems?
     private var asked: Asked?
@@ -55,13 +61,18 @@ public final class PaneViewController: NSViewController {
         self.folder = folder
         self.chrome = chrome
         sleep = { try await clock.sleep(for: $0) }
+        drops = DropController(window: folder.window, side: folder.side)
         tabStrip = TabStripView(window: folder.window, side: folder.side)
         pathBar = PathBarViewController(window: folder.window, side: folder.side) {
             try await folder.path(typed: $0)
         }
+        pathBar.commandTitle = { chrome.contextMenuTitle(for: $0, hasTrash: false) }
         stack = NSStackView(views: [tabStrip, pathBar.view, filterBar, container, statusBar])
         super.init(nibName: nil, bundle: nil)
         filterBar.isHidden = true
+        tabStrip.drops = drops
+        pathBar.drops = drops
+        drops.onFeedback = { [statusBar] in statusBar.drop = $0 }
     }
 
     @available(*, unavailable)
@@ -106,8 +117,11 @@ public final class PaneViewController: NSViewController {
             part.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
-        // A state view lies over the file view, and passes a right click on to this one.
-        (container as? ContainerView)?.onMenu = { [weak self] in self?.fileViewController?.emptySpaceMenu() }
+        // A state view lies over the file view, and passes a right click and a drag on to this one.
+        if let container = container as? ContainerView {
+            container.onMenu = { [weak self] in self?.fileViewController?.emptySpaceMenu() }
+            container.takeDrops(with: drops) { [weak self] in self?.backgroundTarget }
+        }
 
         pane.setAccessibilityElement(true)
         pane.setAccessibilityRole(.group)
@@ -159,10 +173,16 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName) = withObservationTracking {
+        let (tab, location, summary, rootName, connection, isUnencrypted, isLimited) = withObservationTracking {
             // What the bars show, and the view mode.
             _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
-            return (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
+            let connection = folder.connection.map { _ in
+                PathBarConnection(server: folder.serverName, state: folder.connectionState)
+            }
+            return (
+                folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], connection,
+                chrome.isUnencrypted(folder.tab.location.fileSystem), folder.tab.capabilities?.limited
+            )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 // The folder follows a change of the window in a task of its own, which is queued by now. After it, the
@@ -172,9 +192,14 @@ public final class PaneViewController: NSViewController {
             }
         }
         // Only a local folder is on the volume of the Mac.
-        pathBar.rootName = location.fileSystem == .local ? rootName ?? "/" : "/"
+        pathBar.rootName = (location.fileSystem == .local ? rootName : connection?.server) ?? "/"
+        pathBar.connection = connection
+        pathBar.isUnencrypted = isUnencrypted
+        if let isLimited { knownLimited = (location.fileSystem, isLimited) }
+        pathBar.isLimited = knownLimited.map { $0.fileSystem == location.fileSystem && $0.isLimited } ?? false
         statusBar.summary = summary
         showFileView(of: tab)
+        dimFileView(for: summary.state)
         showBars()
         askForChrome(summary, of: tab, at: location)
     }
@@ -195,6 +220,7 @@ public final class PaneViewController: NSViewController {
         fileView.contextMenuHost = ContextMenuHost(
             activate: { [weak self] in self?.activate() },
             title: { [chrome] in chrome.contextMenuTitle(for: $0, hasTrash: $1) })
+        fileView.drops = drops
         fileViewController = fileView
         addChild(fileView)
         // Under a state view, which can be there already.
@@ -204,6 +230,26 @@ public final class PaneViewController: NSViewController {
         // of its columns itself.
         (fileView as? FileViewController)?.onRowsChange = { [weak self] in self?.placeStateView() }
         if hadFocus { focusFileView() }
+    }
+
+    /// The last listing of a server that is away for now.
+    private func dimFileView(for state: PaneState) {
+        let isAway =
+            switch state {
+            case .reconnecting, .offline: true
+            default: false
+            }
+        fileViewController?.view.alphaValue = isAway ? 0.5 : 1
+    }
+
+    /// The state of the connection itself, and so of no single column.
+    private func isOfWholePane(_ state: PaneState) -> Bool {
+        switch state {
+        case .notConnected, .connecting, .disconnected: true
+        case .offline: folder.isOfflineWithoutRows
+        case .error: folder.connectionState?.paneState == state
+        default: false
+        }
     }
 
     private func askForChrome(_ summary: PaneSummary, of tab: TabModel, at location: Location) {
@@ -221,7 +267,7 @@ public final class PaneViewController: NSViewController {
 
         switch summary.state {
         // Each column shows its own state, and the others stay usable.
-        case _ where tab.shownViewMode == .columns:
+        case _ where tab.shownViewMode == .columns && !isOfWholePane(summary.state):
             shown = nil
             showStateView(nil)
         // A folder without rows would be left blank for the time of the refresh.
@@ -245,6 +291,10 @@ public final class PaneViewController: NSViewController {
             showStateView(chrome.stateView(for: summary.state, in: folder))
             shown = now
         }
+    }
+
+    private var backgroundTarget: DropTarget? {
+        folder.tab.dropFolder.map { DropTarget(folder: $0, id: "pane.background", open: nil) }
     }
 
     // MARK: - The search and filter bars
@@ -386,9 +436,41 @@ public final class PaneViewController: NSViewController {
     }
 }
 
-/// Holds the file view and the state view over it.
+/// Holds the file view and the state view over it, and takes the drags that neither of them takes.
 private final class ContainerView: NSView {
     var onMenu: (() -> NSMenu?)?
+    private var drops: DropController?
+    private var dropTarget: () -> DropTarget? = { nil }
+    private let ring = DropRingView()
+
+    func takeDrops(with drops: DropController, target: @escaping () -> DropTarget?) {
+        self.drops = drops
+        dropTarget = target
+        registerForDraggedTypes(DropController.types)
+    }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(info) }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        let operation = drops?.update(info, over: dropTarget()) ?? []
+        ring.show(!operation.isEmpty, over: bounds, of: self)
+        return operation
+    }
+
+    override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        ring.removeFromSuperview()
+        drops?.exited()
+    }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        ring.removeFromSuperview()
+        return drops?.perform(info, on: dropTarget()) ?? false
+    }
+
+    override func draggingEnded(_ info: any NSDraggingInfo) {
+        ring.removeFromSuperview()
+        drops?.ended()
+    }
 
     /// A right click that no view in it has taken. On a scroller or the preview of a file it is not one on empty space.
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -398,6 +480,40 @@ private final class ContainerView: NSView {
             view = part.superview
         }
         return onMenu?()
+    }
+}
+
+/// Around the whole file view while a drop would go into its folder (design-spec.md section 8.3).
+final class DropRingView: NSView {
+    private static let width: CGFloat = 2
+
+    init() {
+        super.init(frame: .zero)
+        autoresizingMask = [.width, .height]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    /// Above all other subviews of `view`, one of which can have come since the last time.
+    func show(_ isShown: Bool, over frame: NSRect, of view: NSView) {
+        if !isShown {
+            removeFromSuperview()
+        } else if superview == nil {
+            self.frame = frame
+            view.addSubview(self)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlAccentColor.setStroke()
+        let path = NSBezierPath(rect: bounds.insetBy(dx: Self.width / 2, dy: Self.width / 2))
+        path.lineWidth = Self.width
+        path.stroke()
     }
 }
 

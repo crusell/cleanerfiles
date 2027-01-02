@@ -225,9 +225,20 @@ final class ConnectionPools: SessionProvider {
         try await browseSession(id, mayConnect: shared.state.withLock { !$0.isShutDown })
     }
 
-    private func browseSession(_ id: ConnectionID, mayConnect: Bool) async throws -> any FileSystem {
+    /// The same for a comparison whose session was lost: it also waits while the pool reconnects, until that succeeds or
+    /// is given up.
+    func fileSystemAfterLoss(_ id: ConnectionID) async throws -> any FileSystem {
+        let mayConnect = shared.state.withLock { !$0.isShutDown }
+        return try await afterDisconnect {
+            try await browseSession(id, mayConnect: mayConnect, waitsForReconnection: true)
+        }
+    }
+
+    private func browseSession(
+        _ id: ConnectionID, mayConnect: Bool, waitsForReconnection: Bool = false
+    ) async throws -> any FileSystem {
         guard let pool = await registry.pools[id] else { throw VFSError.connectionLost }
-        let session = await pool.browseSession(mayConnect: mayConnect)
+        let session = await pool.browseSession(mayConnect: mayConnect, waitsForReconnection: waitsForReconnection)
         return try await withTaskCancellationHandler {
             try await session.value()
         } onCancel: {
@@ -252,19 +263,28 @@ final class ConnectionPools: SessionProvider {
     func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem {
         if fileSystem == .local { return try localFileSystem() }
         guard case .connection(let id) = fileSystem else { throw VFSError.connectionLost }
-        return try await forQueue { try await browseSession(id, mayConnect: false) }
+        return try await afterDisconnect { try await browseSession(id, mayConnect: false) }
     }
 
     func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem, isSecond: false)
+    }
+
+    func openSecondTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem, isSecond: true)
+    }
+
+    private func openTransferSession(_ fileSystem: FileSystemID, isSecond: Bool) async throws -> TransferSession {
         if fileSystem == .local { return TransferSession(fileSystem: try localFileSystem(), close: {}) }
         guard case .connection(let id) = fileSystem, let pool = await registry.pools[id] else {
             throw VFSError.connectionLost
         }
-        return try await forQueue { try await pool.openTransferSession() }
+        return try await afterDisconnect { try await pool.openTransferSession(isSecond: isSecond) }
     }
 
-    /// To the queue `cancelled` is a failure of the item. After a disconnect the item must wait for the connection.
-    private func forQueue<Result: Sendable>(_ open: () async throws -> Result) async throws -> Result {
+    /// A disconnect of the user is no `cancelled` for those who did not ask for it. To the queue that would be a failure
+    /// of the item, which must wait for the connection, and a comparison would seem to have been cancelled itself.
+    private func afterDisconnect<Result: Sendable>(_ open: () async throws -> Result) async throws -> Result {
         do {
             return try await open()
         } catch VFSError.cancelled where !Task.isCancelled {

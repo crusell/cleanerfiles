@@ -61,7 +61,7 @@ package struct ItemCopy: Sendable {
                 try await destination.removeIfPresent(publication.old, isDirectory: false)
             }
         }
-        if let tempName = item.tempName {
+        if let tempName = item.tempName, try await publication.ownsTemporary(ItemDetails(item)) {
             try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
         }
     }
@@ -118,6 +118,11 @@ private struct Attempt {
 
     mutating func run() async throws {
         let wasCopied = details.step == .copied
+        // Then it is asked about like any other.
+        if details.tempName != nil, try await !publication.ownsTemporary(details) {
+            details.tempName = nil
+            try await work.save(details)
+        }
         if try await !isPublished() {
             try await copyOrRaiseConflict()
         } else {
@@ -219,7 +224,7 @@ private struct Attempt {
 
     /// Whether the final name has what the source has now, whatever the job asks to be verified.
     private mutating func hasContentOfSource() async throws -> Bool {
-        guard let original = try await source.entryIfPresent(at: from),
+        guard let original = try await source.entryIfPresent(at: from, followSymlinks: work.isForCache),
             let copy = try await destination.entryIfPresent(at: publication.final), copy.kind == original.kind
         else { return false }
         let isSame: Bool
@@ -404,7 +409,7 @@ private struct Attempt {
             if details.conflict != before { try await work.save(details) }
         }
 
-        let entry = try await source.stat(from, followSymlinks: false)
+        let entry = try await source.stat(from, followSymlinks: work.isForCache)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
         let check = ConflictCheck(
@@ -459,7 +464,13 @@ private struct Attempt {
             }
             let destination = self.destination
             try await create(isTemporary, check) {
-                try await destination.createSymlink(at: target, target: text)
+                do {
+                    try await destination.createSymlink(at: target, target: text)
+                } catch VFSError.unsupported(operation: "createSymlink") {
+                    // Only the request shows it: SFTP has links, but SFTPGo makes none. Another operation in the error
+                    // means that nothing can be made there, which is a failure.
+                    throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped)
+                }
             }
             if removesSource {
                 try await verifyLink(target, isTemporary, text)
@@ -524,7 +535,8 @@ private struct Attempt {
 
     /// Nil if it is not what was copied any more.
     private func unchangedSource() async throws -> Entry? {
-        guard let entry = try await source.entryIfPresent(at: from), entry.kind == .file,
+        guard let entry = try await source.entryIfPresent(at: from, followSymlinks: work.isForCache),
+            entry.kind == .file,
             details.sourceSnapshot?.isSameVersion(as: Snapshot(entry)) == true
         else { return nil }
         return entry
@@ -663,8 +675,8 @@ private struct Attempt {
                 details.wasServerSide = false
             }
         }
-        // The run has one session for both sides, and a file cannot be read and written on it at the same time.
-        if source.id == destination.id, capabilities.maxConcurrentOperations < 2 {
+        // With one session for both sides a file cannot be read and written at the same time.
+        if source.id == destination.id, capabilities.doesOneThingAtATime, !work.hasTwoSessions {
             throw VFSError.unsupported(operation: "copy within one connection")
         }
         if let offset {
@@ -703,7 +715,8 @@ private struct Attempt {
         let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
         let options = attributes.adding(
             to: WriteOptions(
-                mode: mode, expectedSize: entry.size, isDownload: work.isDownload,
+                mode: mode, expectedSize: entry.size, permissions: work.isForCache ? 0o600 : nil,
+                isDownload: work.isDownload,
                 uploadID: offset == nil ? nil : details.uploadID))
         let destination = self.destination
         if offset != nil {
@@ -818,7 +831,7 @@ private struct Attempt {
     /// Before the end of a copy that went on from partial data. Except for a wrong size, an error leaves that data to the
     /// next run, which sees what has changed.
     private func checkResumed(_ count: UInt64, mayReplace: Bool) async throws {
-        let entry = try await source.stat(from, followSymlinks: false)
+        let entry = try await source.stat(from, followSymlinks: work.isForCache)
         guard entry.kind == .file, let snapshot = details.sourceSnapshot, snapshot.isSameVersion(as: Snapshot(entry))
         else { throw VFSError.sourceChanged }
         guard count == snapshot.size else { throw VFSError.copyHasWrongSize }
@@ -830,7 +843,7 @@ private struct Attempt {
 
     /// Runs the call that creates the file. The journal has the temporary name before the file exists, and forgets it
     /// if the file was not made: then one with that name belongs to somebody else. The same for an upload whose parts
-    /// are kept.
+    /// are kept. If only the answer is missing, the file can be there, and it is empty.
     private mutating func create<Created: Sendable>(
         _ isTemporary: Bool, _ check: ConflictCheck, keepsUpload: Bool = false,
         _ call: @Sendable () async throws -> Created
@@ -854,6 +867,12 @@ private struct Attempt {
         try await work.save(details)
         do {
             return try await call()
+        } catch let error as VFSError
+            where isTemporary && !isLink && [.connectionLost, .timedOut, .cancelled].contains(error)
+        {
+            details.sourceSnapshot = .unwritten
+            try? await work.save(details)
+            throw error
         } catch {
             if isTemporary || details.isDirectPartial {
                 details.tempName = nil
@@ -872,7 +891,10 @@ private struct Attempt {
     /// Removes the temporary file that this item has made, in this run or an earlier one.
     private mutating func removeOwnTemporary() async throws {
         guard let tempName = details.tempName else { return }
-        try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
+        // Asked again: another Mac can have begun to write to an empty one meanwhile.
+        if try await publication.ownsTemporary(details) {
+            try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
+        }
         details.tempName = nil
         details.distrustsPartialData = false
         try await work.save(details)
@@ -1025,7 +1047,7 @@ extension ItemDetails {
 }
 
 extension Snapshot {
-    init(_ entry: Entry) {
+    package init(_ entry: Entry) {
         self.init(size: entry.size, modified: entry.modified, etag: nil)
     }
 }

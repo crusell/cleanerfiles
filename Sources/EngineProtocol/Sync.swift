@@ -96,10 +96,16 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
     public struct Contents: Codable, Sendable, Equatable {
         public var items: Int
         public var bytes: UInt64
+        /// Items in it that are left alone. What is below an excluded folder is not counted.
+        public var excluded: Int
+        /// The latest modification time of the files that are counted; nil if none has one.
+        public var newest: Timestamp?
 
-        public init(items: Int = 0, bytes: UInt64 = 0) {
+        public init(items: Int = 0, bytes: UInt64 = 0, excluded: Int = 0, newest: Timestamp? = nil) {
             self.items = items
             self.bytes = bytes
+            self.excluded = excluded
+            self.newest = newest
         }
     }
 
@@ -110,6 +116,8 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
     public var left: Entry?  // snapshots taken during the comparison
     public var right: Entry?
     public var contents: Contents?
+    /// Only for the engine: changes with the name, the kind, the size and the time of anything that `contents` counts.
+    public var contentsDigest: UInt64?
     public var difference: Difference
     public var action: Action
     public var reason: String  // a short code that the UI turns into text; empty for none
@@ -118,8 +126,8 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
 
     public init(
         index: Int, relativePath: [FileName], rightPath: [FileName]? = nil, kind: Entry.Kind, left: Entry?,
-        right: Entry?, contents: Contents? = nil, difference: Difference, action: Action, reason: String = "",
-        error: VFSError? = nil, isConflict: Bool
+        right: Entry?, contents: Contents? = nil, contentsDigest: UInt64? = nil, difference: Difference,
+        action: Action, reason: String = "", error: VFSError? = nil, isConflict: Bool
     ) {
         self.index = index
         self.relativePath = relativePath
@@ -128,6 +136,7 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
         self.left = left
         self.right = right
         self.contents = contents
+        self.contentsDigest = contentsDigest
         self.difference = difference
         self.action = action
         self.reason = reason

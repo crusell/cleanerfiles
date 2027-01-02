@@ -14,8 +14,11 @@ import VFS
     /// The queue of the coordinator.
     public let prompts: PromptQueue
     public let conflicts: ConflictModel
+    public let previews: QuickLookCache
     private let router: EngineEventRouter
     private let updates: AsyncStream<EngineUpdate>
+    /// nil for a test that reaches no folder of a connection.
+    private nonisolated let fileSystems: (@Sendable (ConnectionID) -> any FileSystem)?
     private var reading: Task<Void, Never>?
 
     /// Launches nothing until `start`. `listings` gives the listing of every folder that is open now, with its file
@@ -29,29 +32,46 @@ import VFS
         let client = EngineClient(hello: .ofApp, handler: coordinator)
         self.init(
             jobs: JobEngine(client), updates: client.updates, coordinator: coordinator, listings: listings,
-            directoriesChanged: directoriesChanged)
+            directoriesChanged: directoriesChanged, fileSystems: Self.fileSystems(of: client))
     }
 
     /// For tests. The coordinator is the one that answers the engine behind `jobs`.
     package init(
         jobs: JobEngine, updates: AsyncStream<EngineUpdate>, coordinator: PromptCoordinator,
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
-        directoriesChanged: @escaping ([Location]) -> Void
+        directoriesChanged: @escaping ([Location]) -> Void,
+        fileSystems: (@Sendable (ConnectionID) -> any FileSystem)? = nil
     ) {
+        self.fileSystems = fileSystems
         self.jobs = jobs
         self.updates = updates
         transfers = TransferQueueModel(engine: jobs)
         transfers.onDirectoriesChanged = directoriesChanged
         self.coordinator = coordinator
         coordinator.send = jobs.send
+        coordinator.allowRelaunch = jobs.allowRelaunch
         prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
+        previews = QuickLookCache(engine: jobs, connections: coordinator.connections)
         router = EngineEventRouter(connections: coordinator.connections, listings: listings)
         router.jobs = transfers
         router.certificatePins = coordinator
+        router.previews = previews
     }
 
     deinit { reading?.cancel() }
+
+    /// The folders of a connection, which the engine reads.
+    public nonisolated func fileSystem(of connection: ConnectionID) -> any FileSystem {
+        guard let fileSystems else { preconditionFailure("This engine has no client") }
+        return fileSystems(connection)
+    }
+
+    package nonisolated static func fileSystems(
+        of client: EngineClient
+    ) -> @Sendable (ConnectionID) -> any FileSystem {
+        { RemoteFileSystem(id: .connection($0), client: client) }
+    }
 
     /// Reads the updates of the client for the life of the app and asks for the queue, which launches the engine.
     public func start() {

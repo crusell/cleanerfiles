@@ -102,6 +102,31 @@ struct Unit_App_ConnectionStoreLibrary {
         }
     }
 
+    @Test("Several connections move in one write, in their order, and what is gone is left out")
+    func moveSeveral() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let group = ConnectionGroup(name: "g")
+        try await library.save(group)
+        let (a, b) = (connection("a", group: group.id), connection("b", group: group.id))
+        let (c, d) = (connection("c"), connection("d"))
+        for spec in [a, b, c, d] { try await library.save(spec) }
+
+        // A second write would fail.
+        folder.hook.arm { $0 > 1 }
+        try await library.moveConnections([d.id, ConnectionID(), c.id], toGroup: group.id, before: b.id)
+        #expect(names(try await reload(folder), in: group.id) == ["a", "d", "c", "b"])
+        folder.hook.arm { _ in false }
+        // Not in the group any more, or never: at the end.
+        try await library.moveConnections([a.id], toGroup: group.id, before: ConnectionID())
+        try await library.moveConnections([d.id], toGroup: nil, before: b.id)
+        let stored = try await reload(folder)
+        #expect(names(stored, in: group.id) == ["c", "b", "a"])
+        #expect(names(stored) == ["d"])
+        #expect(stored.sortedGroups == [group])
+    }
+
     @Test("An SMB connection keeps its share")
     func smb() async throws {
         let folder = Folder()
@@ -233,11 +258,11 @@ struct Unit_App_ConnectionStoreLibrary {
             try await library.save(FavouriteFolder(name: "g", location: location(.local)))
         }
         await #expect(throws: (any Error).self) { try await library.setCertificatePin(nil, for: server.id) }
-        await #expect(throws: (any Error).self) { try await library.acknowledgeUnencrypted(server.id) }
+        await #expect(throws: (any Error).self) { try await library.acknowledgeUnencrypted(acceptedFor: server) }
         #expect(files.map(folder.data) == before)
         #expect(await library.contents == contents)
         #expect(await library.certificatePin(for: server.id) == pin)
-        #expect(await library.hasAcknowledgedUnencrypted(server.id) == false)
+        #expect(await library.hasAcknowledgedUnencrypted(server) == false)
 
         folder.hook.arm { _ in false }
         try await library.save(connection("c"))
@@ -293,7 +318,7 @@ struct Unit_App_ConnectionStoreLibrary {
         try await library.save(original)
         try await library.save(connection("b"))
         try await library.setCertificatePin(pin, for: original.id)
-        try await library.acknowledgeUnencrypted(original.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: original)
 
         let copy = try await library.duplicate(original.id)
 
@@ -307,7 +332,7 @@ struct Unit_App_ConnectionStoreLibrary {
         #expect(names(stored) == ["a", "a copy", "b"])
         #expect(stored.connections(in: nil)[1] == expected)
         #expect(await library.certificatePin(for: copy.id) == nil)
-        #expect(await library.hasAcknowledgedUnencrypted(copy.id) == false)
+        #expect(await library.hasAcknowledgedUnencrypted(copy) == false)
     }
 
     @Test("Each change is published once, a failed change not at all", .timeLimit(.minutes(1)))
@@ -371,6 +396,64 @@ struct Unit_App_ConnectionStoreLibrary {
         #expect(names(try await reload(folder)) == ["new", "edited"])
     }
 
+    @Test("An edit changes the stored record in its place, and a new group puts it last there")
+    func edit() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let group = ConnectionGroup(name: "g")
+        try await library.save(group)
+        try await library.save(connection("other", group: group.id))
+        let a = connection("a")
+        try await library.save(a)
+        try await library.save(connection("b"))
+
+        let edited = try await library.edit(a.id) {
+            $0.name = "a2"
+            $0.localFolder = "/Users/test/Sites"
+        }
+        var stored = try await reload(folder)
+        #expect(names(stored) == ["a2", "b"])
+        #expect(edited == stored.connections.first { $0.id == a.id })
+        #expect(edited?.localFolder == "~/Sites")
+
+        let moved = try await library.edit(a.id) { $0.groupID = group.id }
+        stored = try await reload(folder)
+        #expect(names(stored, in: group.id) == ["other", "a2"])
+        #expect(names(stored) == ["b"])
+        #expect(moved?.sortIndex == 1)
+    }
+
+    @Test("An edit of a connection that is gone changes nothing")
+    func editGone() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let gone = connection("gone")
+        try await library.save(gone)
+        try await library.deleteConnection(gone.id)
+        let contents = await library.contents
+        #expect(try await library.edit(gone.id) { $0.name = "back" } == nil)
+        #expect(await library.contents == contents)
+        #expect(try await reload(folder) == contents)
+    }
+
+    @Test("An edit to an invalid value is refused, also one that leaves an invalid record as it is")
+    func editInvalid() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let bad = connection("bad", host: "-x")
+        var good = connection("good")
+        good.sortIndex = 1
+        try folder.write("connections.json", encodeStoreData(ConnectionsFile(connections: [bad, good], groups: [])))
+        let library = try folder.open()
+        let contents = await library.contents
+        await #expect(throws: VFSError.nameInvalid("host")) { try await library.edit(good.id) { $0.host = "-x" } }
+        await #expect(throws: VFSError.nameInvalid("host")) { try await library.edit(bad.id) { _ in } }
+        #expect(await library.contents == contents)
+        #expect(try await reload(folder) == contents)
+    }
+
     @Test("A new invalid record is refused and nothing is written")
     func invalidNew() async throws {
         let folder = Folder()
@@ -393,29 +476,30 @@ struct Unit_App_ConnectionStoreLibrary {
             try await library.setCertificatePin(pin, for: server.id)
         }
         await #expect(throws: VFSError.unsupported(operation: "acknowledgeUnencrypted")) {
-            try await library.acknowledgeUnencrypted(server.id)
+            try await library.acknowledgeUnencrypted(acceptedFor: server)
         }
         try await library.save(server)
         let connections = folder.data("connections.json")
         try await library.setCertificatePin(pin, for: server.id)
-        try await library.acknowledgeUnencrypted(server.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: server)
 
         var second = try folder.open()
         #expect(await second.certificatePin(for: server.id) == pin)
-        #expect(await second.hasAcknowledgedUnencrypted(server.id))
+        #expect(await second.hasAcknowledgedUnencrypted(server))
         #expect(folder.data("connections.json") == connections)
 
         try await library.setCertificatePin(nil, for: server.id)
         second = try folder.open()
         #expect(await second.certificatePin(for: server.id) == nil)
-        #expect(await second.hasAcknowledgedUnencrypted(server.id))
+        #expect(await second.hasAcknowledgedUnencrypted(server))
 
         try await library.setCertificatePin(pin, for: server.id)
         try await library.deleteConnection(server.id)
         #expect(await library.certificatePin(for: server.id) == nil)
-        #expect(await library.hasAcknowledgedUnencrypted(server.id) == false)
+        #expect(await library.hasAcknowledgedUnencrypted(server) == false)
         let trust = try #require(folder.data("trust.json"))
         #expect(!String(decoding: trust, as: UTF8.self).contains(pin.base64EncodedString()))
+        #expect(!String(decoding: trust, as: UTF8.self).contains("acknowledgedUnencrypted"))
     }
 
     @Test("Another protocol, host or port forgets the pin and the acknowledgement; other edits keep them")
@@ -438,7 +522,7 @@ struct Unit_App_ConnectionStoreLibrary {
             let server = connection("a")
             try await library.save(server)
             try await library.setCertificatePin(pin, for: server.id)
-            try await library.acknowledgeUnencrypted(server.id)
+            try await library.acknowledgeUnencrypted(acceptedFor: server)
 
             var edited = server
             edit(&edited)
@@ -446,7 +530,8 @@ struct Unit_App_ConnectionStoreLibrary {
             let expectedPin = forgets ? nil : pin
             for reader in [library, try folder.open()] {
                 #expect(await reader.certificatePin(for: server.id) == expectedPin)
-                #expect(await reader.hasAcknowledgedUnencrypted(server.id) == !forgets)
+                // With the values that are saved now, so that only what is stored can say no.
+                #expect(await reader.hasAcknowledgedUnencrypted(edited) == !forgets)
             }
         }
     }
@@ -487,6 +572,35 @@ struct Unit_App_ConnectionStoreLibrary {
         }
     }
 
+    @Test("An acknowledgement is stored, and counts, only for the saved server that it was given for")
+    func storeAcknowledgement() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = ftp()
+        try await library.save(server)
+        let edits: [@Sendable (inout ConnectionSpec) -> Void] = [
+            { $0.host = "old" }, { $0.port = 2121 }, { $0.port = nil }, { $0.protocol = .webdav },
+        ]
+        let others = edits.map { edit in
+            var other = server
+            edit(&other)
+            return other
+        }
+        for other in others { try await library.acknowledgeUnencrypted(acceptedFor: other) }
+        #expect(await library.hasAcknowledgedUnencrypted(server) == false)
+        #expect(folder.data("trust.json") == nil)
+
+        var renamed = server
+        renamed.name = "b"
+        renamed.user = "me"
+        try await library.acknowledgeUnencrypted(acceptedFor: renamed)
+        for reader in [library, try folder.open()] {
+            #expect(await reader.hasAcknowledgedUnencrypted(server))
+            for other in others { #expect(await reader.hasAcknowledgedUnencrypted(other) == false) }
+        }
+    }
+
     @Test("A pin that is not a SHA-256 is refused", arguments: [0, 31, 33])
     func pinOfWrongLength(_ count: Int) async throws {
         let folder = Folder()
@@ -509,7 +623,7 @@ struct Unit_App_ConnectionStoreLibrary {
         let server = ftp()
         try await library.deleteCertificatePin(pin, for: server.id)
         try await library.save(server)
-        try await library.acknowledgeUnencrypted(server.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: server)
         let newer = Data(repeating: 8, count: 32)
         try await library.storeCertificatePin(newer, acceptedFor: server)
 
@@ -518,7 +632,7 @@ struct Unit_App_ConnectionStoreLibrary {
         try await library.deleteCertificatePin(newer, for: server.id)
         for reader in [library, try folder.open()] {
             #expect(await reader.certificatePin(for: server.id) == nil)
-            #expect(await reader.hasAcknowledgedUnencrypted(server.id))
+            #expect(await reader.hasAcknowledgedUnencrypted(server))
         }
     }
 
@@ -529,7 +643,7 @@ struct Unit_App_ConnectionStoreLibrary {
         let library = try folder.open()
         let server = connection("a")
         try await library.save(server)
-        try await library.acknowledgeUnencrypted(server.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: server)
         let contents = await library.contents
 
         folder.hook.arm { $0 == 1 }
@@ -538,7 +652,7 @@ struct Unit_App_ConnectionStoreLibrary {
         await #expect(throws: (any Error).self) { try await library.save(edited) }
         #expect(await library.contents == contents)
         #expect(try await reload(folder) == contents)
-        #expect(await library.hasAcknowledgedUnencrypted(server.id))
+        #expect(await library.hasAcknowledgedUnencrypted(server))
     }
 
     @Test(

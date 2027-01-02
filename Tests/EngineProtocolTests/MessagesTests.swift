@@ -27,6 +27,7 @@ private struct FutureJobStateChange: Codable, Sendable {
     var summary = Samples.jobStateChange.summary
     var rememberedChoices = Samples.jobStateChange.rememberedChoices
     var revision = Samples.jobStateChange.revision
+    var showInQueue = Samples.jobStateChange.showInQueue
 }
 
 private func json(_ value: some Encodable) throws -> String {
@@ -131,6 +132,18 @@ struct Unit_Engine_Messages {
         }
     }
 
+    /// The check before a sync compares the folder with these.
+    @Test func theContentsOfAFolderRoundTrip() throws {
+        let page = try #require(
+            Samples.replies.lazy.compactMap { if case .syncPlanPage(let page) = $0 { page } else { nil } }.first)
+        let sample = try #require(page.entries.first?.contents)
+        #expect(sample.excluded == 9)
+        #expect(sample.newest != nil)
+        for contents in [sample, SyncPlanEntry.Contents(items: 1)] {
+            try expectRoundTrip(contents)
+        }
+    }
+
     @Test func everyTrustDecisionRoundTrips() throws {
         for decision in [HostKeyDecision.trust, .connectOnce, .replace, .cancel] {
             try expectRoundTrip(decision)
@@ -182,6 +195,16 @@ struct Unit_Engine_Messages {
     }
 
     // MARK: Unknown events
+
+    /// In a journal from before `destinationIsHeld` was there.
+    @Test func anOlderJobSpecDecodes() throws {
+        let spec = JobSpec(operation: .trash(targets: []), destinationIsHeld: true)
+        var fields = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec)) as? [String: Any])
+        #expect(fields.removeValue(forKey: "destinationIsHeld") != nil)
+        let old = try JSONDecoder().decode(JobSpec.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(old == JobSpec(operation: .trash(targets: [])))
+    }
 
     @Test func anUnknownEventNameDecodesToUnknown() throws {
         let message = Message(FutureEngineMessage.event(["brandNew": 1]))

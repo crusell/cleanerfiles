@@ -58,14 +58,14 @@ public struct SSHInvocation: Sendable {
 
     /// The file that must exist at `SSHRuntimePaths.configFile` before any of the command lines runs. A scratch file
     /// is for a key that is trusted for one connection only (security.md section 6.2).
-    public func configFile(knownHostsFile: String, scratchKnownHostsFile: String? = nil) throws(VFSError)
-        -> SSHConfigFile
-    {
+    public func configFile(
+        knownHostsFile: String, scratchKnownHostsFile: String? = nil, keepAliveInterval: Duration = .seconds(30)
+    ) throws(VFSError) -> SSHConfigFile {
         guard knownHostsFile.isAbsoluteSSHPath else { throw .nameInvalid("knownHostsFile") }
         guard scratchKnownHostsFile?.isAbsoluteSSHPath != false else { throw .nameInvalid("scratchKnownHostsFile") }
         return SSHConfigFile(
             knownHostsFile: knownHostsFile, scratchKnownHostsFile: scratchKnownHostsFile,
-            homeDirectory: homeDirectory, useUserConfig: useUserConfig)
+            homeDirectory: homeDirectory, useUserConfig: useUserConfig, keepAliveInterval: keepAliveInterval)
     }
 
     /// Not with `-N`: such a master outlives an engine that is killed. It carries `channel` on a pipe of ours instead,
@@ -125,13 +125,19 @@ public struct SSHInvocation: Sendable {
         return channel + ["-s", "--", host, name]
     }
 
-    /// `command` is a script for the remote shell. Quoting inside it is the caller's work.
-    public func exec(_ command: String) throws(VFSError) -> [String] {
+    /// `command` is a script for the remote shell, as bytes: it can hold a path that is not UTF-8. `ssh` sends a single
+    /// command argument to the server unchanged. Quoting inside it is the caller's work.
+    public func exec(_ command: [UInt8]) throws(VFSError) -> [[UInt8]] {
         // Without `--`, ssh also takes options from after the host. `--` stops that; the check is a second barrier.
-        guard !command.isEmpty, command.utf8.first != UInt8(ascii: "-"), !command.utf8.contains(0) else {
+        guard !command.isEmpty, command.first != UInt8(ascii: "-"), !command.contains(0) else {
             throw .nameInvalid("command")
         }
-        return channel + ["-o", "SessionType=default", "--", host, command]
+        return (channel + ["-o", "SessionType=default", "--", host]).map { Array($0.utf8) } + [command]
+    }
+
+    /// As `exec(_:)` for a command that is text.
+    public func exec(_ command: String) throws(VFSError) -> [String] {
+        try exec(Array(command.utf8)).map { String(decoding: $0, as: UTF8.self) }
     }
 
     public func terminal() -> [String] {

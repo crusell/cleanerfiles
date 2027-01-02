@@ -18,6 +18,9 @@ public struct Capabilities: Equatable, Codable, Sendable {
     public var readOnly: Bool  // can differ by folder, also on a remote file system (FileSystem.capabilities)
     public var limited: Bool  // legacy SCP mode: UI shows a "limited" badge
 
+    /// A file cannot be read and another written at the same time with one session.
+    package var doesOneThingAtATime: Bool { maxConcurrentOperations < 2 }
+
     public init(
         caseSensitive: Bool,
         resumeRead: Bool,

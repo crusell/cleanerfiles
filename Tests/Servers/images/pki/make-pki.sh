@@ -16,10 +16,13 @@ if [ -z "${CFM_TEST_USER:-}" ]; then
     echo "make-pki: CFM_TEST_USER is not set" >&2
     exit 64
 fi
-if ! [ -w "$output" ]; then
+# A write, not `[ -w ]`: the virtiofs mount of Colima shows the folder as root's with mode 755, and takes the write.
+probe="$output/.writable-$$"
+if ! : >"$probe" 2>/dev/null; then
     echo "make-pki: $output is not writable for uid $(id -u)" >&2
     exit 73
 fi
+rm -f "$probe"
 
 # ssh-keygen ends with "No user exists for uid ..." without this entry. macOS keeps its accounts elsewhere, so this asks
 # id, which prints nothing or the number for an unknown uid.

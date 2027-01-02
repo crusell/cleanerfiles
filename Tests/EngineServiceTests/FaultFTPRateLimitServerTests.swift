@@ -56,7 +56,7 @@ extension Fault_FTP_RateLimit {
             }
         }
 
-        private func expectUndisturbed(_ harness: FTPPoolHarness) async throws {
+        private func expectUndisturbed(_ harness: FTPFaultHarness) async throws {
             try await harness.look()
             #expect(harness.states == [.connecting, .connected])
             #expect(harness.links == 1)
@@ -64,7 +64,7 @@ extension Fault_FTP_RateLimit {
         }
 
         /// The server takes the settings of the first one; those after `-o` come on top. Only its own process is ended.
-        private func withLimitedServer(_ body: (FTPPoolHarness) async throws -> Void) async throws {
+        private func withLimitedServer(_ body: (FTPFaultHarness) async throws -> Void) async throws {
             let stack = try ComposeStack()
             // A run that was broken off can have left its server.
             let ports = Recorder<Int>()
@@ -86,8 +86,8 @@ extension Fault_FTP_RateLimit {
                 try await #require(Toxiproxy.current).withUpstream(
                     "\(Self.service):\(port)", restoring: "\(Self.service):21", of: Self.service
                 ) {
-                    let harness = try FTPPoolHarness(
-                        spec: .ftp(.ftpLegacy), setup: FTPTestLink.Setup(limits: FTPTimeLimits()))
+                    let harness = try FTPFaultHarness(
+                        spec: .ftp(.ftpLegacy), setup: FTPFaultHarness.Setup())
                     harness.answerPasswords(with: try #require(TestEndpoints.password))
                     try await withCleanup {
                         // It may need a moment until it listens.

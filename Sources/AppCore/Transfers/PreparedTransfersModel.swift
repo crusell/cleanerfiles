@@ -55,6 +55,10 @@ import VFS
     public private(set) var problem: Problem?
     /// Go is under way.
     public private(set) var isStarting = false
+    /// By name.
+    public internal(set) var savedLists: [SavedTransferList] = []
+    /// The file has been read, and what changes is kept.
+    public private(set) var canKeepLists = false
 
     @ObservationIgnored private let transfers: TransferQueueModel
     /// nil when the entries are not kept, or not any more.
@@ -84,10 +88,10 @@ import VFS
     // MARK: - Collecting
 
     public func add(_ operation: PreparedTransfer.Operation, _ sources: [Location], to destination: Location) {
-        replaceEntries(
-            with: entries
-                + sources.map { PreparedTransfer(operation: operation, source: $0, destination: destination) })
+        add(sources.map { PreparedTransfer(operation: operation, source: $0, destination: destination) })
     }
+
+    func add(_ new: [PreparedTransfer]) { replaceEntries(with: entries + new) }
 
     public func remove(_ removed: Set<PreparedTransfer>) {
         replaceEntries(with: entries.filter { !removed.contains($0) })
@@ -343,6 +347,8 @@ import VFS
             if let name = loaded.damagedFile { problem = .damaged(setAsideAs: name) }
             loading = nil
             kept = loaded.lists
+            savedLists = Self.sorted(loaded.lists.lists)
+            canKeepLists = true
             let (new, old) = (entries, loaded.lists.prepared)
             if policy == .ask { policy = old.policy }
             replaceEntries(with: old.entries + new)
@@ -355,13 +361,12 @@ import VFS
     }
 
     private var content: TransferListContent {
-        var content = kept
-        content.prepared = PreparedTransfers(entries: entries, policy: policy)
-        return content
+        TransferListContent(
+            prepared: PreparedTransfers(entries: entries, policy: policy), lists: savedLists)
     }
 
     /// One save at a time, and the last one has everything. One that failed waits for the next change.
-    private func changed() {
+    func changed() {
         guard let store, loading == nil, saving == nil, content != kept else { return }
         saving = Task {
             var tried: TransferListContent?
@@ -380,7 +385,7 @@ import VFS
         }
     }
 
-    /// Returns when the file has been read and everything is in it. For tests.
+    /// Returns when the file has been read and everything is in it, or that has failed.
     func saved() async {
         await loading?.value
         await saving?.value

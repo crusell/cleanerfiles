@@ -28,6 +28,9 @@ struct Integration_WebDAV_Conformance {
     ]
 
     private func verify(_ check: ConformanceCheck, _ server: Server) async throws {
+        if TestEndpoints.isNative, check.id == "C33" {
+            try Test.cancel("the volume of the Mac does not tell names apart by their case, and WebDAV cannot say so")
+        }
         let id = FileSystemID.connection(UUID())
         let files = try await connect(server.endpoint, id: id)
         defer { files.disconnect() }

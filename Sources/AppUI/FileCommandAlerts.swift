@@ -144,6 +144,17 @@ struct FileCommandAlertContent: Equatable {
             message = String(localized: "fileCommand.move.text", bundle: .module)
             confirm = nil
             isDestructive = false
+        case .promisedFilesMissing(let all):
+            title =
+                all
+                ? String(localized: "fileCommand.promised.none.title", bundle: .module)
+                : String(localized: "fileCommand.promised.some.title", bundle: .module)
+            message =
+                all
+                ? String(localized: "fileCommand.promised.none.text", bundle: .module)
+                : String(localized: "fileCommand.promised.some.text", bundle: .module)
+            confirm = nil
+            isDestructive = false
         case .cannotUndo(let direction, let obstacle):
             title = Self.undoTitle(direction)
             message = Self.undoObstacle(obstacle)
@@ -218,6 +229,7 @@ struct FileCommandAlertContent: Equatable {
         case .newFolder: String(localized: "fileCommand.failed.newFolder", bundle: .module)
         case .newFile: String(localized: "fileCommand.failed.newFile", bundle: .module)
         case .duplicate: String(localized: "fileCommand.failed.duplicate", bundle: .module)
+        case .link: String(localized: "fileCommand.failed.link", bundle: .module)
         }
     }
 }

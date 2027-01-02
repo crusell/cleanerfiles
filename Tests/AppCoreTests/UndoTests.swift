@@ -9,7 +9,7 @@ import VFS
 @testable import AppCore
 
 /// A window, and an engine that takes every job at once and ends it when the test says so.
-@MainActor private final class Bench {
+@MainActor class UndoBench {
     private(set) var specs: [JobSpec] = []
     private var jobs: [Job] = []
     var ids: [JobID] { jobs.map(\.id) }
@@ -32,7 +32,7 @@ import VFS
     var undo: UndoModel { window.undo }
 
     init() throws {
-        @MainActor final class Link { weak var bench: Bench? }
+        @MainActor final class Link { weak var bench: UndoBench? }
         let link = Link()
         transfers = TransferQueueModel(
             engine: JobEngine(
@@ -41,7 +41,7 @@ import VFS
         let root = Location(fileSystem: .local, path: .root)
         window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-            transfers: transfers)
+            transfers: transfers, staging: DropStaging(directory: URL(filePath: "/Drops")))
         link.bench = self
         undo.look = { [obstacle, gone, away, onLook] needs in
             await onLook.values.last?(needs)
@@ -126,6 +126,7 @@ import VFS
     func press(_ command: Command) async throws -> JobID {
         let count = jobs.count
         window.perform(command)
+        try await until { jobs.count > count }
         try await settle()
         try #require(jobs.count == count + 1)
         return jobs[count].id
@@ -133,6 +134,8 @@ import VFS
 
     func reason(_ command: Command) -> CommandState.DisabledReason? { window.state(of: command).disabledReason }
 }
+
+private typealias Bench = UndoBench
 
 private func place(_ names: [String]) throws -> VFSPath { try VFSPath(components: names.map(name)) }
 
@@ -175,6 +178,19 @@ struct Unit_App_Undo {
         try await bench.settle()
         _ = try await bench.press(.redo)
         #expect(bench.specs.map(\.conflictPolicy) == [.overwrite, .ask, .ask])
+    }
+
+    /// They would go back to a folder that is hidden and no longer there.
+    @Test func promisedFilesAreNoStep() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [try item(.moveByRename, ["a", "x"], ["b", "x"])])
+        let staged = SourceRef(location: try location("Drops", "ID", "photo"))
+        try await bench.run(
+            .move(sources: [staged], destinationDirectory: try location("b")),
+            [try item(.moveByRename, ["Drops", "ID", "photo"], ["b", "photo"])])
+        #expect(bench.undo.undo == UndoOffer(kind: .move, count: 1))
+        _ = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "x"))], to: "a")))
     }
 
     @Test func aMoveGoesBackAndIsDoneAgain() async throws {

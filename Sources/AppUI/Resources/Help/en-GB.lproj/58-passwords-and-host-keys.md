@@ -2,6 +2,15 @@
 
 When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server because of its host key or certificate. The question appears as a sheet on the window that started the connection.
 
+## Before a password goes unencrypted
+
+Plain FTP sends your password as it is. Before the first time, before CleanerFiles reads it from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
+
+- **Cancel** does not connect. **Return** and **Esc** choose it.
+- **Connect Anyway** goes on with the login.
+
+For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about.
+
 ## Passwords and key passphrases
 
 Type the password of your account, or the passphrase that protects your key file, and choose **Connect**. **Cancel** ends the attempt. If the server does not accept what you typed, you are asked again.
@@ -12,9 +21,11 @@ The server may also ask a question of its own, for example for a one-time code. 
 
 Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. If the Keychain cannot be used, you are simply asked again next time.
 
-The box is not shown for a connection that is not saved, or after two wrong tries in a row. A passphrase is also not saved if the same login then asks for a password or another passphrase.
+The box is not shown for a connection that is not saved, for a connection whose authentication is **Ask Each Time**, or after two wrong tries in a row. It is also not shown during **Test Connection**. A passphrase is also not saved if the same login then asks for a password or another passphrase.
 
-A saved secret is used without asking. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
+You can also type a password or passphrase in the Connections window. See the topic Connections.
+
+A saved secret is used without asking, except by **Test Connection**. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
 
 ## What a host key is
 
@@ -40,7 +51,7 @@ If the old key is in a file that CleanerFiles does not write to, such as `~/.ssh
 
 ## Certificate warnings
 
-A connection that is protected with TLS has a certificate, with which the server proves which computer it is. This Mac checks it. If the check fails, nothing is sent to log you in, and a sheet gives the reason:
+A connection that is protected with TLS, such as FTPS, has a certificate, with which the server proves which computer it is. This Mac checks it. If the check fails, nothing is sent to log you in, and a sheet gives the reason:
 
 - The issuer is not trusted, or the server signed the certificate itself.
 - The certificate is for another name than the address you connected to.

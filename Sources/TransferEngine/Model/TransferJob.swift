@@ -50,11 +50,15 @@ package struct TransferItem: Sendable, Equatable {
     /// The length or the name of what is at the destination proves nothing: the engine or the Mac stopped before it was
     /// certain that all of it had been stored.
     package var distrustsPartialData: Bool
+    /// Only of an item of a sync. Nil once the item is done, skipped or cancelled, and for a folder that was handed to
+    /// the lister, whose children never have one.
+    package var expectation: SyncExpectation?
 
     package init(
         item: JobItem, parentItemID: JobItemID? = nil, tempName: FileName? = nil, sourceSnapshot: Snapshot? = nil,
         step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false, isDirectPartial: Bool = false,
-        uploadID: String? = nil, wasInterrupted: Bool = false, distrustsPartialData: Bool = false
+        uploadID: String? = nil, wasInterrupted: Bool = false, distrustsPartialData: Bool = false,
+        expectation: SyncExpectation? = nil
     ) {
         self.item = item
         self.parentItemID = parentItemID
@@ -67,6 +71,7 @@ package struct TransferItem: Sendable, Equatable {
         self.uploadID = uploadID
         self.wasInterrupted = wasInterrupted
         self.distrustsPartialData = distrustsPartialData
+        self.expectation = expectation
     }
 
     /// Changes nothing that the counters or the state machine know of.
@@ -83,7 +88,13 @@ package struct TransferItem: Sendable, Equatable {
         distrustsPartialData = details.distrustsPartialData
         item.conflict = details.conflict
         item.verification = details.verification
+        expectation = item.state.needsNoExpectation ? nil : details.expectation
     }
+}
+
+extension JobItem.State {
+    /// Nothing is performed any more. A failed item can be retried, and is then looked at again.
+    fileprivate var needsNoExpectation: Bool { isTerminal && self != .failed }
 }
 
 extension TransferItem {
@@ -113,9 +124,14 @@ package struct TransferJob: Sendable, Equatable {
     package private(set) var job: Job
     package var rememberedChoices: [ConflictKind: ConflictDecision]
     package var expansionFailure: ExpansionFailure?
+    /// What was compared, if the items are those of a confirmed sync. Everything that is special to a sync goes by this,
+    /// not by the operation. Never changes.
+    package var sync: SyncSpec?
 
     /// A newly submitted job.
-    package init(id: JobID, spec: JobSpec, queuePosition: Int, groupID: UUID?, createdAt: Date) {
+    package init(
+        id: JobID, spec: JobSpec, queuePosition: Int, groupID: UUID?, createdAt: Date, sync: SyncSpec? = nil
+    ) {
         let counters = JobCounters(
             expansionComplete: false, itemsTotal: 0, itemsDone: 0, itemsFailed: 0, itemsSkipped: 0, bytesTotal: 0,
             bytesDone: 0, pendingDecisions: 0)
@@ -124,16 +140,21 @@ package struct TransferJob: Sendable, Equatable {
             state: .queued, pauseReason: nil, counters: counters, createdAt: createdAt, startedAt: nil,
             finishedAt: nil, summary: nil)
         rememberedChoices = [:]
+        self.sync = sync
     }
+
+    /// The other app was told of the end, and holds the destination no more.
+    package mutating func releaseDestination() { job.spec.destinationIsHeld = nil }
 
     /// A job as the journal recorded it, with the counters of its items.
     package init(
         journalled job: Job, rememberedChoices: [ConflictKind: ConflictDecision],
-        expansionFailure: ExpansionFailure? = nil
+        expansionFailure: ExpansionFailure? = nil, sync: SyncSpec? = nil
     ) {
         self.job = job
         self.rememberedChoices = rememberedChoices
         self.expansionFailure = expansionFailure
+        self.sync = sync
     }
 
     /// `pauseReason` is used only for a move to `paused`, and `summary` only for a move to a terminal state.
@@ -180,6 +201,7 @@ package struct TransferJob: Sendable, Equatable {
         count(item.item, by: -1)
         count(changed, by: 1)
         item.item = changed
+        if changed.state.needsNoExpectation { item.expectation = nil }
     }
 
     /// Fails an item that has not ended.
@@ -199,6 +221,14 @@ package struct TransferJob: Sendable, Equatable {
         guard item.item.state == .failed else { throw .item(from: item.item.state, to: .pending) }
         try update(&item) { $0.state = .pending }
         item.attempts = 0
+    }
+
+    /// For a renamed item whose job was cancelled: whether it keeps its new name is known only after the job has ended. No
+    /// transition leads from one of these states to the other.
+    package mutating func correct(_ item: inout TransferItem, to state: JobItem.State) {
+        count(item.item, by: -1)
+        item.item.state = state
+        count(item.item, by: 1)
     }
 
     package mutating func finishExpansion() {

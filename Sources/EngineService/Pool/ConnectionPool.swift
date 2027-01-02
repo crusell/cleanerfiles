@@ -69,6 +69,7 @@ actor ConnectionPool {
     }
 
     private static let transferIdleTime = Duration.seconds(60)
+    private static let noSecondSession = VFSError.unsupported(operation: "copy within one connection")
     private static let closingTime = Duration.seconds(1)
     private static let delays = [1, 2, 4, 8, 16, 30].map { Duration.seconds($0) }
 
@@ -80,6 +81,7 @@ actor ConnectionPool {
     private var clock: EngineClock { environment.clock }
 
     private var spec: ConnectionSpec
+    /// Of the last `connect`, until the app hears that it is stale.
     private var certificatePin: Data?
     private var broker: PromptBroker
 
@@ -103,6 +105,8 @@ actor ConnectionPool {
     private var callers: [Promise<Void>] = []
     /// Those who wait for a browse session.
     private var browsers: [Promise<any FileSystem>] = []
+    /// Those of them who go on waiting while the pool reconnects.
+    private var patientBrowsers: [Promise<any FileSystem>] = []
 
     private var lastID = 0
     private var browse: Browse?
@@ -114,6 +118,8 @@ actor ConnectionPool {
     private var closings: [Int: Closing] = [:]
     /// The most transfer sessions at a time. The server can lower it.
     private var limit = 0
+    /// When the server refused a session beside the only transfer session. See `openTransferSession(isSecond:)`.
+    private var secondRefusedAt: Duration?
 
     /// Since when nothing has used the connection, if nothing does.
     private var idleSince = Duration.zero
@@ -186,6 +192,7 @@ actor ConnectionPool {
         linkNumber += 1
         isEnding = false
         limit = spec.maxTransferSessions
+        secondRefusedAt = nil
         self.link = link
         start(link, after: nil, isForRequest: isForRequest)
     }
@@ -221,6 +228,7 @@ actor ConnectionPool {
         let prompts = ConnectionPrompts(
             connection: spec.id, broker: broker, isReconnection: isReconnection,
             sendNotice: { [send = environment.send] in send(.connectionNotice($0)) })
+        defer { if prompts.isPinStale, epoch == self.epoch { certificatePin = nil } }
         do {
             try await link.connect(prompts: prompts)
             guard epoch == self.epoch else { throw VFSError.cancelled }
@@ -247,6 +255,7 @@ actor ConnectionPool {
         status.canResumeRead = capabilities.resumeRead
         status.canResumeWrite = capabilities.resumeWrite
         status.canRemoveMany = capabilities.bulkRemove
+        status.doesOneThingAtATime = capabilities.doesOneThingAtATime
         lossWatch = Task { [weak self, epoch] in
             let error = await link.waitForLoss()
             await self?.linkWasLost(error, epoch)
@@ -345,6 +354,7 @@ actor ConnectionPool {
         self.callers = []
         for caller in callers { caller.resolve(.failure(error)) }
         fail(error)
+        failPatientBrowsers(error)
     }
 
     /// Forgets every session and begins to close it. What it returns fails those who wait for one; call that when the
@@ -423,23 +433,28 @@ actor ConnectionPool {
 
     // MARK: The browse session
 
-    /// `mayConnect`: a request waits for an attempt, and begins one after an idle disconnect.
-    func browseSession(mayConnect: Bool) -> Promise<any FileSystem> {
+    /// `mayConnect`: a request waits for an attempt, and begins one after an idle disconnect. `waitsForReconnection`:
+    /// the caller waits for as long as the pool reconnects by itself, also when the loss is found only now.
+    func browseSession(mayConnect: Bool, waitsForReconnection: Bool = false) -> Promise<any FileSystem> {
         let caller = Promise<any FileSystem>()
+        func wait() {
+            if waitsForReconnection { patientBrowsers.append(caller) } else { browsers.append(caller) }
+        }
         switch phase {
         case .connected:
             idleSince = clock.now()
             if let browse {
                 caller.resolve(.success(fileSystem(of: browse)))
             } else {
-                browsers.append(caller)
+                wait()
                 if browseOpening == nil { openBrowseSession() }
             }
-        case .connecting where mayConnect: browsers.append(caller)
+        case .connecting where mayConnect: wait()
+        case .reconnecting where waitsForReconnection: wait()
         case .disconnected(.idle) where mayConnect:
             do {
                 let link = try makeLink(spec, certificatePin)
-                browsers.append(caller)
+                wait()
                 begin(link, isForRequest: true)
             } catch {
                 caller.resolve(.failure(VFSError(error, of: "connection")))
@@ -455,8 +470,9 @@ actor ConnectionPool {
             id: id, session: session, requests: activity { $0.requestEnded() },
             users: activity { $0.closeUnusedSessions() })
         browse = new
-        let browsers = browsers
+        let browsers = browsers + patientBrowsers
         self.browsers = []
+        patientBrowsers = []
         for browser in browsers { browser.resolve(.success(fileSystem(of: new))) }
     }
 
@@ -509,24 +525,48 @@ actor ConnectionPool {
             let browsers = browsers
             self.browsers = []
             for browser in browsers { browser.resolve(.failure(error)) }
+            failPatientBrowsers(error)
         }
         disconnectIfIdle()
+    }
+
+    private func failPatientBrowsers(_ error: VFSError) {
+        let browsers = patientBrowsers
+        patientBrowsers = []
+        for browser in browsers { browser.resolve(.failure(error)) }
     }
 
     // MARK: Transfer sessions
 
     /// Throws `serverBusy` when all are in use. A session no longer counts when its lease was closed or this has
     /// thrown: the queue relies on it, and takes a refusal for a failed attempt.
-    func openTransferSession() async throws -> TransferSession {
+    ///
+    /// `isSecond`: for a run that has one already. It may go one above a limit of one (transfers.md section 4.1). If the
+    /// server has no room for it beside the first one, this throws `unsupported`, which is not tried again. The same goes
+    /// for the next minute, without a login: a folder full of files would be as many refused logins.
+    func openTransferSession(isSecond: Bool = false) async throws -> TransferSession {
         guard isConnected, let link else { throw VFSError.connectionLost }
-        // The last one used, so that the others can grow old.
-        if let id = transfers.filter({ !$0.value.isLeased }).max(by: { $0.value.turn < $1.value.turn })?.key {
+        let most = isSecond ? max(limit, 2) : limit
+        // The last one used, so that the others can grow old. After a second session more can be idle than the limit
+        // allows to use.
+        if transfers.values.count(where: \.isLeased) < most,
+            let id = transfers.filter({ !$0.value.isLeased }).max(by: { $0.value.turn < $1.value.turn })?.key
+        {
             return lease(id)
         }
-        guard transfers.count + openings.count < limit else { throw VFSError.serverBusy() }
+        let count = transfers.count + openings.count
+        guard count < most else { throw VFSError.serverBusy() }
+        if isSecond, transfers.count <= 1, let refused = secondRefusedAt,
+            clock.now() - refused < Self.transferIdleTime
+        {
+            throw Self.noSecondSession
+        }
         let id = nextID()
         let caller = Promise<TransferSession>()
-        openings[id] = Opening(caller: caller, task: Task { await self.openTransferSession(id, link) })
+        let isExtra = count >= limit
+        openings[id] = Opening(
+            caller: caller,
+            task: Task { await self.openTransferSession(id, link, isSecond: isSecond, isExtra: isExtra) })
         return try await withTaskCancellationHandler {
             try await caller.value()
         } onCancel: {
@@ -535,7 +575,8 @@ actor ConnectionPool {
         }
     }
 
-    private func openTransferSession(_ id: Int, _ link: any BackendLink) async {
+    /// `isExtra`: beyond the limit, which stays as it is.
+    private func openTransferSession(_ id: Int, _ link: any BackendLink, isSecond: Bool, isExtra: Bool) async {
         do {
             guard openings[id] != nil else { return }
             await waitForClosings()
@@ -549,16 +590,22 @@ actor ConnectionPool {
                     session.fileSystem, begin: { requests.begin() },
                     failed: report { $0.transferSession(id, failedWith: $1) }))
             // Another opening can have been refused meanwhile.
-            limit = max(limit, transfers.count)
+            if !isExtra { limit = max(limit, transfers.count) }
             updateStatus()
             opening.caller.resolve(.success(lease(id)))
         } catch {
             guard let opening = openings.removeValue(forKey: id) else { return }
-            let error = VFSError(error, of: "connection")
+            var error = VFSError(error, of: "connection")
+            // The password is right, because the first session has it. Not every server says that it has too many.
+            if isSecond, case .authenticationFailed = error { error = .serverBusy() }
             if case .serverBusy = error {
                 // With none the queue would wait for ever.
                 limit = max(1, transfers.count)
                 updateStatus()
+                if isSecond, transfers.count <= 1 {
+                    secondRefusedAt = clock.now()
+                    error = Self.noSecondSession
+                }
             } else if error.refusesLogin {
                 // Otherwise each further item would try the same password.
                 finish(.failed(error), failing: error)

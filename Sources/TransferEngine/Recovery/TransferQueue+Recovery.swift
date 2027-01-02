@@ -21,6 +21,7 @@ extension TransferQueue {
             }
             try loadOwedCleanUps()
             for record in records {
+                if let sync = record.job.sync, !knows(sync) { try refuse(record) }
                 // Also ends a job whose last item had ended.
                 try change(record) { change in
                     // It has started before, and waits for the user and not for a slot.
@@ -40,6 +41,18 @@ extension TransferQueue {
         if let haltError { throw haltError }
     }
 
+    /// For a sync whose exclusions the performer does not know: everything that is left of it fails, and nothing is
+    /// listed or performed.
+    private func refuse(_ record: ActiveJob) throws {
+        commit(record, listed: record.unlisted.sorted()) { change in
+            for id in record.items.keys.sorted() { try change.fail(id, with: .syncUnknown) }
+            change.job.finishExpansion()
+            // So that it ends too. Resumed, it would perform again what had found the disk full.
+            if change.job.job.state == .paused { try change.job.move(to: .queued, at: clock.date()) }
+        }
+        if let haltError { throw haltError }
+    }
+
     /// In queue order. They have no claims yet.
     private func loadUnfinishedJobs() throws -> [ActiveJob] {
         let unlisted = try journal.unlistedDirectories()
@@ -48,7 +61,7 @@ extension TransferQueue {
         return try journal.unfinishedJobs().map { job in
             let id = job.job.id
             let items = (items[id] ?? []).sorted { $0.item.id < $1.item.id }
-            let record = makeRecord(of: job)
+            let record = try makeRecord(of: job)
             let expanded = items.filter(\.isExpanded).map(\.item.id)
             record.unlisted = unlisted.intersection(items.map(\.item.id))
             takeOver(job, items, listed: expanded.filter { !unlisted.contains($0) }, by: record)
@@ -75,7 +88,7 @@ extension TransferQueue {
         for (id, items) in Dictionary(grouping: try journal.itemsOwedCleanUp(), by: \.item.jobID)
         where active[id] == nil {
             guard let job = try journal.job(id) else { continue }
-            let record = ActiveJob(job, owing: items)
+            let record = try makeRecord(of: job, owing: items)
             record.isOfEarlierQueue = true
             active[id] = record
         }

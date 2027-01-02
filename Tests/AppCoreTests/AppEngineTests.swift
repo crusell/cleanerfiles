@@ -133,6 +133,22 @@ struct Unit_App_AppEngine {
         try await connecting.value
     }
 
+    @Test("The folder services of the app reach a connection through the engine, and this Mac as before")
+    func remoteFolders() throws {
+        // It launches nothing before its first request.
+        let client = EngineClient(
+            hello: Hello(sshAuthSock: nil, supportDirectory: "/x", cacheDirectory: "/x", settings: EngineSettings()),
+            handler: coordinator)
+        let engine = AppEngine(
+            jobs: double.engine, updates: updates.stream, coordinator: coordinator, listings: { [] },
+            directoriesChanged: { _ in }, fileSystems: AppEngine.fileSystems(of: client))
+        let services = testServices(listed).reaching { engine.fileSystem(of: $0) }
+        let id = ConnectionID()
+        let remote = try #require(services.fileSystem(.connection(id)) as? RemoteFileSystem)
+        #expect(remote.id == .connection(id))
+        #expect(services.fileSystem(.local) is ListingFileSystem)
+    }
+
     @Test("The launch notes the schema version and sweeps the Keychain, but not without the connections")
     func credentials() async throws {
         let name = "CleanerFilesTests-\(UUID())"
@@ -195,6 +211,21 @@ struct Unit_App_AppEngine {
         #expect(try await ConnectionLibrary(directory: folder).certificatePin(for: spec.id) == pin)
         call.reply(.done)
         try await connecting.value
+    }
+
+    @Test("An acknowledgement of an unencrypted connection is in the one library of the windows")
+    func acknowledgement() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "CleanerFilesTests-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let spec = ConnectionSpec(protocol: .ftp, host: "example.org")
+        try await ConnectionLibrary(directory: folder).save(spec)
+        let services = testServices(listed, library: { _ in try ConnectionLibrary(directory: folder) })
+        _ = MainWindows(arguments: [], services: services, coordinator: coordinator) { _ in }
+        let store = try #require(coordinator.acknowledgements)
+        #expect(await store.hasAcknowledgedUnencrypted(spec) == false)
+        try await store.acknowledgeUnencrypted(acceptedFor: spec)
+        #expect(await store.hasAcknowledgedUnencrypted(spec))
+        #expect(try await ConnectionLibrary(directory: folder).hasAcknowledgedUnencrypted(spec))
     }
 
     @Test("A listing on this Mac goes on while the engine gets a new session")

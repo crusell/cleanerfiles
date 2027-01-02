@@ -54,6 +54,7 @@ extension TransferQueue {
                 change.interrupt(run)
             }
             for item in record.items.keys { try change.update(item) { $0.state = .cancelled } }
+            try change.takeBackCycles(journal: journal)
             try change.job.move(to: .cancelled, at: clock.date(), summary: change.tally.summary)
         }
         record.lister?.cancel()

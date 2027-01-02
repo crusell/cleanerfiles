@@ -21,13 +21,14 @@ import VFS
         #expect(await failure(at: path) == unreachable(ENOENT))
 
         let listener = try #require(AskpassSocket.make())
+        defer { close(listener.descriptor) }
         #expect(AskpassSocket.withAddress(path) { bind(listener.descriptor, $0, $1) } == 0)
+        // An agent that was killed leaves such a socket. A listener that is closed here would not do: a program that
+        // another test starts at that moment has a copy of it until its exec, and the system goes on accepting.
+        #expect(await failure(at: path) == unreachable(ECONNREFUSED))
+
         #expect(listen(listener.descriptor, 1) == 0)
         #expect(await failure(at: path) == nil)
-
-        // An agent that was killed leaves its socket.
-        close(listener.descriptor)
-        #expect(await failure(at: path) == unreachable(ECONNREFUSED))
         #expect(
             await failure(at: "/\(String(repeating: "a", count: 200))") == unreachable(ENAMETOOLONG))
     }

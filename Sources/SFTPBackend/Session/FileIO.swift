@@ -54,8 +54,8 @@ extension SFTPPipeline {
         return handle
     }
 
-    /// OPEN of a file that must not exist yet. When this throws `cancelled`, the caller takes it that there is no file, so
-    /// one that the server makes all the same is removed as soon as the reply says so.
+    /// OPEN of a file that must not exist yet. When this throws `cancelled`, a file that the server makes all the same is
+    /// removed as soon as the reply says so.
     nonisolated func createFile(_ path: VFSPath, _ attributes: SFTPAttributes) async throws -> [UInt8] {
         guard !Task.isCancelled else { throw VFSError.cancelled }
         let bytes = path.sftpBytes

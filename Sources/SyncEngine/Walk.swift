@@ -23,12 +23,14 @@ struct Walk: Sendable {
         spec: SyncSpec, left: ComparedSide, right: ComparedSide, progress: @escaping TreeComparison.Progress
     ) async throws {
         var (left, right) = (left, right)
-        let (first, second) = (try await left.checkRoot(), try await right.checkRoot())
-        if left.location.fileSystem == right.location.fileSystem {
-            guard !Self.overlap(left.location.path, right.location.path, ignoringCase: !first.caseSensitive) else {
-                throw VFSError.unsupported(operation: "syncIntoItself")
-            }
-            right.shareLimit(with: left)
+        let connections = [left.connection, right.connection]
+        let (first, second) = try await Self.reconnecting(connections) {
+            (try await left.checkRoot(), try await right.checkRoot())
+        }
+        if left.location.fileSystem == right.location.fileSystem,
+            Self.overlap(left.location.path, right.location.path, ignoringCase: !first.caseSensitive)
+        {
+            throw VFSError.unsupported(operation: "syncIntoItself")
         }
         self.left = left
         self.right = right
@@ -52,6 +54,14 @@ struct Walk: Sendable {
     private static func overlap(_ first: VFSPath, _ second: VFSPath, ignoringCase: Bool) -> Bool {
         zip(first.components, second.components).allSatisfy {
             ignoringCase ? FoldedName($0) == FoldedName($1) : $0.isEquivalent(to: $1)
+        }
+    }
+
+    /// Whether a connection was lost and is there again.
+    var hasReconnected: Bool {
+        get async {
+            if await left.connection.reconnections > 0 { return true }
+            return await right.connection.reconnections > 0
         }
     }
 
@@ -79,15 +89,17 @@ struct Walk: Sendable {
                 switch reading {
                 case .items(let items):
                     add(items)
-                case .contents(let contents, let kept):
+                case .contents(let contents, let digest, let kept):
                     guard let index = directory.entryIndex else { continue }
                     entries[index].contents = contents
+                    entries[index].contentsDigest = digest
                     // One that may be the source's own is not touched, and nothing in it either.
                     guard let kept, obstacles[index] == nil else { continue }
                     obstacles[index] = .containsExcluded
                     if entries[index].difference != .typeMismatch {
                         // The directory stays, and what else is in it is deleted.
                         entries[index].contents = nil
+                        entries[index].contentsDigest = nil
                         add(kept)
                     }
                 case .unreadable(let error):
@@ -141,7 +153,7 @@ struct Walk: Sendable {
     private enum Reading: Sendable {
         case items([Item])
         /// `kept`: the items of a directory that Mirror could delete, if anything excluded is in it at any depth.
-        case contents(SyncPlanEntry.Contents, kept: [Item]?)
+        case contents(SyncPlanEntry.Contents, digest: UInt64, kept: [Item]?)
         case unreadable(VFSError)
     }
 
@@ -159,13 +171,33 @@ struct Walk: Sendable {
     }
 
     private func read(_ directory: Directory) async throws -> Reading {
-        do {
-            switch directory.content {
-            case .both: return .items(try await items(in: directory.names))
-            case .only(let side): return try await contents(of: directory, on: side)
+        try await Self.reconnecting([left.connection, right.connection]) {
+            do {
+                switch directory.content {
+                case .both: return .items(try await items(in: directory.names))
+                case .only(let side): return try await contents(of: directory, on: side)
+                }
+            } catch {
+                return .unreadable(try Self.itemError(error))
             }
-        } catch {
-            return .unreadable(try Self.itemError(error))
+        }
+    }
+
+    /// Does `body` again from its beginning after a connection that was lost in it has been restored. Each connection
+    /// decides itself when it gives up, but one that is lost in every attempt is not restored for ever.
+    private static func reconnecting<Value>(
+        _ connections: [ComparedConnection], _ body: () async throws -> Value
+    ) async throws -> Value {
+        var attempts = 0
+        while true {
+            do {
+                return try await body()
+            } catch let error as VFSError where error.meansLostConnection {
+                try Task.checkCancellation()
+                attempts += 1
+                guard attempts < RetryPolicy.maxAttempts else { throw error }
+                for connection in connections { try await connection.restore(after: error) }
+            }
         }
     }
 
@@ -234,40 +266,31 @@ struct Walk: Sendable {
         let root = side == .left ? directory.names.left : directory.names.right
         // A directory that is kept is looked at again with each one in it, which must not ask the server again.
         var listings = directory.listings
-        var contents = SyncPlanEntry.Contents()
         var top: [Entry]?
-        var hasExcluded = false
-        var waiting = [root]
-        while let names = waiting.popLast() {
-            let listed: [Entry]
-            if let known = listings[names] {
-                listed = known
-            } else {
+        var digest = FolderDigest()
+        let contents = try await folderContents(
+            of: root, exclusions: exclusions,
+            list: { names in
+                if let known = listings[names] { return known }
                 await counter.reading(names)
-                listed = try await compared.list(names)
+                let listed = try await compared.list(names)
                 if side == modeRules.deletingSide { listings[names] = listed }
-            }
-            let entries = listed.filter { !exclusions.excludes($0, in: names) }
-            if entries.count < listed.count { hasExcluded = true }
-            if top == nil { top = entries }
-            for entry in entries {
-                contents.items += 1
-                if entry.kind == .file, let size = entry.size {
-                    // A server can send any size.
-                    let (sum, isTooMuch) = contents.bytes.addingReportingOverflow(size)
-                    contents.bytes = isTooMuch ? .max : sum
-                }
-                if entry.kind == .directory { waiting.append(names + [entry.name]) }
-            }
+                return listed
+            },
+            visit: { names, entries in
+                if top == nil { top = entries }
+                digest.add(entries, in: names.dropFirst(root.count))
+            })
+        guard contents.excluded > 0, side == modeRules.deletingSide else {
+            return .contents(contents, digest: digest.value, kept: nil)
         }
-        guard hasExcluded, side == modeRules.deletingSide else { return .contents(contents, kept: nil) }
         let kept = (top ?? []).map { entry in
             let names = directory.names.appending(entry.name, entry.name)
             var item = side == .left ? item(names, entry, nil, .leftOnly) : item(names, nil, entry, .rightOnly)
             item.directory?.listings = listings
             return item
         }
-        return .contents(contents, kept: kept)
+        return .contents(contents, digest: digest.value, kept: kept)
     }
 
     // MARK: - Items

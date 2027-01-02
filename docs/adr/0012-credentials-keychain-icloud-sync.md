@@ -99,6 +99,12 @@ Full method and pass criteria: [security.md](../security.md) section 17.
 
 **S1, 2026-12-28: prompts can be classified, so stored secrets may be filled in for SSH.** The texts for passwords, passphrases and keyboard-interactive prompts match the expected forms, and a server that imitates a password prompt is defeated by the `(user@host) ` prefix that `ssh` adds. Changes: the host-key question has no hint and is recognised by its text; prompts show the resolved host name, so the expected text is built from `ssh -G`; nothing is filled in when a jump host has the same `user@host` as the target. The code-signature check on the socket rejected impostors. The hint for notices needs a hardware key and is still open. Details in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md) and [security.md](../security.md) section 5.7.
 
+**S6, 2027-01-01: passed with a development signature on two Macs; the Developer ID round is open.** An app that a script assembled and signed, with an embedded development profile, saved and fetched records of the private database. `CKSyncEngine` sent to the custom zone `Connections` and delivered on the second Mac. Local and synchronizable items of the data protection keychain could be added, read, changed and deleted without a prompt (accessibility classes `aku` and `ak`), and the synchronizable item was on the second Mac when it was first looked for. The XPC service, which has no entitlements, found neither (-34018 with the access group named, -25300 without).
+
+- **A push can be very late.** Records arrived 257 s and 509 s after the server had stored them. The engine fetched within 2 s of the push both times, so the delay lies before the push reaches the app; its cause is unknown. In a third test, with a zone subscription of our own, no push came within 10 minutes. The app must not depend on pushes ([security.md](../security.md) section 12.1).
+- **Own records come back once.** A Mac that has only sent receives its own records at its next launch, and after that none. Applying a record that is already known must change nothing.
+- **Open**: everything with Developer ID, which needs the schema in the production environment first (deploying it cannot be undone); notarisation; the account-change event after signing out of iCloud.
+
 ## Sources
 
 All checked 2026-12-27; taken from [research/platform.md](../research/platform.md) sections 4, 7 and 9 and [research/ssh.md](../research/ssh.md) section 7.

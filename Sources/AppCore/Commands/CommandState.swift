@@ -9,15 +9,32 @@ public struct CommandState: Equatable, Sendable {
         case resultsAreAList
         /// Rename takes one item.
         case severalSelected
+        /// Rename Items… takes several.
+        case oneSelected
         case nameIsBeingEdited
         /// Results come from many folders, so there is none to put an item into.
         case resultsAreShown
+        /// Paste takes files and folders only.
+        case nothingToPaste
         case nothingToUndo
         /// Or Go is under way.
         case nothingPrepared
+        /// A list holds copies only.
+        case moveIsPrepared
+        /// The file could not be read, or not yet, and so a new list would not be kept.
+        case listsAreNotRead
+        case noTransferLists
         /// The last undo or redo has not ended.
         case undoIsUnderWay
         case cannotUndo(UndoObstacle)
+        /// Disconnect and Reconnect, in a folder on the Mac.
+        case notOnServer
+        case notConnected
+        case alreadyConnected
+        /// It was deleted, or not saved in an earlier run of the app.
+        case connectionUnknown
+        /// The window is too narrow.
+        case noRoomForInspector
         case notAvailableYet
     }
 

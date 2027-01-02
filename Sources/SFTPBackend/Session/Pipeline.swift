@@ -453,6 +453,9 @@ actor SFTPPipeline {
         decoder = SFTPPacketDecoder()
         timer?.task.cancel()
         timer = nil
+        // No reply counts any more. This ends `ssh` at once, which otherwise uses all of its time to end when the server is
+        // silent or the link slow. An abort has waited before, and both together would pass the 1 s of a cancellation.
+        if !ended.isEmpty { reader?.cancel() }
         // Ends the reader and the writer too.
         closing = Task { [channel] in _ = await channel.close() }
         for call in ended { call.caller?.end(with: .failure(error)) }

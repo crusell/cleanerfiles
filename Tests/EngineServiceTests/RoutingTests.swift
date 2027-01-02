@@ -257,9 +257,12 @@ struct Unit_Engine_Routing {
         let spec = ConnectionSpec(protocol: .sftp, host: "files.example.com")
 
         #expect(await ask(.connect(spec, certificatePin: nil)) == .failure(.unsupported(operation: "connect")))
-        #expect(
-            await ask(.syncPlanPage(SyncPlanID(), page: 0)) == .failure(.unsupported(operation: "syncPlanPage")))
         #expect(await ask(.recentLog(limit: 1)) == .failure(.unsupported(operation: "recentLog")))
+    }
+
+    @Test func aPageOfAnUnknownPlanIsAnError() async throws {
+        await sayHello()
+        #expect(await ask(.syncPlanPage(SyncPlanID(), page: 0)) == .failure(SyncPlanStore.unknownPlan))
     }
 
     @Test func makeNameReachesTheBackend() async throws {

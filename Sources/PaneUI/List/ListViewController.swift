@@ -90,12 +90,14 @@ public final class ListViewController: FileViewController {
                 metrics: metrics)
             return
         }
+        let isCut = isName && isCut(entry)
         cell.show(
             ListCellView.Content(
                 text: field == .kind ? kinds.text(for: entry) : text.text(for: field, of: entry),
                 icon: isName ? icon(for: entry) : nil,
-                isName: isName, isDimmed: isName && entry.isHidden, alignment: field.alignment,
-                hasChevron: isColumn && entry.isFolder, isBusy: isName && isBusy(entry.name)),
+                isName: isName, isDimmed: isName && (entry.isHidden || isCut), alignment: field.alignment,
+                hasChevron: isColumn && entry.isFolder, spokenText: isCut ? Self.spokenCut(entry.name.display) : nil,
+                isBusy: isName && isBusy(entry.name)),
             metrics: metrics)
     }
 
@@ -111,6 +113,15 @@ public final class ListViewController: FileViewController {
                     configure(cell, for: field, with: entry)
                 }
             }
+        }
+    }
+
+    /// The table draws it, and nothing for a drop that is not allowed.
+    override func showDropPlace(_ place: DropPlace?) {
+        switch place {
+        case .row(let row): table.setDropRow(row, dropOperation: .on)
+        case .folder: table.setDropRow(-1, dropOperation: .on)
+        case nil: break
         }
     }
 
@@ -232,6 +243,40 @@ extension ListViewController: NSTableViewDataSource {
 
     public func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         headerSortDidChange()
+    }
+
+    // MARK: Drag and drop
+
+    public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+        dragWriter(forRow: row)
+    }
+
+    public func tableView(
+        _ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint,
+        forRowIndexes rowIndexes: IndexSet
+    ) {
+        dragBegan(session, rows: rowIndexes)
+    }
+
+    public func tableView(
+        _ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
+        operation: NSDragOperation
+    ) {
+        dragEnded(session)
+    }
+
+    public func tableView(
+        _ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
+        proposedDropOperation dropOperation: NSTableView.DropOperation
+    ) -> NSDragOperation {
+        table.answerDrop { dragUpdated(info, over: dropOperation == .on && row >= 0 ? row : nil) }
+    }
+
+    public func tableView(
+        _ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
+        dropOperation: NSTableView.DropOperation
+    ) -> Bool {
+        performDrop(info)
     }
 }
 

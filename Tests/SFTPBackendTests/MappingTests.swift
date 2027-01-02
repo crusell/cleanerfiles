@@ -931,6 +931,26 @@ struct Unit_SFTP_Mapping {
         #expect(setup.server.violations == [])
     }
 
+    /// The space is asked for while the unfinished copy still fills it.
+    @Test(arguments: [0, 1] as [UInt64]) func aFailedCopyOnAFullDiskSaysSo(freeBlocks: UInt64) async throws {
+        let setup = try await MappingSetup(extensions: all)
+        setup.server.put(bytes("/source"), Data([1]))
+        setup.server.override = { request in
+            switch wire(request) {
+            case "copy-data": return .reply(.status(id: request.id ?? 0, code: .failure, text: nil))
+            case "statvfs /target":
+                return .reply(.extendedReply(id: request.id ?? 0, body: statistics(freeBlocks, of: 4096).body))
+            default: return nil
+            }
+        }
+        await expect(freeBlocks == 0 ? .insufficientSpace : failure) {
+            try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
+        }
+        #expect(setup.server.paths == ["/source"])
+        let end = setup.wire.drop { $0 != "copy-data" }
+        #expect(end.first { $0.hasPrefix("statvfs") || $0.hasPrefix("REMOVE") } == "statvfs /target")
+    }
+
     @Test func aCancelledCopyRemovesItsTarget() async throws {
         let setup = try await MappingSetup(extensions: all)
         setup.server.put(bytes("/source"), Data([1]))
@@ -943,6 +963,34 @@ struct Unit_SFTP_Mapping {
         #expect(setup.wire.count { $0 == "CLOSE" } == 2)
         setup.server.release(0)
         #expect(try await setup.fileSystem.stat(source, followSymlinks: false).size == 1)
+    }
+
+    /// The pool closes the session of a cancelled item, and the server would then not get to the removal. So the copy
+    /// waits for it, but not for ever.
+    @Test(arguments: [false, true]) func aCancelledCopyWaitsForTheRemoval(isAnswered: Bool) async throws {
+        let clock = ManualClock()
+        let setup = try await MappingSetup(extensions: all, clock: clock)
+        setup.server.put(bytes("/source"), Data([1]))
+        setup.server.override = { wire($0) == "copy-data" || wire($0) == "REMOVE /target" ? .hold : nil }
+        let hasEnded = Recorder<Void>()
+        let task = Task {
+            defer { hasEnded.append(()) }
+            try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
+        }
+        try await waitUntil { setup.server.held.count == 1 }
+        task.cancel()
+        try await waitUntil { setup.server.held.count == 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(hasEnded.values.isEmpty)
+        if isAnswered {
+            setup.server.release(1)
+        } else {
+            try await waitUntil {
+                clock.advance(by: .milliseconds(100))
+                return !hasEnded.values.isEmpty
+            }
+        }
+        await expect(.cancelled) { try await task.valueInTime }
     }
 
     @Test func aCopyMayTakeLongerThanOtherRequests() async throws {
@@ -964,10 +1012,7 @@ struct Unit_SFTP_Mapping {
         let setup = try await MappingSetup(extensions: all)
         setup.server.override = { request in
             guard case .extended(let id, _, _) = request else { return nil }
-            let statistics = SFTPFileSystemStatistics(
-                blockSize: 1, fragmentSize: size, blocks: 0, freeBlocks: 7, availableBlocks: blocks, files: 0,
-                freeFiles: 0, availableFiles: 0, fileSystemID: 0, flags: 0, maximumNameLength: 0)
-            return .reply(.extendedReply(id: id, body: statistics.body))
+            return .reply(.extendedReply(id: id, body: statistics(blocks, of: size).body))
         }
         #expect(try await setup.fileSystem.freeSpace(at: path("/a")) == expected)
         try await setup.expectWire(["statvfs /a"])
@@ -1094,6 +1139,18 @@ struct Unit_SFTP_Mapping {
         #expect(setup.wire.count == 1)
     }
 
+    /// The transfer engine skips a link for this error and no other.
+    @Test func aServerThatMakesNoLinksSaysSo() async throws {
+        let setup = try await MappingSetup(extensions: all)
+        setup.server.override = { request in
+            guard wire(request).hasPrefix("SYMLINK"), let id = request.id else { return nil }
+            return .reply(.status(id: id, code: .unsupported, text: nil))
+        }
+        await expect(.unsupported(operation: "createSymlink")) {
+            try await setup.fileSystem.createSymlink(at: target, target: "a")
+        }
+    }
+
     /// DATA answers nothing but READ.
     @Test(arguments: Operation.allCases)
     func aReplyOfTheWrongTypeEndsTheSession(_ operation: Operation) async throws {
@@ -1160,6 +1217,12 @@ private let source = path("/source")
 private let target = path("/target")
 private let failure = VFSError.other(domain: "sftp", code: 4, message: "")
 private let tooLong = VFSError.protocolViolation(detail: "SFTP listing with too many entries")
+
+private func statistics(_ availableBlocks: UInt64, of size: UInt64) -> SFTPFileSystemStatistics {
+    SFTPFileSystemStatistics(
+        blockSize: 1, fragmentSize: size, blocks: 0, freeBlocks: 7, availableBlocks: availableBlocks, files: 0,
+        freeFiles: 0, availableFiles: 0, fileSystemID: 0, flags: 0, maximumNameLength: 0)
+}
 
 /// From the first handle of the server to the second.
 private func copyData(at offset: UInt64, length: UInt64) -> SFTPExtendedRequest {
@@ -1238,7 +1301,7 @@ private struct ScriptedProvider: SSHChannelProvider {
         names.append(name)
         return channel
     }
-    func openExec(_ command: String) async throws -> any SSHChannel { throw VFSError.unsupported(operation: "exec") }
+    func openExec(_ command: [UInt8]) async throws -> any SSHChannel { throw VFSError.unsupported(operation: "exec") }
     func terminalInvocation() async throws -> [String] { [] }
     func disconnect() async {}
 }

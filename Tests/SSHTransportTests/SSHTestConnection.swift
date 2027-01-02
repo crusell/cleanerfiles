@@ -67,11 +67,11 @@ struct SSHTestConnection: Sendable {
 
     init(
         connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil,
-        authSocket: String? = nil
+        authSocket: String? = nil, keepAliveInterval: Duration = .seconds(30)
     ) throws {
         try self.init(
             root: Self.newRoot(), connection: connection, loginTimeLimit: loginTimeLimit,
-            knownHostsFolder: knownHostsFolder, authSocket: authSocket)
+            knownHostsFolder: knownHostsFolder, authSocket: authSocket, keepAliveInterval: keepAliveInterval)
     }
 
     static func newRoot() -> String { "/tmp/cfm-\(UUID().uuidString.prefix(8))" }
@@ -80,7 +80,7 @@ struct SSHTestConnection: Sendable {
     /// Without one the file is in `root`. With `authSocket`, `ssh` may use the agent behind it.
     init(
         root: String, connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50),
-        knownHostsFolder: String? = nil, authSocket: String? = nil
+        knownHostsFolder: String? = nil, authSocket: String? = nil, keepAliveInterval: Duration = .seconds(30)
     ) throws {
         self.root = root
         for folder in ["", "/home", "/home/.ssh", "/run"] {
@@ -99,7 +99,8 @@ struct SSHTestConnection: Sendable {
             runtimeDirectory: "\(root)/run", knownHosts: knownHosts, homeDirectory: "\(root)/home",
             userName: "test", authSocket: authSocket, askpassPath: askpassTool.path)
         transport = SSHProcessTransport(
-            settings: settings, connection: connection, peerCheck: .none, loginTimeLimit: loginTimeLimit)
+            settings: settings, connection: connection, peerCheck: .none, loginTimeLimit: loginTimeLimit,
+            keepAliveInterval: keepAliveInterval)
     }
 
     /// Names of the askpass sockets, the control socket, the generated file and the scratch file.
@@ -136,10 +137,11 @@ func copyOfKey(_ name: String, in folder: String) throws -> String {
 /// Ends the connection and removes the folder also when `body` throws.
 func withSSHTestConnection(
     loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil, authSocket: String? = nil,
-    _ body: (SSHTestConnection) async throws -> Void
+    keepAliveInterval: Duration = .seconds(30), _ body: (SSHTestConnection) async throws -> Void
 ) async throws {
     let test = try SSHTestConnection(
-        loginTimeLimit: loginTimeLimit, knownHostsFolder: knownHostsFolder, authSocket: authSocket)
+        loginTimeLimit: loginTimeLimit, knownHostsFolder: knownHostsFolder, authSocket: authSocket,
+        keepAliveInterval: keepAliveInterval)
     defer { try? FileManager.default.removeItem(atPath: test.root) }
     do {
         try await body(test)

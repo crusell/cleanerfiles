@@ -913,8 +913,9 @@ struct Unit_App_FileCommands {
         #expect(
             commands(.items(isLocal: true)) == [
                 ["file.open", "file.openWith", "file.quickLook"], ["file.copyToOtherPane", "file.moveToOtherPane"],
-                ["file.rename", "file.extractHere", "file.duplicate"], ["edit.copy", "edit.copyPath"],
-                ["file.getInfo"], ["file.share"], ["file.trashOrDelete"],
+                ["file.rename", "file.batchRename", "file.extractHere", "file.duplicate"],
+                ["edit.copy", "edit.copyPath"],
+                ["file.getInfo", "file.calculateSize"], ["file.share"], ["file.trashOrDelete"],
             ])
         let remote = commands(.items(isLocal: false))
         #expect(remote[0] == ["file.open", "file.openWith", "file.editInExternalEditor", "file.quickLook"])

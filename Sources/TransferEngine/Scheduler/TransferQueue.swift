@@ -80,27 +80,44 @@ package actor TransferQueue: ExpansionOwner {
     /// Puts a job at the end of the queue. `items` is for an operation that is not expanded; expansion is then
     /// complete at once. An operation on single entries makes its own. If this throws, nothing has changed. A halt
     /// after the job was saved does not throw: the journal has the job, and the next command throws.
+    ///
+    /// With `sync` the items are those of a confirmed sync (transfers.md section 18.6): a folder among them that has an
+    /// expectation can be handed to the lister, and the deletions wait for everything else. Throws `unsupported` if the
+    /// performer does not know sync, if an item of a sync that can still run has no expectation, and if an item of another job
+    /// has one.
     @discardableResult
     package func submit(
-        _ spec: JobSpec, id: JobID = UUID(), groupID: UUID? = nil, items planned: [PlannedItem]? = nil
+        _ spec: JobSpec, id: JobID = UUID(), groupID: UUID? = nil, items planned: [PlannedItem]? = nil,
+        sync: SyncSpec? = nil
     ) throws -> JobID {
         if let haltError { throw haltError }
+        if let sync {
+            guard let planned, knows(sync),
+                // It would be carried out without a second look. One with a `skipReason` has ended already.
+                planned.allSatisfy({ $0.expectation != nil || $0.skipReason != nil })
+            else { throw VFSError.syncUnknown }
+        } else if planned?.contains(where: { $0.expectation != nil }) == true {
+            throw VFSError.syncUnknown
+        }
         let planned = try planned ?? spec.operation.plannedItems
         let last = try lastPosition ?? journal.lastQueuePosition() ?? 0
         var job = TransferJob(
-            id: id, spec: spec, queuePosition: last + 1, groupID: groupID, createdAt: clock.date())
+            id: id, spec: spec, queuePosition: last + 1, groupID: groupID, createdAt: clock.date(), sync: sync)
         var items: [TransferItem] = []
         if let planned {
             items = planned.map { TransferItem($0, id: journal.makeItemID(), of: id) }
             // It would wait for ever for a listing.
-            if items.contains(where: \.isExpanded) { throw VFSError.unsupported(operation: "submit") }
+            if items.contains(where: { $0.isExpanded && !$0.item.state.isTerminal }) {
+                throw VFSError.unsupported(operation: "submit")
+            }
             for item in items { job.add(item) }
             job.finishExpansion()
         }
         try journal.add(job, items: items)
 
         lastPosition = last + 1
-        let record = ActiveJob(job, expansion: planned == nil ? makeExpansion(of: id) : nil)
+        let record = ActiveJob(job, expansion: planned == nil || sync != nil ? makeExpansion(of: job) : nil)
+        if case .renameBatch = spec.operation { record.renames = RenamePlan(items) }
         active[id] = record
         takeOver(job, items, by: record)
         // Ends a job without items.
@@ -110,19 +127,32 @@ package actor TransferQueue: ExpansionOwner {
         return id
     }
 
-    private func makeExpansion(of job: JobID, markerMayRemain: Bool = false) -> Expansion {
+    /// Without the exclusions nothing of a sync may be listed, copied or deleted.
+    func knows(_ sync: SyncSpec) -> Bool { performer.exclusions(of: sync) != nil }
+
+    private func makeExpansion(of job: TransferJob, markerMayRemain: Bool = false) -> Expansion {
         Expansion(
-            job: job, markerMayRemain: markerMayRemain,
+            job: job.job.id, markerMayRemain: markerMayRemain,
+            excludes: job.sync.flatMap { performer.exclusions(of: $0) },
             fileSystem: { [sessions] in try await sessions.browseSession($0) })
     }
 
-    /// For a job of the journal that is not in memory.
-    func makeRecord(of job: TransferJob) -> ActiveJob {
-        let isExpanded = !Expansion.fileSystems(of: job.job.spec.operation).isEmpty
-        // A lister that came to its end has left no marker.
-        let markerMayRemain = !job.job.counters.expansionComplete || job.expansionFailure != nil
+    /// For a job of the journal that is not in memory. With `owing` it had ended, and only these items are cleaned up.
+    func makeRecord(of job: TransferJob, owing items: [TransferItem]? = nil) throws -> ActiveJob {
+        let record = items.map { ActiveJob(job, owing: $0) } ?? makeUnfinishedRecord(of: job)
+        if case .renameBatch = job.job.spec.operation {
+            record.renames = RenamePlan(try journal.items(of: job.job.id))
+        }
+        return record
+    }
+
+    private func makeUnfinishedRecord(of job: TransferJob) -> ActiveJob {
+        let isExpanded = !Expansion.fileSystems(of: job).isEmpty
+        // A lister that came to its end has left no marker, and that of a sync makes none.
+        let markerMayRemain =
+            job.sync == nil && (!job.job.counters.expansionComplete || job.expansionFailure != nil)
         let record = ActiveJob(
-            job, expansion: isExpanded ? makeExpansion(of: job.job.id, markerMayRemain: markerMayRemain) : nil)
+            job, expansion: isExpanded ? makeExpansion(of: job, markerMayRemain: markerMayRemain) : nil)
         record.writers = nil
         return record
     }
@@ -139,6 +169,11 @@ package actor TransferQueue: ExpansionOwner {
 
     /// The jobs that have not ended, from memory and in no order.
     package var unendedJobs: [Job] { active.values.map(\.job.job).filter { !$0.state.isTerminal } }
+
+    /// The sides of every sync job that has not ended.
+    package var unendedSyncs: [JobID: SyncSpec] {
+        active.compactMapValues { $0.job.job.state.isTerminal ? nil : $0.job.sync }
+    }
 
     /// Items of the job in discovery order, 200 to a page, the first page is 0. Throws `JournalError.unknownJob`. Works
     /// when `jobs` does.
@@ -180,7 +215,7 @@ package actor TransferQueue: ExpansionOwner {
         }
         let before = record.job.job.state
         for directory in change.discovered { record.reopen(directory.itemID) }
-        for item in change.formerFailures { record.tally.remove(item) }
+        for item in change.formerItems { record.tally.remove(item) }
         if let error = change.expansionError { record.tally.addExpansionError(error) }
         for (id, attempt) in change.failedAttempts {
             record.deadlines[id] = attempt.deadline
@@ -208,6 +243,7 @@ package actor TransferQueue: ExpansionOwner {
     func takeOver(
         _ job: TransferJob, _ items: [TransferItem], listed: [JobItemID] = [], by record: ActiveJob
     ) -> Bool {
+        let mayDelete = record.mayDelete
         record.job = job
         var affected: [JobItemID] = []
         var isAnswered = false
@@ -219,7 +255,7 @@ package actor TransferQueue: ExpansionOwner {
             // An ended directory can still be there for the lister, and come back.
             if let before, !before.item.state.isTerminal {
                 record.ready.remove(id, in: Lane(before))
-                if before.item.state == .pending { record.pendingItems -= 1 }
+                if before.item.state == .pending, !before.isSyncDeletion { record.pendingItems -= 1 }
                 if before.item.state == .needsDecision {
                     record.closeConflict(of: before)
                     isAnswered = true
@@ -227,10 +263,12 @@ package actor TransferQueue: ExpansionOwner {
             } else {
                 record.add(item)
             }
-            if item.item.state == .pending { record.pendingItems += 1 }
+            if item.item.state == .pending, !item.isSyncDeletion { record.pendingItems += 1 }
             if item.item.state == .needsDecision { record.openConflict(of: item) }
             if item.item.state == .awaitingChildren { record.noteFolder(of: item) }
             affected.append(id)
+            record.renames?.note(item)
+            affected += record.renames?.waiters(of: id) ?? []
             if item.item.state == .awaitingChildren { affected += record.children[id] ?? [] }
             if item.item.state.isTerminal {
                 record.noteOutcome(of: item)
@@ -259,6 +297,14 @@ package actor TransferQueue: ExpansionOwner {
         for item in items where item.item.state == .needsDecision { record.holdDescendants(of: item.item.id) }
         let startable = record.pendingItems - record.heldItems
         if let expansion = record.expansion, expansion.pendingItems != startable { expansion.pendingItems = startable }
+        if record.mayDelete, !mayDelete {
+            affected += record.syncDeletions.sorted()
+        } else if !record.mayDelete, mayDelete {
+            // Something else has come back, such as what had found the disk full.
+            for id in record.syncDeletions.sorted() {
+                if let item = record.items[id] { record.ready.remove(id, in: Lane(item)) }
+            }
+        }
         for id in affected { offer(id, of: record) }
         return isAnswered
     }
@@ -268,7 +314,7 @@ package actor TransferQueue: ExpansionOwner {
         guard runOfItem[id] == nil, record.deadlines[id] == nil, let item = record.items[id] else { return }
         let isReady =
             switch item.item.state {
-            case .pending: item.mayStart(under: record.liveParent(of: item))
+            case .pending: record.mayStart(item)
             case .awaitingChildren: record.order.mayFinish(id)
             case .running, .needsDecision, .verifying, .paused, .waitingForConnection, .retryWait, .done, .skipped,
                 .failed, .cancelled:
@@ -434,11 +480,15 @@ final class ActiveJob {
     var items: [JobItemID: TransferItem] = [:]
     /// How many of `items` are not terminal.
     private(set) var liveItems = 0
+    /// Those of them that are deletions of a sync.
+    private(set) var syncDeletions: Set<JobItemID> = []
     /// Those that are not terminal, by directory.
     private(set) var children: [JobItemID: Set<JobItemID>] = [:]
     /// The directories that the journal has as still to list.
     var unlisted: Set<JobItemID> = []
     var order = DirectoryOrder()
+    /// Only of a batch rename.
+    var renames: RenamePlan?
     /// When each item that waits for another attempt may start. Without an entry it need not wait.
     var deadlines: [JobItemID: Duration] = [:]
     /// The furthest byte that the failed attempts of an item got to, until it ends.
@@ -450,7 +500,8 @@ final class ActiveJob {
     /// because the job is from the journal.
     var writers: [ClaimKey: JobItemID]? = [:]
     var ready = ReadyItems()
-    /// How many of `items` are `pending`.
+    /// How many of `items` are `pending`, without the deletions of a sync: the lister must not wait for those, because
+    /// they wait for it.
     var pendingItems = 0
     /// The items that wait for a decision of the user.
     private(set) var openConflicts: [ConflictKind: Set<JobItemID>] = [:]
@@ -509,7 +560,7 @@ final class ActiveJob {
         self.job = job
         progress = ReportedProgress(job.job)
         self.expansion = expansion
-        fileSystems = Expansion.fileSystems(of: job.job.spec.operation)
+        fileSystems = Expansion.fileSystems(of: job)
     }
 
     /// A job that had ended, for the clean-up of `items`.
@@ -523,6 +574,17 @@ final class ActiveJob {
         item.parentItemID.flatMap { items[$0] }.flatMap { $0.item.state.isTerminal ? nil : $0 }
     }
 
+    /// Everything of a sync but its deletions has ended, in whatever way, and nothing more can be found.
+    fileprivate var mayDelete: Bool {
+        job.job.counters.expansionComplete && liveItems == syncDeletions.count
+    }
+
+    /// Whether `item`, which is pending, has to wait for no other item.
+    func mayStart(_ item: TransferItem) -> Bool {
+        item.mayStart(under: liveParent(of: item)) && (mayDelete || !item.isSyncDeletion)
+            && renames?.mayStart(item, among: items) != false
+    }
+
     /// Counts an item that is new in `items`, or that comes back.
     fileprivate func add(_ item: TransferItem) {
         order.add([item])
@@ -530,6 +592,7 @@ final class ActiveJob {
         guard !item.item.state.isTerminal else { return }
         if item.isExpanded { unlisted.insert(item.item.id) }
         liveItems += 1
+        if item.isSyncDeletion { syncDeletions.insert(item.item.id) }
         if let parent = item.parentItemID { children[parent, default: []].insert(item.item.id) }
     }
 
@@ -557,6 +620,7 @@ final class ActiveJob {
             if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }
         }
         liveItems -= 1
+        syncDeletions.remove(item.item.id)
         if let parent = item.parentItemID {
             children[parent]?.remove(item.item.id)
             if children[parent]?.isEmpty == true { children[parent] = nil }
@@ -648,8 +712,8 @@ struct JobChange {
     private(set) var reopensExpansion = false
     /// When the items that wait for another attempt may start, and how far they got.
     private(set) var failedAttempts: [JobItemID: (deadline: Duration?, reached: UInt64)] = [:]
-    /// The failed items that it brings back or removes, as they were.
-    private(set) var formerFailures: [JobItem] = []
+    /// The items that had ended and that it brings back, removes or corrects, as they were.
+    private(set) var formerItems: [JobItem] = []
     private(set) var removed: [JobItemID] = []
     /// The questions for the user. `remaining` is still to be counted.
     var raised: [Conflict] = []
@@ -719,6 +783,16 @@ struct JobChange {
         discovered.append(PendingDirectory(itemID: id, source: source, depth: 0))
     }
 
+    /// Leaves the content of a folder of a sync to the lister, now that its performer has compared it. From now on it is
+    /// copied like any other folder, and its source stays. Does nothing if the item has ended.
+    mutating func handOver(_ id: JobItemID) {
+        guard var item = liveItem(id), let source = item.item.source else { return }
+        item.expectation = nil
+        items[id] = item
+        reopenExpansion()
+        discovered.append(PendingDirectory(itemID: id, source: source, depth: 0))
+    }
+
     /// The lister has something to do again.
     mutating func reopenExpansion() {
         job.reopenExpansion()
@@ -739,7 +813,7 @@ struct JobChange {
         var item = failed
         try job.retry(&item)
         items[item.item.id] = item
-        formerFailures.append(failed.item)
+        formerItems.append(failed.item)
         ended -= 1
         guard item.isExpanded, let source = item.item.source else { return }
         reopenExpansion()
@@ -747,10 +821,18 @@ struct JobChange {
         discovered.append(PendingDirectory(itemID: item.item.id, source: source, depth: depth))
     }
 
+    /// See `takeBackCycles`. `done` has ended before, or in this change.
+    mutating func takeBackDone(_ done: TransferItem) {
+        var item = done
+        job.correct(&item, to: .cancelled)
+        // What ended in this change is not in the tally yet.
+        if items.updateValue(item, forKey: item.item.id) == nil { formerItems.append(done.item) }
+    }
+
     /// The lister looks at the source of a failed top-level item again and makes a new item of it.
     mutating func lookAgain(at failed: TransferItem) {
         job.remove(failed)
-        formerFailures.append(failed.item)
+        formerItems.append(failed.item)
         removed.append(failed.item.id)
         reopenExpansion()
     }
@@ -780,7 +862,7 @@ struct JobChange {
     /// `ActiveJob.tally` as it is after this change.
     var tally: OutcomeTally {
         var tally = record.tally
-        for item in formerFailures { tally.remove(item) }
+        for item in formerItems { tally.remove(item) }
         for item in sortedItems { tally.add(item.item) }
         if let expansionError { tally.addExpansionError(expansionError) }
         return tally
@@ -814,8 +896,10 @@ extension TransferItem {
         self.init(
             item: JobItem(
                 id: id, jobID: job, kind: planned.kind, action: planned.action, source: planned.source,
-                destination: planned.destination, size: planned.size, bytesDone: 0, state: .pending, lastError: nil,
-                conflict: nil, resultPath: nil, resultSnapshot: nil, wasServerSide: false, verification: .notRun,
-                warnings: [], previousAttributes: nil))
+                destination: planned.destination, size: planned.size, bytesDone: 0,
+                state: planned.skipReason == nil ? .pending : .skipped, lastError: nil, conflict: nil,
+                resultPath: nil, resultSnapshot: nil, wasServerSide: false, verification: .notRun,
+                warnings: [planned.skipReason].compactMap(\.self), previousAttributes: nil),
+            expectation: planned.skipReason == nil ? planned.expectation : nil)
     }
 }

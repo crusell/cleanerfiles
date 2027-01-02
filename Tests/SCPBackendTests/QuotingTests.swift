@@ -160,6 +160,27 @@ struct Unit_SCP_Quoting {
         }
     }
 
+    /// `rm -f` alone would succeed (M7-T10).
+    @Test func removingAMissingPathFails() async throws {
+        let shell = try LocalShell()
+        let path = try path(in: shell, hostileNames)
+        let command = try ShellCommand.remove(path)
+        let result = try await shell.run(command.bytes)
+        #expect(result.stdout == lines(command.startMarker, command.endMarker))
+        let text = SCPFailure.text(ofStandardError: result.stderr, after: command.startMarker)
+        #expect(SCPFailure.error(text, status: result.status, path: path, command: "rm") == .notFound(path))
+        #expect(!shell.isPwned)
+    }
+
+    @Test(arguments: LocalShell.locales)
+    func removingAFileWithAHostileNameKeepsTheName(locale: String) async throws {
+        let shell = try LocalShell()
+        let path = try path(in: shell, hostileFile)
+        try Data().write(to: shell.home.appending(path: hostileFile))
+        try await expect(.remove(path), prints: words("rm -f --") + [bytes(path)], in: shell, locale: locale)
+        #expect(!shell.isPwned)
+    }
+
     /// `touch` would make the file.
     @Test func aTimeIsNotSetOnAMissingPath() async throws {
         let shell = try LocalShell()
@@ -468,7 +489,6 @@ struct Sample: Sendable, CustomTestStringConvertible {
         Sample("scp -t -- P") { try .upload(to: $0, overwrite: true, settingPermissions: false) },
         Sample("scp -t -p -- P") { try .upload(to: $0, overwrite: false, settingPermissions: true) },
         Sample("mkdir -- P") { try .createDirectory($0) },
-        Sample("rm -f -- P") { try .remove($0) },
         Sample("mv -f -- P P2") { try .rename($0, to: sibling($0), overwrite: false) },
         Sample("mv -f -- P P2") { try .rename($0, to: sibling($0), overwrite: true) },
         Sample("chmod -- 640 P") { try .setPermissions(0o640, of: $0) },

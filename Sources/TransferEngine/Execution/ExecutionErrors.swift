@@ -22,6 +22,14 @@ extension VFSError {
     /// A journal says only that some have no item, not why.
     static let sourcesNotListed = execution(10, "Not every source was listed")
 
+    /// The item that holds the new name has failed.
+    static let blockedByEarlierFailure = execution(11, "Another item of the batch could not leave the name")
+    /// Nothing of the batch is renamed.
+    static let newNamesCollide = execution(12, "Two new names of the batch are one name here")
+
+    /// The performer does not know sync, so it cannot tell what is excluded.
+    static let syncUnknown = VFSError.unsupported(operation: "syncExecution")
+
     /// The written data is not what was read. It is written once more.
     var isMismatch: Bool { self == .copyHasWrongSize || self == .copyDiffers }
 
@@ -53,21 +61,23 @@ enum ItemWarning {
     static let symlinkSkipped = "symlinkSkipped"
     /// The date, the permissions or the lock of the source could not be kept.
     static let attributesDropped = "attributesDropped"
+    /// The file could get neither its new nor its old name, and has one that begins with `FileName.renamePrefix`.
+    static let keptTemporaryName = "keptTemporaryName"
 }
 
 extension FileSystem {
-    /// Does not follow a link. Nil if nothing is there.
-    func entryIfPresent(at path: VFSPath) async throws -> Entry? {
-        do { return try await stat(path, followSymlinks: false) } catch VFSError.notFound { return nil }
+    /// Nil if nothing is there.
+    package func entryIfPresent(at path: VFSPath, followSymlinks: Bool = false) async throws -> Entry? {
+        do { return try await stat(path, followSymlinks: followSymlinks) } catch VFSError.notFound { return nil }
     }
 
     /// Only what `isDirectory` says is removed: in S3 a file and a folder can have one name.
-    func removeIfPresent(_ path: VFSPath, isDirectory: Bool) async throws {
+    package func removeIfPresent(_ path: VFSPath, isDirectory: Bool) async throws {
         do { try await remove(path, isDirectory: isDirectory) } catch VFSError.notFound {}
     }
 
     /// Only the failures: what is not there needs no removal.
-    func removeManyIfPresent(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+    package func removeManyIfPresent(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
         try await removeMany(paths).filter { if case .notFound = $0.value { false } else { true } }
     }
 }

@@ -47,6 +47,10 @@ private let sshProperties = ["agentSocketPath", "authentication", "jumpHost", "p
 
 private let sshKeys = sshProperties.map { "ssh.\($0)" }
 
+private let ftpProperties = [
+    "anonymous", "encoding", "keepAliveDuringTransfers", "listCommand", "mode", "serverTimeZone",
+]
+
 private func secretFields(_ marker: String) -> String {
     ["password", "passphrase", "secretKey", "oneTimeCode", "privateKey"]
         .map { "\"\($0)\": \"\(marker)\"" }
@@ -85,7 +89,9 @@ struct Unit_App_ConnectionStoreSecrets {
         #expect(scp.keys.sorted() == recordFields)
         #expect((scp["options"] as? [String: Any])?.keys.sorted() == sshKeys)
 
-        #expect(try object(populated(.ftp)).keys.sorted() == recordFields.filter { $0 != "options" })
+        let ftp = try object(populated(.ftp))
+        #expect(ftp.keys.sorted() == recordFields)
+        #expect((ftp["options"] as? [String: Any])?.keys.sorted() == ftpProperties.map { "ftp.\($0)" })
 
         #expect(try object(ConnectionGroup(name: "Prod")).keys.sorted() == ["id", "name", "sortIndex"])
         let favourite = FavouriteFolder(
@@ -103,7 +109,8 @@ struct Unit_App_ConnectionStoreSecrets {
         let scp = ["options.scp"] + sshProperties.map { "options.scp.\($0)" }
         #expect(properties(of: populated(.scp)).sorted() == (recordFields + scp).sorted())
 
-        #expect(properties(of: populated(.ftp)).sorted() == recordFields)
+        let ftp = ["options.ftp"] + ftpProperties.map { "options.ftp.\($0)" }
+        #expect(properties(of: populated(.ftp)).sorted() == (recordFields + ftp).sorted())
 
         #expect(properties(of: ConnectionGroup(name: "Prod")).sorted() == ["id", "name", "sortIndex"])
         let favourite = FavouriteFolder(name: "www", location: Location(fileSystem: .local, path: .root))
@@ -130,7 +137,7 @@ struct Unit_App_ConnectionStoreSecrets {
         let spec = try JSONDecoder().decode(ConnectionSpec.self, from: Data(try draft(marker).utf8))
         try await library.save(spec)
         try await library.setCertificatePin(Data(repeating: 7, count: 32), for: spec.id)
-        try await library.acknowledgeUnencrypted(spec.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: spec)
         try await library.duplicate(spec.id)
         try await expectNoMarker()
 
@@ -154,7 +161,7 @@ struct Unit_App_ConnectionStoreSecrets {
         try await library.save(spec)
         let pin = Data((0..<32).map { $0 * 7 })
         try await library.setCertificatePin(pin, for: spec.id)
-        try await library.acknowledgeUnencrypted(spec.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: spec)
 
         let export = String(decoding: try await library.exportData(), as: UTF8.self)
         let hex = pin.map { String(format: "%02x", $0) }.joined()
@@ -180,9 +187,9 @@ struct Unit_App_ConnectionStoreSecrets {
             """
         try await library.add(ConnectionImport(exportedData: exportFile([record])))
 
-        let id = try #require(await library.contents.connections.first?.id)
-        #expect(await library.certificatePin(for: id) == nil)
-        #expect(await library.hasAcknowledgedUnencrypted(id) == false)
+        let imported = try #require(await library.contents.connections.first)
+        #expect(await library.certificatePin(for: imported.id) == nil)
+        #expect(await library.hasAcknowledgedUnencrypted(imported) == false)
         #expect(try folder.files().keys.sorted() == ["connections.json"])
     }
 

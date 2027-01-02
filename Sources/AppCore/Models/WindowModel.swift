@@ -37,6 +37,10 @@ public final class WindowModel {
         didSet { leaveHiddenSidebar() }
     }
     var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
+    public var inspectorVisible = false
+    /// As `hasRoomForSidebar`.
+    public var hasRoomForInspector = true
+    var showsInspector: Bool { inspectorVisible && hasRoomForInspector }
     /// Follows the focus, and setting it moves the focus.
     public var sidebarHasFocus = false
     /// Hiding it moves the focus to the active pane.
@@ -55,6 +59,9 @@ public final class WindowModel {
     public var frame: String?
     /// Set by whoever sees the first responder.
     public var keyFocus = KeyFocus.elsewhere
+    /// Whether a sheet or an alert hangs on the window and has its keyboard. `keyFocus` knows nothing of it. Set by
+    /// whoever shows the window.
+    public var hasSheet = false
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
     /// Moves the focus to the file view of the active pane.
@@ -71,6 +78,10 @@ public final class WindowModel {
     @ObservationIgnored public var onOpenContextMenu: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
     @ObservationIgnored var onOpen: (() -> Void)?
+    /// Opens a connection in the active pane.
+    @ObservationIgnored var onConnect: ((ConnectionID) -> Void)?
+    /// Whether a tab of any window is on this connection.
+    @ObservationIgnored var isInOpenTab: (ConnectionID) -> Bool = { _ in false }
 
     let homeFolder: VFSPath
     public let recentFolders: RecentFolders
@@ -81,13 +92,34 @@ public final class WindowModel {
     public internal(set) var prepared: PreparedTransfersModel?
     /// The Prepared section of the transfer panel.
     public var preparedListHasFocus = false
+    /// To be shown over the window.
+    public var transferListSheet: TransferListSheet?
+    /// Those of the app. nil where nothing connects.
+    public internal(set) var remote: RemoteConnections?
+    /// The Connect to Server sheet, to be shown over the window.
+    public var connectSheet: QuickConnectModel?
+    /// Rename Items…, while its sheet is open.
+    public internal(set) var batchRename: BatchRenameModel?
     public let fileCommands: FileCommandsModel
+    /// The same one in all windows.
+    public let pasteboard: PasteboardModel
+    /// Of the drags over this window.
+    package let springLoading: SpringLoading
+    /// Where promised files are received, the same one in all windows. nil where none can be.
+    package let staging: DropStaging?
     public let undo: UndoModel
+    /// nil until the window has what it needs to read items.
+    public internal(set) var inspector: InspectorModel?
+    /// The files of servers that Quick Look shows. Shared by all windows. nil without an engine.
+    public internal(set) var previews: QuickLookCache?
+    /// Shared by all windows. nil without an engine.
+    var folderSizes: FolderSizes?
 
-    public init(
+    package init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
         recentFolders: RecentFolders = RecentFolders(), settings: SettingsModel = SettingsModel(),
-        transfers: TransferQueueModel? = nil
+        transfers: TransferQueueModel? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil, springLoading: SpringLoading = SpringLoading()
     ) {
         self.id = id
         panes = (first, second)
@@ -95,8 +127,11 @@ public final class WindowModel {
         self.recentFolders = recentFolders
         self.settings = settings
         self.transfers = transfers
+        self.pasteboard = pasteboard
+        self.staging = staging
+        self.springLoading = springLoading
         fileCommands = FileCommandsModel(transfers: transfers)
-        undo = UndoModel(window: id, transfers: transfers)
+        undo = UndoModel(window: id, transfers: transfers, staging: staging)
         fileCommands.window = self
         undo.onPrompt = { [weak fileCommands] in fileCommands?.show($0) }
     }

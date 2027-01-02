@@ -19,7 +19,15 @@ struct HookedFileSystem: FileSystem {
     /// sees its error, as when the answer of a server is lost. The path of a `rename` is the new one.
     var after: @Sendable (FaultyFileSystem.Operation, VFSPath) async throws -> Void = { _, _ in }
 
+    /// What `withAccessHeld` is asked for.
+    var holdsAccess: @Sendable (VFSPath) -> Void = { _ in }
+
     var id: FileSystemID { wrapped.id }
+
+    func withAccessHeld(at path: VFSPath) -> any FileSystem {
+        holdsAccess(path)
+        return self
+    }
 
     func capabilities(at path: VFSPath) async throws -> Capabilities {
         try await beforeCapabilities(path)

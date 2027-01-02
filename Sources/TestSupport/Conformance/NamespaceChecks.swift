@@ -37,7 +37,7 @@ extension Conformance {
             try await fileSystem.createDirectory(child)
         }
         let file = try directory.appending("file")
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         try await context.expect("createDirectory on an existing file", \.isAlreadyExists) {
             try await fileSystem.createDirectory(file)
         }
@@ -59,7 +59,7 @@ extension Conformance {
         let fileSystem = context.fileSystem
         let directory = try await context.directory()
         let file = try directory.appending("file")
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         try await fileSystem.remove(file)
         try await requireMissing(context, file, "after remove")
 
@@ -71,7 +71,7 @@ extension Conformance {
         let full = try directory.appending("full")
         let inside = try full.appending("file")
         try await fileSystem.createDirectory(full)
-        try await fileSystem.writeFile(inside, bytes(2, 10))
+        try await fileSystem.writeSized(inside, bytes(2, 10))
         try await context.expect("remove of a directory that is not empty", \.isDirectoryNotEmpty) {
             try await fileSystem.remove(full)
         }
@@ -82,7 +82,7 @@ extension Conformance {
         }
 
         // The form that says the kind. A backend may ignore it, so a wrong one is not tried.
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         try await fileSystem.remove(file, isDirectory: false)
         try await requireMissing(context, file, "after remove of a file")
         try await fileSystem.createDirectory(empty)
@@ -104,11 +104,11 @@ extension Conformance {
         let fileSystem = context.fileSystem
         let directory = try await context.directory()
         let file = try directory.appending("file")
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         let full = try directory.appending("full")
         let inside = try full.appending("file")
         try await fileSystem.createDirectory(full)
-        try await fileSystem.writeFile(inside, bytes(2, 10))
+        try await fileSystem.writeSized(inside, bytes(2, 10))
 
         for target in ["file", "full"] {
             let link = try directory.appending("link-to-\(target)")
@@ -130,7 +130,7 @@ extension Conformance {
         let directory = try await context.directory()
         let file = try directory.appending("file")
         let moved = try directory.appending("moved")
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         try await fileSystem.rename(file, to: moved, overwrite: false)
         try await requireMissing(context, file, "after rename")
         try await context.requireContent(moved, bytes(1, 10))
@@ -138,7 +138,7 @@ extension Conformance {
         let full = try directory.appending("full")
         let movedFull = try directory.appending("moved-full")
         try await fileSystem.createDirectory(full)
-        try await fileSystem.writeFile(full.appending("file"), bytes(2, 10))
+        try await fileSystem.writeSized(full.appending("file"), bytes(2, 10))
         if context.subject.hasImpliedFolders {
             try await context.expectUnsupported("rename of a folder") {
                 try await fileSystem.rename(full, to: movedFull, overwrite: false)
@@ -152,7 +152,7 @@ extension Conformance {
         }
 
         let target = try directory.appending("target")
-        try await fileSystem.writeFile(target, bytes(3, 20))
+        try await fileSystem.writeSized(target, bytes(3, 20))
         try await context.expect("rename onto an existing file without overwrite", \.isAlreadyExists) {
             try await fileSystem.rename(moved, to: target, overwrite: false)
         }
@@ -169,10 +169,10 @@ extension Conformance {
         let old = bytes(1, 3000)
         let new = bytes(2, 2000)
         let replace = { @Sendable (content: Data) in
-            try await fileSystem.writeFile(source, content)
+            try await fileSystem.writeSized(source, content)
             try await fileSystem.rename(source, to: target, overwrite: true)
         }
-        try await fileSystem.writeFile(target, old)
+        try await fileSystem.writeSized(target, old)
         try await replace(new)
         try await requireMissing(context, source, "after rename")
         try await context.requireContent(target, new)
@@ -207,7 +207,7 @@ extension Conformance {
         try await requireMissing(context, target, "after a rename that failed")
 
         let file = try directory.appending("file")
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         try await fileSystem.rename(file, to: file, overwrite: true)
         try await context.requireContent(file, bytes(1, 10))
     }
@@ -220,7 +220,7 @@ extension Conformance {
         let fileSystem = context.fileSystem
         let capabilities = context.capabilities
         let path = try await context.directory().appending("file")
-        try await fileSystem.writeFile(path, bytes(1, 10))
+        try await fileSystem.writeSized(path, bytes(1, 10))
         // 2001-02-03 04:05:06 UTC: far from now, and not on a whole minute.
         let modified = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .second, zoneKnown: true)
         let mode: UInt16 = 0o700
@@ -295,7 +295,7 @@ extension Conformance {
         let source = try directory.appending("source")
         let copy = try directory.appending("copy")
         let content = bytes(1, 300_000)
-        try await fileSystem.writeFile(source, content)
+        try await fileSystem.writeSized(source, content)
         guard context.capabilities.copyWithinFileSystem else {
             try await context.expectUnsupported("copyWithinFileSystem") {
                 try await fileSystem.copyWithinFileSystem(source, to: copy, progress: nil)
@@ -309,7 +309,7 @@ extension Conformance {
             zip(reported, reported.dropFirst()).allSatisfy { $0 <= $1 } && reported.allSatisfy { $0 <= content.count },
             "progress of a copy of \(content.count) bytes reported \(reported)")
         try await context.requireContent(copy, content)
-        try await fileSystem.writeFile(source, bytes(2, 10), options: WriteOptions(mode: .truncate))
+        try await fileSystem.writeSized(source, bytes(2, 10), options: WriteOptions(mode: .truncate))
         try await context.requireContent(copy, content)
     }
 
@@ -317,7 +317,7 @@ extension Conformance {
         let fileSystem = context.fileSystem
         let path = try directory.appending("checksummed")
         let content = bytes(3, 100_000)
-        try await fileSystem.writeFile(path, content)
+        try await fileSystem.writeSized(path, content)
         for algorithm: ChecksumAlgorithm in [.crc32, .crc32c, .md5, .sha1, .sha256] {
             guard context.capabilities.checksums.contains(algorithm) else {
                 try await context.expectUnsupported("checksum \(algorithm)") {
@@ -345,7 +345,7 @@ extension Conformance {
         let fileSystem = context.fileSystem
         let path = try directory.appending("trashed-\(UUID().uuidString)")
         let content = bytes(4, 10)
-        try await fileSystem.writeFile(path, content)
+        try await fileSystem.writeSized(path, content)
         guard context.capabilities.trash else {
             try await context.expectUnsupported("trash") { _ = try await fileSystem.trash(path) }
             return try await context.requireContent(path, content)
@@ -382,11 +382,11 @@ extension Conformance {
             let path = try directory.appending(file.name)
             if subject.refusedNames.contains(file.name) {
                 try await context.expect("openWrite of \(file.name.display)", \.isNameInvalid) {
-                    try await context.fileSystem.writeFile(path, file.content)
+                    try await context.fileSystem.writeSized(path, file.content)
                 }
                 continue
             }
-            try await context.writer.writeFile(path, file.content)
+            try await context.writer.writeSized(path, file.content)
             let listed = try await context.entries(directory).map(\.name)
             let expected = subject.normalise(file.name)
             try context.require(
@@ -401,14 +401,14 @@ extension Conformance {
         let directory = try await context.directory()
         let lower = try directory.appending("a.txt")
         let upper = try directory.appending("A.txt")
-        try await writer.writeFile(lower, bytes(1, 10))
+        try await writer.writeSized(lower, bytes(1, 10))
         guard context.capabilities.caseSensitive else {
             try await context.expect("creating a name that differs in case only", \.isAlreadyExists) {
-                try await writer.writeFile(upper, bytes(2, 20))
+                try await writer.writeSized(upper, bytes(2, 20))
             }
             return try await context.requireContent(lower, bytes(1, 10))
         }
-        try await writer.writeFile(upper, bytes(2, 20))
+        try await writer.writeSized(upper, bytes(2, 20))
         try await context.requireContent(lower, bytes(1, 10))
         try await context.requireContent(upper, bytes(2, 20))
     }
@@ -439,7 +439,7 @@ extension Conformance {
             let directory = try await context.directory()
             let content = bytes(UInt64(index), 16)
             let path = try directory.appending(name)
-            try await fileSystem.writeFile(path, content)
+            try await fileSystem.writeSized(path, content)
             let listed = try await context.entries(directory).map(\.name)
             try context.require(
                 listed == [subject.normalise(name)] && allowed.contains(Array(listed[0].display.utf8)),
@@ -528,14 +528,14 @@ extension Conformance {
         let directory = try await context.directory()
         let file = try directory.appending("file")
         let content = bytes(1, 100_000)
-        try await fileSystem.writeFile(file, content)
+        try await fileSystem.writeSized(file, content)
 
         let operation = { @Sendable (index: Int) in
             switch index % 4 {
             case 0: _ = try await fileSystem.stat(file, followSymlinks: false)
             case 1: _ = try await context.fileSystem.entries(directory)
             case 2: try await context.requireContent(file, content)
-            default: try await fileSystem.writeFile(directory.appending("written-\(index)"), content)
+            default: try await fileSystem.writeSized(directory.appending("written-\(index)"), content)
             }
         }
         // One more than the limit. Which of them is the extra one cannot be seen, so one of all may be rejected.
@@ -564,7 +564,7 @@ extension Conformance {
             return try await requireRefusedLink(context, directory.appending("link"), to: "target")
         }
         let file = try directory.appending("file")
-        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.writeSized(file, bytes(1, 10))
         let requireLink = { @Sendable (path: VFSPath, target: String) in
             let entry = try await fileSystem.stat(path, followSymlinks: false)
             try context.require(
@@ -607,19 +607,19 @@ extension Conformance {
         let content = bytes(1, 1)
         guard context.capabilities.bulkRemove else {
             let file = try directory.appending("file")
-            try await fileSystem.writeFile(file, content)
+            try await fileSystem.writeSized(file, content)
             try await context.expectUnsupported("removeMany") { _ = try await fileSystem.removeMany([file]) }
             return try await context.requireContent(file, content)
         }
         let paths = try (0..<2500).map { try directory.appending("file-\($0)") }
-        for path in paths { try await fileSystem.writeFile(path, content) }
+        for path in paths { try await fileSystem.writeSized(path, content) }
         let failures = try await fileSystem.removeMany(paths)
         try context.require(failures.isEmpty, "removeMany of \(paths.count) files returned \(failures.count) failures")
         let left = try await context.entries(directory)
         try context.require(left.isEmpty, "removeMany left \(left.count) of \(paths.count) files")
 
         let removable = try ["first", "last"].map { try directory.appending($0) }
-        for path in removable { try await fileSystem.writeFile(path, content) }
+        for path in removable { try await fileSystem.writeSized(path, content) }
         let missing = try directory.appending(SeedTree.missing)
         let denied = context.subject.deniedFile
         let mixed = [removable[0], missing] + [denied].compactMap { $0 } + [removable[1]]

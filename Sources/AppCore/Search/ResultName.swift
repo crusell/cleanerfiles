@@ -26,9 +26,11 @@ extension FileName {
 
 extension Entry {
     /// The same item as a row of a search.
-    package func result(at path: VFSPath) -> Entry {
+    package func result(at path: VFSPath) -> Entry { named(FileName(resultAt: path)) }
+
+    func named(_ name: FileName) -> Entry {
         Entry(
-            name: FileName(resultAt: path), kind: kind, size: size, modified: modified, created: created,
+            name: name, kind: kind, size: size, modified: modified, created: created,
             permissions: permissions, symlinkTarget: symlinkTarget, isHidden: isHidden,
             backendSpecific: backendSpecific)
     }

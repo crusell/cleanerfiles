@@ -329,7 +329,7 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
             #expect(try journal.pendingDirectories(of: jobs[2].job.id).map(\.itemID) == [3])
             #expect(journal.makeItemID() == 4)
             let new = try dump(directory)
-            #expect(new[1] == [[.integer(3), .text("2"), .integer(0), .real(200)]])
+            #expect(new[1] == [[.integer(4), .text("2"), .integer(0), .real(200)]])
             for table in 2..<old.count {
                 #expect(new[table].count == old[table].count)
                 for (row, was) in zip(new[table], old[table]) {
@@ -614,7 +614,7 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
                 let observer = try observer(directory)
                 try observer.execute(
                     damage == .newerSchema
-                        ? "UPDATE meta SET schema_version = 4"
+                        ? "UPDATE meta SET schema_version = 5"
                         : "UPDATE items SET destination = x'00', temp_name = x'00', state = 'running'")
                 if damage == .unreadable {
                     // Only a row that can have been written in part is read.

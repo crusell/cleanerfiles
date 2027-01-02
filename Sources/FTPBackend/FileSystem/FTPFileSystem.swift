@@ -12,6 +12,7 @@ final class FTPFileSystem: FileSystem {
     let session: FTPSession
     private let encoding: String.Encoding
     private let options: FTPOptions
+    private let timeZone: TimeZone
     private let hasMLST: Bool
     /// `MLSD` in place of `LIST`. `MLST` in the features stands for both (RFC 3659 section 7.8).
     private let hasMLSD: Bool
@@ -33,6 +34,8 @@ final class FTPFileSystem: FileSystem {
         self.options = options
         self.log = log
         encoding = options.encoding.encoding
+        // `ConnectionSpec.validate` refuses an unknown one.
+        timeZone = TimeZone(identifier: options.serverTimeZone) ?? .gmt
         hasMLST = session.features.supports("MLST")
         hasMLSD = hasMLST || session.features.supports("MLSD")
         isSFTPGo = session.greeting.lowercased().contains("sftpgo")
@@ -165,7 +168,7 @@ final class FTPFileSystem: FileSystem {
         isRepeat: Bool = false, from open: () async throws -> any ByteSource
     ) async throws {
         let source = try await open()
-        var parser = ListingParser(command, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
+        var parser = ListingParser(command, encoding: encoding, timeZone: timeZone, now: Date())
         do {
             var batch: [Entry] = []
             while let piece = try await source.read(upTo: 64 << 10) {
@@ -212,8 +215,9 @@ final class FTPFileSystem: FileSystem {
         }
     }
 
-    /// nil if there is nothing. Without `MLST` this lists the folder that `path` is in.
-    private func entry(_ path: VFSPath) async throws -> Entry? {
+    /// nil if there is nothing. Without `MLST` this lists the folder that `path` is in. `isExact` false leaves the size
+    /// and the time as the listing has them, which saves two commands.
+    private func entry(_ path: VFSPath, isExact: Bool = true) async throws -> Entry? {
         guard let name = path.components.last, let parent = path.parent else {
             try await send("CWD", .root)
             return Entry(
@@ -257,7 +261,7 @@ final class FTPFileSystem: FileSystem {
                 name: name, kind: .file, size: size, modified: try await modified(path), isHidden: true,
                 backendSpecific: [:])
         }
-        guard let entry = found, entry.kind == .file else { return found }
+        guard isExact, let entry = found, entry.kind == .file else { return found }
         let size = try await size(path)
         return Entry(
             name: entry.name, kind: .file, size: size ?? entry.size,
@@ -494,10 +498,12 @@ final class FTPFileSystem: FileSystem {
     }
 
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        try await reporting(.look, path) { try await change(path, changes) }
+        try await reporting(.look, path) { try await change(path, changes, refusingLinks: true) }
     }
 
-    private func change(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+    /// `refusingLinks` false is for a file that has just been written: the server has written the content to the same
+    /// place, link or not.
+    private func change(_ path: VFSPath, _ changes: AttributeChanges, refusingLinks: Bool = false) async throws {
         let capabilities = capabilities(at: path)
         let time = changes.modified.flatMap { Self.time($0.seconds) }
         let names: [(String, Bool)] = [
@@ -508,6 +514,15 @@ final class FTPFileSystem: FileSystem {
             ("tags", changes.tags != nil),
         ]
         if let first = names.first(where: \.1) { throw VFSError.unsupported(operation: first.0) }
+        if refusingLinks, time != nil || changes.permissions != nil {
+            // A refused name is not even looked for.
+            _ = try bytes(path)
+            // Servers change the target of a link instead, which is another file.
+            guard let entry = try await entry(path, isExact: false) else { throw VFSError.notFound(path) }
+            guard entry.kind != .symlink else {
+                throw VFSError.unsupported(operation: time != nil ? "modified" : "permissions")
+            }
+        }
         if let time { try await set("modified", "MFMT \(time)", path) }
         if let mode = changes.permissions {
             try await set("permissions", "SITE CHMOD \(String(mode & 0o7777, radix: 8))", path)

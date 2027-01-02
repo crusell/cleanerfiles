@@ -26,13 +26,32 @@ struct Unit_App_TransferListStore {
                     PreparedTransfer(
                         operation: .move, source: Location(fileSystem: .local, path: odd),
                         destination: try location("b")),
-                ], policy: .overwriteIfNewer))
+                ], policy: .overwriteIfNewer),
+            lists: [
+                SavedTransferList(
+                    name: "Site",
+                    transfers: PreparedTransfers(
+                        entries: [
+                            PreparedTransfer(
+                                operation: .copy, source: try location("a", "x"), destination: try location("b"))
+                        ], policy: .overwrite))
+            ])
     }
 
     private func withFolder(_ body: (Folder) async throws -> Void) async throws {
         let folder = Folder()
         defer { folder.remove() }
         try await body(folder)
+    }
+
+    /// Written before there were lists.
+    @Test func aFileWithoutListsIsNotDamaged() async throws {
+        try await withFolder { folder in
+            let text = #"{"schemaVersion":1,"content":{"prepared":{"entries":[],"policy":"skip"}}}"#
+            try folder.write(Self.file, Data(text.utf8))
+            let loaded = try await TransferListStore(directory: folder.url).load()
+            #expect(loaded.damagedFile == nil && loaded.lists.prepared.policy == .skip && loaded.lists.lists.isEmpty)
+        }
     }
 
     @Test func whatWasPreparedIsThereAfterARestart() async throws {

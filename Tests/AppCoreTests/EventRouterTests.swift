@@ -57,10 +57,6 @@ struct Unit_App_EventRouter {
             event: .logLine(LogLine(date: .now, level: .warning, category: .engineService, segments: [])),
             receiver: "activityLog"),
         Route(
-            event: .measureTreeProgress(
-                MeasureTreeProgress(requestID: id, size: TreeSize(bytes: 1, items: 1, unreadableDirectories: 0))),
-            receiver: "folderSizes"),
-        Route(
             event: .syncCompareProgress(SyncCompareProgress(requestID: id, itemsCompared: 3, currentPath: .root)),
             receiver: "sync"),
         Route(event: .certificatePinIsStale(id), receiver: "certificatePins"),
@@ -78,13 +74,12 @@ struct Unit_App_EventRouter {
     }
 
     init() {
-        let names = ["jobs", "activityLog", "folderSizes", "sync", "certificatePins"]
+        let names = ["jobs", "activityLog", "sync", "certificatePins"]
         receivers = Dictionary(uniqueKeysWithValues: names.map { ($0, Receiver()) })
         router = EngineEventRouter(connections: connections) { [tabs] in tabs.listings }
         router.log = Log(.appCore) { [log] in log.append($0) }
         router.jobs = receivers["jobs"]
         router.activityLog = receivers["activityLog"]
-        router.folderSizes = receivers["folderSizes"]
         router.sync = receivers["sync"]
         router.certificatePins = receivers["certificatePins"]
     }
@@ -144,7 +139,6 @@ struct Unit_App_EventRouter {
     func anEventWithoutItsModelIsDropped(_ route: Route) {
         router.jobs = nil
         router.activityLog = nil
-        router.folderSizes = nil
         router.sync = nil
         router.certificatePins = nil
         router.receive(.event(route.event))
@@ -155,6 +149,8 @@ struct Unit_App_EventRouter {
     @Test func anEventThatTheClientKeepsIsDropped() {
         router.receive(.event(.requestCancelled(Self.id)))
         router.receive(.event(.listingBatch(ListingBatch(requestID: Self.id, entries: []))))
+        let size = TreeSize(bytes: 1, items: 1, unreadableDirectories: 0)
+        router.receive(.event(.measureTreeProgress(MeasureTreeProgress(requestID: Self.id, size: size))))
         #expect(received.isEmpty)
     }
 

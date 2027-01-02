@@ -40,6 +40,15 @@ struct Publication: Sendable {
         old = try directory.appending(name.oldName)
     }
 
+    /// The item has written nothing under its temporary name (`Snapshot.unwritten`), so what has content there is not its
+    /// own: another Mac uses the same name for the same file. Nor is what comes there later, if there is nothing.
+    func ownsTemporary(_ details: ItemDetails) async throws -> Bool {
+        guard let tempName = details.tempName else { return false }
+        guard details.sourceSnapshot == .unwritten else { return true }
+        let partial = try await fileSystem.entryIfPresent(at: directory.appending(tempName))
+        return partial?.kind == .file && partial?.size == 0
+    }
+
     /// Gives the complete temporary file its final name. Returns the details that are then true.
     ///
     /// Not to be cancelled: without an atomic rename the final name is empty for a moment.
@@ -129,7 +138,7 @@ struct Publication: Sendable {
         guard let current, let snapshot = item.sourceSnapshot, current.isFileOrLink,
             (current.kind == .symlink) == (item.item.kind == .symlink)
         else { throw VFSError.sourceChanged }
-        if current.size == snapshot.size, current.modified == snapshot.modified { return .moved }
+        if snapshot.hasSizeAndDate(of: current) { return .moved }
         // Without the old file beside it, what has the final name can be the old file.
         guard hasOld else { throw VFSError.sourceChanged }
         let capabilities = try await fileSystem.capabilities(at: directory)

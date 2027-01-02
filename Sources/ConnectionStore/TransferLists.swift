@@ -1,12 +1,35 @@
 import Foundation
 import VFS
 
-/// The content of transfer-lists.json (transfers.md section 5.1): locations and names only, never credentials. The saved
-/// lists of M2-T26 come beside `prepared`, and a file without them has none.
+/// The content of transfer-lists.json (transfers.md section 5.1): locations and names only, never credentials.
 public struct TransferListContent: Codable, Equatable, Sendable {
     public var prepared: PreparedTransfers
+    public var lists: [SavedTransferList]
 
-    public init(prepared: PreparedTransfers = PreparedTransfers()) { self.prepared = prepared }
+    public init() { self.init(prepared: PreparedTransfers(), lists: []) }
+
+    public init(prepared: PreparedTransfers, lists: [SavedTransferList]) {
+        self.prepared = prepared
+        self.lists = lists
+    }
+
+    /// A file from before there were lists has none.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        prepared = try container.decode(PreparedTransfers.self, forKey: .prepared)
+        lists = try container.decodeIfPresent([SavedTransferList].self, forKey: .lists) ?? []
+    }
+}
+
+/// What the user keeps to send again.
+public struct SavedTransferList: Codable, Equatable, Sendable {
+    public var name: String
+    public var transfers: PreparedTransfers
+
+    public init(name: String, transfers: PreparedTransfers) {
+        self.name = name
+        self.transfers = transfers
+    }
 }
 
 /// What was collected and not started.

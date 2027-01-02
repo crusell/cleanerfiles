@@ -141,6 +141,24 @@ public actor ConnectionLibrary {
         }
     }
 
+    /// Edits a stored record in one step with the write. nil, and no change, when it is gone. A new group puts it last
+    /// there.
+    package func edit(_ id: ConnectionID, _ body: (inout ConnectionSpec) -> Void) throws -> ConnectionSpec? {
+        try update { contents in
+            guard let position = contents.connections.firstIndex(where: { $0.id == id }) else { return }
+            var spec = contents.connections[position]
+            body(&spec)
+            spec = spec.abbreviatingHome(home)
+            // Also when nothing changed, as in `save`.
+            try spec.validate()
+            if spec.groupID != contents.connections[position].groupID {
+                spec.sortIndex = contents.connections.count { $0.groupID == spec.groupID }
+            }
+            contents.connections[position] = spec
+        }
+        return contents.connections.first { $0.id == id }
+    }
+
     public func deleteConnection(_ id: ConnectionID) throws {
         try update { $0.connections.removeAll { $0.id == id } }
     }
@@ -152,6 +170,20 @@ public actor ConnectionLibrary {
             }
             contents.connections[position].groupID = groupID
             contents.connections.move(position, to: index, by: \.sortIndex) { $0.groupID == groupID }
+        }
+    }
+
+    /// Puts these in this order before `next`, or at the end when it is not in the group. What is gone is left out.
+    public func moveConnections(_ ids: [ConnectionID], toGroup groupID: UUID?, before next: ConnectionID?) throws {
+        try update { contents in
+            for id in ids {
+                guard let position = contents.connections.firstIndex(where: { $0.id == id }) else { continue }
+                contents.connections[position].groupID = groupID
+                let others = contents.connections(in: groupID).filter { $0.id != id }
+                contents.connections.move(
+                    position, to: others.firstIndex { $0.id == next } ?? others.count, by: \.sortIndex
+                ) { $0.groupID == groupID }
+            }
         }
     }
 
@@ -236,12 +268,17 @@ public actor ConnectionLibrary {
         try setCertificatePin(nil, for: id)
     }
 
-    public func hasAcknowledgedUnencrypted(_ id: ConnectionID) -> Bool {
-        trust.first { $0.connectionID == id }?.acknowledgedUnencrypted ?? false
+    /// Only if the saved connection still has the protocol, host and port of `spec`.
+    public func hasAcknowledgedUnencrypted(_ spec: ConnectionSpec) -> Bool {
+        contents.connections.contains { $0.id == spec.id && $0.hasAddress(of: spec) }
+            && trust.contains { $0.connectionID == spec.id && $0.acknowledgedUnencrypted }
     }
 
-    public func acknowledgeUnencrypted(_ id: ConnectionID) throws {
-        try updateTrust(of: id, operation: "acknowledgeUnencrypted") { $0.acknowledgedUnencrypted = true }
+    /// Does nothing if the saved connection has another protocol, host or port than `spec`, for which the user accepted
+    /// it.
+    public func acknowledgeUnencrypted(acceptedFor spec: ConnectionSpec) throws {
+        if let saved = contents.connections.first(where: { $0.id == spec.id }), !saved.hasAddress(of: spec) { return }
+        try updateTrust(of: spec.id, operation: "acknowledgeUnencrypted") { $0.acknowledgedUnencrypted = true }
     }
 
     private func updateTrust(of id: ConnectionID, operation: String, _ body: (inout ConnectionTrust) -> Void) throws {

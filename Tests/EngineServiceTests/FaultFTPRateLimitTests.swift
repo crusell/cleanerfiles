@@ -156,14 +156,14 @@ struct Fault_FTP_RateLimit {
     private func harness(
         _ spec: ConnectionSpec? = nil, password: String = "secret",
         endpoint: @escaping @Sendable (Int) -> (host: String, port: UInt16)
-    ) throws -> FTPPoolHarness {
+    ) throws -> FTPFaultHarness {
         var demo = ConnectionSpec(protocol: .ftp, host: "127.0.0.1")
         demo.user = "demo"
         let count = Counter()
         // No time-out is tested here, and the scripts have no `NOOP`.
-        let setup = FTPTestLink.Setup(
+        let setup = FTPFaultHarness.Setup(
             limits: FTPTimeLimits(keepAlive: .seconds(600)), endpoint: { endpoint(count.next()) })
-        let harness = try FTPPoolHarness(spec: spec ?? demo, setup: setup)
+        let harness = FTPFaultHarness(spec: spec ?? demo, setup: setup)
         harness.answerPasswords(with: password)
         return harness
     }

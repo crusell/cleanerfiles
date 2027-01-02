@@ -294,7 +294,7 @@ struct ActionStep: Hashable, Sendable, CustomStringConvertible {
         case .none: nil
         case .replacing, .copied, .published: [.copy, .moveByRename]
         case .madeFolder, .continuing: [.copy]
-        // Only read: nothing writes it before batch rename (transfers.md section 20.3).
+        // transfers.md section 20.3.
         case .renamedToTemp: [.rename]
         }
     }
@@ -434,7 +434,7 @@ struct Trees: Equatable, Sendable {
     /// What must not stay.
     var temporaries: [String] {
         (nodes.keys.map(\.path).filter { path in
-            [".cfmpart", ".cfmold", ".cfmmark"].contains { path.hasSuffix($0) }
+            [".cfmpart", ".cfmold", ".cfmmark"].contains { path.hasSuffix($0) } || path.contains(".cfm-rename-")
         } + uploads.keys.map { "upload to \($0.path)" }).sorted()
     }
 

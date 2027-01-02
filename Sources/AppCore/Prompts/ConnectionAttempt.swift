@@ -32,6 +32,8 @@ final class ConnectionAttempt {
     /// The state of the connection has changed since the attempt began.
     var hasReport = false
     var remembered: Remembered?
+    /// The connection whose password may be sent unencrypted in this attempt.
+    var acceptedUnencrypted: ConnectionSpec?
     /// The requests for passwords and passphrases so far. It never goes back.
     private(set) var secretRequests = 0
     private var counts: [Subject: Int] = [:]
@@ -45,6 +47,7 @@ final class ConnectionAttempt {
     /// The engine logs in from the start again.
     func beginAnew() {
         remembered = nil
+        acceptedUnencrypted = nil
         counts = [:]
         answeredByKeychain = []
     }
@@ -82,19 +85,35 @@ extension CredentialRequest {
 extension ConnectionSpec {
     /// nil when no secret of this kind may be stored for the connection, or looked up.
     func credentialReference(for request: CredentialRequest) -> CredentialReference? {
-        guard options.ssh?.authentication != .askEachTime else { return nil }
         switch request.kind {
-        case .password:
-            return CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
-                .connection(id, protocol: $0, host: host, port: port, user: user)
-            }
-        case .keyPassphrase: return request.keyPath.map { .keyPassphrase(path: $0) }
-        case .oneTimeCode, .s3SecretKey, .s3SessionToken, .archivePassword: return nil
+        case .password: passwordReference
+        case .keyPassphrase: request.keyPath.flatMap(passphraseReference)
+        case .oneTimeCode, .s3SecretKey, .s3SessionToken, .archivePassword: nil
         }
     }
 
+    /// nil when the password may not be stored, and for an anonymous login, which has none.
+    var passwordReference: CredentialReference? {
+        guard options.ssh?.authentication != .askEachTime, options.ftp?.anonymous != true else { return nil }
+        return accountReference
+    }
+
+    /// What a password is bound to, whatever the login is now: it may become one with a password again.
+    var accountReference: CredentialReference? {
+        CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
+            .connection(id, protocol: $0, host: host, port: port, user: user)
+        }
+    }
+
+    /// `keyPath`: as ssh names it in its prompt, without `~`. nil when the passphrase may not be stored.
+    func passphraseReference(keyPath: String) -> CredentialReference? {
+        options.ssh?.authentication == .askEachTime ? nil : .keyPassphrase(path: keyPath)
+    }
+
     /// The name of the item in the Keychain: that of the connection, or of the key file.
-    func credentialName(for request: CredentialRequest) -> String {
-        request.keyPath.map { ($0 as NSString).lastPathComponent } ?? name
+    func credentialName(for request: CredentialRequest) -> String { credentialName(keyPath: request.keyPath) }
+
+    func credentialName(keyPath: String?) -> String {
+        keyPath.map { ($0 as NSString).lastPathComponent } ?? name
     }
 }

@@ -18,12 +18,11 @@ struct Fault_FTP_Pool {
 
     // MARK: F06
 
-    /// The `NOOP` finds the loss. The pool hears of it from the requests only, because `FTPTestLink` does not watch for a
-    /// loss. The first one gets the error that has ended the session. That is no `connectionLost`, so the next one opens
+    /// The `NOOP` finds the loss. The pool hears of it from the requests only, because the link does not watch for a loss. The first one gets the error that has ended the session. That is no `connectionLost`, so the next one opens
     /// a new session, and the state changes when that fails.
     @Test func aSilentServerLeadsToAReconnection() async throws {
         let toxiproxy = try #require(Toxiproxy.current)
-        try await withHarness(.ftp(.ftpMain), FTPTestLink.Setup(limits: .fault)) { harness in
+        try await withHarness(.ftp(.ftpMain), FTPFaultHarness.Setup(limits: .fault)) { harness in
             harness.answerPasswords(with: try #require(TestEndpoints.password))
             try await harness.connect().value
             try await harness.look()
@@ -90,9 +89,9 @@ struct Fault_FTP_Pool {
         }
     }
 
-    private func withHarnessThatCannotResume(_ body: (FTPPoolHarness) async throws -> Void) async throws {
-        let setup = FTPTestLink.Setup(
-            limits: FTPTimeLimits(), reusesTLSSession: false, makeTrust: testAuthorityTrust)
+    private func withHarnessThatCannotResume(_ body: (FTPFaultHarness) async throws -> Void) async throws {
+        let setup = FTPFaultHarness.Setup(
+            limits: FTPTimeLimits(), reusesTLSSession: false)
         try await withHarness(.ftp(.ftpMain, .ftpsExplicit), setup) { harness in
             harness.answerPasswords(with: try #require(TestEndpoints.password))
             try await harness.connect().value
@@ -109,7 +108,7 @@ struct Fault_FTP_Pool {
         let admin = try await SFTPGoAdmin()
         try await admin.withUser { user in
             try await withHarness(
-                .ftp(.ftpSFTPGo, user: user.name), FTPTestLink.Setup(limits: FTPTimeLimits())
+                .ftp(.ftpSFTPGo, user: user.name), FTPFaultHarness.Setup()
             ) { harness in
                 let answering = harness.answerPasswords(with: user.password)
                 try await harness.connect().value
@@ -160,7 +159,7 @@ struct Fault_FTP_Pool {
     @Test func aJobWaitsForAPassivePort() async throws {
         let content = SeededContent(seed: 71).bytes(at: 0, count: 100_000)
         try await withPoolFolder(on: .ftpMain) { folder in
-            try await withHarness(.ftp(.ftpMain), FTPTestLink.Setup(limits: FTPTimeLimits())) { harness in
+            try await withHarness(.ftp(.ftpMain), FTPFaultHarness.Setup()) { harness in
                 harness.answerPasswords(with: try #require(TestEndpoints.password))
                 try await harness.local.writeFile(.named("f"), content)
                 try await harness.connect().value
@@ -204,7 +203,7 @@ struct Fault_FTP_Pool {
     // MARK: Helpers
 
     /// The connection has stood all the time, and only the first login asked.
-    private func expectUndisturbed(_ harness: FTPPoolHarness) async throws {
+    private func expectUndisturbed(_ harness: FTPFaultHarness) async throws {
         try await harness.look()
         #expect(harness.states == [.connecting, .connected])
         #expect(harness.links == 1)
@@ -212,9 +211,9 @@ struct Fault_FTP_Pool {
     }
 
     private func withHarness(
-        _ spec: ConnectionSpec, _ setup: FTPTestLink.Setup, _ body: (FTPPoolHarness) async throws -> Void
+        _ spec: ConnectionSpec, _ setup: FTPFaultHarness.Setup, _ body: (FTPFaultHarness) async throws -> Void
     ) async throws {
-        let harness = try FTPPoolHarness(spec: spec, setup: setup)
+        let harness = FTPFaultHarness(spec: spec, setup: setup)
         try await withCleanup {
             try await body(harness)
         } cleanup: {
