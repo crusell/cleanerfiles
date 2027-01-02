@@ -89,6 +89,7 @@ import Observation
         }
         isWaitingToQuit = false
         guard hasSession else {
+            edits?.removeDiscarded()
             announceEnding()
             return .now
         }
@@ -171,6 +172,7 @@ import Observation
         isEnding = true
         announceEnding()
         guard hasSession else {
+            edits?.removeDiscarded()
             Task { reply() }
             return
         }

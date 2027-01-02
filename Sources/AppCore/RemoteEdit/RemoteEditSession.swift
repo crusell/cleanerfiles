@@ -44,6 +44,10 @@ import VFS
     @ObservationIgnored var endsWhenUploaded = false
     /// The local copy whose changes the user has given up. A later save is another one.
     @ObservationIgnored var discarded: LocalStamp?
+    /// The queue has shown the row of `job`, so without one the job is lost.
+    @ObservationIgnored var hasRow = false
+    /// The local copy was not there at the last look. An editor can move it aside for a moment.
+    @ObservationIgnored var isMissing = false
     @ObservationIgnored var opening: Task<Void, Never>?
     @ObservationIgnored var watching: Task<Void, Never>?
     @ObservationIgnored var settling: Task<Void, Never>?

@@ -157,7 +157,8 @@ final class Unit_App_RemoteEditViews {
     }
 
     @Test(
-        "A script is opened to be edited and not to be run", arguments: ["a.txt", "a.command", "a.tool", "a", "a.zzzz"])
+        "A script is opened to be edited and not to be run",
+        arguments: ["a.txt", "a.command", "a.tool", "a.sh", "a", "a.zzzz"])
     func editor(_ name: String) throws {
         let file = root.appending(path: name)
         try Data("echo".utf8).write(to: file)

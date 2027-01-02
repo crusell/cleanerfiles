@@ -355,13 +355,23 @@ private struct Attempt {
         }
         let decision = details.conflict?.decision(for: .remoteChanged)
         if decision == .skip { throw ConflictOutcome.skip(warning: nil) }
-        if decision == .replace || policy == .overwrite { return true }
+        let now = existing.map(Snapshot.init)
+        if policy == .overwrite { return true }
+        // Not for what somebody has saved since the user was asked. `resultSnapshot` is what the question was about.
+        if decision == .replace,
+            now == nil || now == details.resultSnapshot
+                || details.resultSnapshot?.isStill(now!) == true
+        {
+            return true
+        }
         // An earlier upload can have ended before anybody heard of it.
         if existing?.kind == .file, try await hasContentOfSource() {
             try await startOver()
             details.sourceSnapshot = Snapshot(entry)
             return false
         }
+        details.resultSnapshot = now
+        try await work.save(details)
         throw ConflictOutcome.ask(.remoteChanged, source: entry, destination: existing)
     }
 

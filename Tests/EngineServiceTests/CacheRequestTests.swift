@@ -135,6 +135,19 @@ struct Unit_Engine_CacheRequests {
         #expect(
             await client.ask(.removeFromCache(location("a"), purpose: .edit, discardingChanges: false)) == .done)
         #expect(FileManager.default.contents(atPath: file.path) == edited)
+        guard case .jobItems(let asking) = await client.ask(.jobItems(job.id, page: 0)) else {
+            throw VFSError.cancelled
+        }
+        let item = try #require(asking.items.first).id
+        // By this the app knows that it was Discard Mine.
+        #expect(
+            await client.ask(
+                .resolveConflict(ConflictResolution(jobID: job.id, itemID: item, decision: .skip, applyToAll: false)))
+                == .done)
+        try await waitUntil { client.stateChanges.contains { $0.jobID == job.id && $0.state.isTerminal } }
+        guard case .jobItems(let page) = await client.ask(.jobItems(job.id, page: 0)) else { throw VFSError.cancelled }
+        #expect(page.items.first?.state == .skipped)
+        #expect(page.items.first?.conflict?.kind == .remoteChanged && page.items.first?.conflict?.decision == .skip)
 
         let new = try cachedFile(
             await client.ask(.fetchToCache(location("a"), purpose: .edit, discardingChanges: true)))

@@ -186,7 +186,7 @@ actor FileCache {
         guard let sent = Copy(sent), var entry = entry(in: try place(of: location).folder), entry.isEdited else {
             return
         }
-        (entry.record.snapshot, entry.record.copy) = (snapshot, sent)
+        (entry.record.snapshot, entry.record.copy, entry.record.lastUsed) = (snapshot, sent, clock.date())
         try write(entry.record, in: entry.folder)
     }
 

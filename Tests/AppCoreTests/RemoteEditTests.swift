@@ -85,10 +85,15 @@ import VFS
         receive(transferChange(job, state, decisions: decisions, revision: revision))
     }
 
-    func end(_ job: JobID, _ state: JobState, item: JobItem.State, error: VFSError? = nil, result: Int64? = nil) {
+    func end(
+        _ job: JobID, _ state: JobState, item: JobItem.State, error: VFSError? = nil, result: Int64? = nil,
+        skipped: ConflictKind? = nil
+    ) {
         items[job] = JobItem(
             id: 1, jobID: job, kind: .file, action: .copy, source: nil, destination: nil, size: 1, bytesDone: 0,
-            state: item, lastError: error, conflict: nil, resultPath: nil, resultSnapshot: result.map(snapshot),
+            state: item, lastError: error,
+            conflict: skipped.map { .init(kind: $0, decision: .skip) }, resultPath: nil,
+            resultSnapshot: result.map(snapshot),
             wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil)
         change(job, state)
     }
@@ -328,6 +333,10 @@ final class Unit_App_RemoteEdit {
         try await quiet()
         #expect(server.uploads.count == 1, "At most one at a time")
         server.end(job, .completed, item: .done, result: 2)
+        try await until { session.state == .watching }
+        try await quiet()
+        #expect(server.uploads.count == 1, "The last save can be going on")
+        try await settle()
         try await until { server.uploads.count == 2 }
         try await until { session.job.map { self.transfers.job($0) != nil } ?? false }
         server.end(session.job!, .completed, item: .done, result: 3)
@@ -359,6 +368,7 @@ final class Unit_App_RemoteEdit {
         #expect(server.uploads.isEmpty)
         try await quiet()
         _ = connections.change(connection, to: .connected)
+        try await settle()
         try await until { server.uploads.count == 1 }
     }
 
@@ -367,6 +377,9 @@ final class Unit_App_RemoteEdit {
         _ = try await open()
         try FileManager.default.removeItem(at: server.file)
         changes?.yield(.changed)
+        try await settle()
+        try await quiet()
+        #expect(registry.prompt == nil, "An editor can have moved it aside to write a new one")
         try await settle()
         try await until { registry.prompt != nil }
         #expect(registry.prompt == .copyRemoved(name: "notes.txt") && registry.sessions.isEmpty)
@@ -379,10 +392,83 @@ final class Unit_App_RemoteEdit {
         try FileManager.default.removeItem(at: server.file.deletingLastPathComponent())
         changes?.finish()
         try await settle()
+        try await quiet()
+        try await settle()
         try await until { registry.prompt == .copyRemoved(name: "notes.txt") }
     }
 
+    @Test("A connection that is closed because nobody used it takes the upload, which opens it again")
+    func idleConnection() async throws {
+        let session = try await open()
+        _ = connections.change(connection, to: .disconnected(.idle))
+        _ = try await upload(session)
+        #expect(session.state == .uploading)
+    }
+
+    @Test("An upload that was paused goes on with Upload Now")
+    func pausedUpload() async throws {
+        let session = try await open()
+        let job = try await upload(session)
+        server.change(job, .paused)
+        registry.uploadNow(session)
+        try await until { server.requests.contains(.resume(job)) }
+    }
+
+    @Test("When its job leaves the queue, the changes are to be uploaded again")
+    func lostJob() async throws {
+        let session = try await open()
+        let job = try await upload(session)
+        server.change(job, .running)
+        server.jobs = []
+        await transfers.load()
+        try await until { session.state == .failed(.cancelled) }
+        #expect(session.job == nil)
+        registry.uploadNow(session)
+        try await until { server.uploads.count == 2 }
+    }
+
+    @Test("Two places of one file share the session")
+    func linkToAnOpenFile() async throws {
+        let session = try await open()
+        let link = try location("folder", "link.txt", in: notes.fileSystem)
+        entries[link] = Entry(
+            name: name("link.txt"), kind: .symlink, size: 1, symlinkTarget: "notes.txt", isHidden: false,
+            backendSpecific: [:])
+        registry.edit(link)
+        try await until { opened.values.count == 2 }
+        #expect(registry.sessions.count == 1 && registry.sessions.first === session)
+        #expect(server.fetches.count == 1 && server.removals.isEmpty)
+    }
+
     // MARK: - Conflicts
+
+    @Test("Another question of the upload is no conflict, and Skip for it discards nothing")
+    func otherQuestion() async throws {
+        let session = try await open()
+        let job = try await upload(session)
+        server.change(job, .running, decisions: 1)
+        _ = transfers.receive(
+            .conflictRaised(
+                Conflict(
+                    jobID: job, itemID: 1, kind: .partialExists, source: nil, destination: nil, remaining: 0)))
+        try await until { session.state == .failed(.cancelled) }
+        server.end(job, .completed, item: .skipped, skipped: .partialExists)
+        try await until { session.job == nil }
+        #expect(session.state == .failed(.cancelled) && server.fetches.count == 1)
+        #expect(try String(contentsOf: server.file, encoding: .utf8) == "mine")
+        registry.uploadNow(session)
+        try await until { server.uploads.count == 2 }
+    }
+
+    @Test("Discard Mine ends the session when the server has the file no more")
+    func discardOfADeletedFile() async throws {
+        let session = try await open()
+        _ = try await conflict(session)
+        server.fetchError = .notFound(notes.path)
+        registry.discardMine(session)
+        try await until { registry.sessions.isEmpty && server.removals == [true] }
+        #expect(registry.prompt == nil)
+    }
 
     @Test("Overwrite uploads the changes")
     func overwrite() async throws {
@@ -433,7 +519,7 @@ final class Unit_App_RemoteEdit {
         let session = try await open()
         let job = try await conflict(session)
         server.content = "theirs"
-        server.end(job, .completed, item: .skipped)
+        server.end(job, .completed, item: .skipped, skipped: .remoteChanged)
         try await until { server.fetches.map(\.discards) == [false, true] && session.state == .watching }
         #expect(session.lastUpload == nil)
     }
@@ -547,6 +633,24 @@ final class Unit_App_RemoteEdit {
         #expect(registry.asksBeforeQuit == (choice == .cancel), "Cancel takes nothing back from the user")
     }
 
+    @Test("Discard at a quit without an engine is not forgotten")
+    func discardWithoutEngine() async throws {
+        _ = try await open()
+        var engine = server.engine
+        engine.status = { .stopped }
+        let gate = QuitGate(transfers: transfers, engine: engine, edits: registry, clock: clock)
+        let replies = Recorder<Bool>()
+        gate.onReply = { replies.append($0) }
+        try server.write("mine")
+        _ = gate.shouldTerminate()
+        try await until { registry.prompt != nil }
+        registry.answer(.discard)
+        try await until { replies.values == [true] }
+        #expect(!FileManager.default.fileExists(atPath: server.file.path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: store.path(percentEncoded: false)))
+        #expect(server.removals.isEmpty, "It would launch the engine")
+    }
+
     @Test("A save after Discard is not discarded with the rest")
     func saveAfterDiscard() async throws {
         let session = try await open()
@@ -584,6 +688,28 @@ final class Unit_App_RemoteEdit {
         default:
             #expect(revealed.values == [server.file] && next.sessions.count == 1)
         }
+    }
+
+    @Test("A recovered file that was only looked at still asks at the end, and can be edited again")
+    func recoveredSession() async throws {
+        _ = try await open()
+        try server.write("mine")
+        isEditorRunning = false
+        let next = makeRegistry()
+        await next.restore()
+        next.answer(.showLocalCopy)
+        let session = try #require(next.sessions.first)
+        next.stop(session)
+        try await until { next.prompt == .unsent(names: ["notes.txt"]) }
+        next.answer(.cancel)
+
+        next.edit(notes)
+        try await until { opened.values.count == 2 }
+        try await quiet()
+        try save("more of mine")
+        try await settle()
+        try await until { server.uploads.count == 1 }
+        #expect(next.sessions.count == 1)
     }
 
     @Test("Without changes the session goes on while its editor runs, and ends otherwise", arguments: [true, false])

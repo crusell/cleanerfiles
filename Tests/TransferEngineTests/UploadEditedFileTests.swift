@@ -34,7 +34,7 @@ struct Unit_Transfer_UploadEditedFile {
 
     private func upload(
         _ policy: RemoteChangePolicy = .ask, baseline: Snapshot? = nil, to destination: (any FileSystem)? = nil,
-        decision: ConflictDecision? = nil
+        decision: ConflictDecision? = nil, about seen: Snapshot? = nil
     ) throws -> ItemCopySetup {
         var setup = ItemCopySetup(
             source: cache, try path("copy"), destination: destination ?? server, file)
@@ -44,7 +44,10 @@ struct Unit_Transfer_UploadEditedFile {
         setup.asks = { $0.operation = operation }
         // As the engine sets it.
         setup.policy = .overwrite
-        if let decision { setup.details.conflict = .init(kind: .remoteChanged, decision: decision) }
+        if let decision {
+            setup.details.conflict = .init(kind: .remoteChanged, decision: decision)
+            setup.details.resultSnapshot = seen
+        }
         return setup
     }
 
@@ -91,7 +94,8 @@ struct Unit_Transfer_UploadEditedFile {
     @Test(arguments: [false, true])
     func overwriteUploadsOverAChangedFile(isDecision: Bool) async throws {
         try await changeOnServer()
-        _ = try await isDecision ? upload(decision: .replace).run() : upload(.overwrite).run()
+        let seen = Snapshot(try await server.stat(file, followSymlinks: false))
+        _ = try await isDecision ? upload(decision: .replace, about: seen).run() : upload(.overwrite).run()
         #expect(try await content() == Self.edited)
     }
 
@@ -99,6 +103,24 @@ struct Unit_Transfer_UploadEditedFile {
     func overwriteBringsBackAFileThatIsGone(isDecision: Bool) async throws {
         try await server.remove(file)
         _ = try await isDecision ? upload(decision: .replace).run() : upload(.overwrite).run()
+        #expect(try await content() == Self.edited)
+    }
+
+    /// The upload failed after Overwrite, and somebody has saved again before it was tried again.
+    @Test func overwriteIsOnlyAboutTheFileThatWasAskedAbout() async throws {
+        try await changeOnServer()
+        let first = try upload()
+        try await expectQuestion(first)
+        var second = first.again()
+        second.details.conflict = .init(kind: .remoteChanged, decision: .replace)
+        try await server.put(Self.old, at: "file")
+        try await server.setAttributes(file, AttributeChanges(modified: time(3000)))
+        try await expectQuestion(second)
+        #expect(try await content() == Self.old)
+
+        var third = second.again()
+        third.details.conflict = .init(kind: .remoteChanged, decision: .replace)
+        _ = try await third.run()
         #expect(try await content() == Self.edited)
     }
 
