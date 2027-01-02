@@ -245,7 +245,9 @@ struct Unit_Engine_Archives: JobFixtures {
         #expect(server.downloads(of: "a.tar") == 2)
 
         #expect(isOpen(archive, engine))
-        #expect(await client.ask(.removeFromCache(server.location("a.tar"), purpose: .archive, discardingChanges: false)) == .done)
+        let container = server.location("a.tar")
+        #expect(
+            await client.ask(.removeFromCache(container, purpose: .archive, discardingChanges: false)) == .done)
         #expect(!isOpen(archive, engine))
         #expect(cachedFiles.isEmpty)
     }
@@ -603,6 +605,21 @@ struct Unit_Engine_Archives: JobFixtures {
         try await client.wait(for: job, .completed)
         #expect(Set(try content(of: files.appending(path: "to")).keys) == ["before", "after"])
         #expect(client.app.log.values.count(where: \.isRequest) == 1)
+    }
+
+    /// The queue does not take it for an error of a connection, which it would try again.
+    @Test func aWrongPasswordIsAskedForThreeTimesOnly() async throws {
+        let (_, client) = try await start(clock: .fast)
+        let archive = try localArchive("a.zip", Fixtures.data("archives/unreadable-link.zip"))
+        let job = try await client.submit(copy(["before"], from: archive, to: try makeFolder("to")))
+        for _ in 0..<3 {
+            let question = await client.app.nextQuestion()
+            try client.app.answer(question.id, CredentialReply.secret(Secret(bytes: "wrong".utf8)))
+        }
+        try await client.wait(for: job, .failed)
+        let errors = try await items(of: job, client).map(\.lastError)
+        #expect(errors == [.authenticationFailed(reason: "Wrong password for the archive")])
+        #expect(client.app.log.values.count(where: \.isRequest) == 3)
     }
 
     /// The last one that said hello, as long as it is there.
