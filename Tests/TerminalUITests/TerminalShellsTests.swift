@@ -21,6 +21,8 @@ struct Unit_App_TerminalShells {
             "trap 'echo x >> ~/hook' DEBUG",
             "PS1='\\[\\e]133;A;user=1\\a\\]$ '",
             "set -u",
+            "KEEP=$PROMPT_COMMAND; pre() { eval \"$KEEP\"; echo x >> ~/hook; }; PROMPT_COMMAND=pre",
+            "foo2() { echo $? >> ~/hook; }; PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND; }foo2\"",
         ])
     func bash(_ line: String) async throws {
         let test = try Shell(
@@ -37,6 +39,11 @@ struct Unit_App_TerminalShells {
         // Three commands so far, and this one.
         #expect(try await test.answer("history | grep -c .") == "4")
         if line.contains("hook"), !line.contains("+=") { #expect(test.hasFile("hook")) }
+        if line.contains("echo $?") {
+            _ = try await test.answer("false")
+            test.type("false\r")
+            #expect(try await test.answer("tail -1 ~/hook") == "1")
+        }
 
         try await test.follow(to: "b c")
         #expect(try await test.answer("pwd") == test.path("b c"))
@@ -52,6 +59,20 @@ struct Unit_App_TerminalShells {
         #expect(try await test.answer("pwd") == test.path("a"))
         #expect(try await test.answer("echo \"$PROMPT_COMMAND\"; declare -F") == "echo x >> ~/hook")
         #expect(!test.session.hasShellIntegration)
+        // bash keeps a variable from the environment in the environment, whatever its value.
+        #expect(try await test.answer("env | grep PROMPT_COMMAND") == "PROMPT_COMMAND=echo x >> ~/hook")
+    }
+
+    @Test("bash keeps a PROMPT_COMMAND that the server has in its environment")
+    func bashWithInheritedCommand() async throws {
+        let test = try Shell(
+            "bash", folder: "a", files: [".bash_profile": "PS1='P$ '\ncd\n"],
+            environment: ["PROMPT_COMMAND=echo x >> ~/hook"])
+        defer { test.close() }
+        try await test.prompt()
+        #expect(try await test.answer("pwd") == test.path("a") && test.hasFile("hook"))
+        // And hands just that on.
+        #expect(try await test.answer("bash -c 'echo \"$PROMPT_COMMAND\"'") == "echo x >> ~/hook")
     }
 
     @Test("A folder that is not there leaves bash where it was")
@@ -95,7 +116,9 @@ struct Unit_App_TerminalShells {
     private(set) var isAtPrompt = false
     private var answers = 0
 
-    init(_ name: String, folder: String, files: [String: String], removesFolder: Bool = false) throws {
+    init(
+        _ name: String, folder: String, files: [String: String], removesFolder: Bool = false, environment: [String] = []
+    ) throws {
         // `pwd` prints no symbolic link here.
         root = "/private/tmp/cfm-\(UUID().uuidString.prefix(8))"
         home = "\(root)/home"
@@ -117,8 +140,10 @@ struct Unit_App_TerminalShells {
         let arguments =
             [
                 "/usr/bin/env", "-i", "HOME=\(home)", "SHELL=\(shell)", "TERM=xterm-256color", "LANG=en_US.UTF-8",
-                "PATH=/usr/bin:/bin", "BASH_SILENCE_DEPRECATION_WARNING=1", shell, "-c",
-            ].map { Array($0.utf8) } + [try #require(TerminalSession.command(in: start))]
+                "PATH=/usr/bin:/bin", "BASH_SILENCE_DEPRECATION_WARNING=1",
+            ].map { Array($0.utf8) } + (environment + [shell, "-c"]).map { Array($0.utf8) } + [
+                try #require(TerminalSession.command(in: start))
+            ]
         try emulator.run(arguments) { _ in }
     }
 

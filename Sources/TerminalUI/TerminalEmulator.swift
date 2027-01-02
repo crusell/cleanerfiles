@@ -104,9 +104,8 @@ import VFS
         terminal.feed(byteArray: output)
         let wasRefusingPaste = isAtPrompt && !promptTakesPaste
         for mark in prompts.read(output) {
-            if mark == .commandStart { line.commandStarts() }
             let wasAtPrompt = isAtPrompt
-            isAtPrompt = mark == .prompt && line.isEmpty
+            isAtPrompt = line.read(mark)
             if isAtPrompt, !wasAtPrompt {
                 promptTakesPaste = takesPaste
                 onPrompt?(true)
@@ -126,10 +125,10 @@ import VFS
 
     private var takesPaste: Bool { modes?.bracketedPasteMode == true }
 
-    private func hasTyped(_ bytes: ArraySlice<UInt8>) {
+    private func hasTyped(_ change: (inout TypedLine) -> Void) {
         // In the alternate screen it is for `less`, `vim` and the like.
         guard modes?.isAlternateBuffer != true else { return }
-        line.type(bytes)
+        change(&line)
         isAtPrompt = false
         onPrompt?(false)
     }
@@ -141,7 +140,8 @@ import VFS
         let paste: @MainActor () -> Void = { [weak self] in
             guard let self, program != nil else { return }
             // SwiftTerm does not send it as something typed.
-            hasTyped(takesPaste ? [0] : Array(text.utf8)[...])
+            // In brackets the end of a line is text too.
+            hasTyped { $0.paste(takesPaste ? " " : text) }
             terminal.pasteText(text)
         }
         // Each of the two ends a line for a shell.
@@ -162,7 +162,7 @@ import VFS
 /// SwiftTerm's view calls these on the main actor, also when its output comes from another thread.
 extension TerminalEmulator: TerminalViewDelegate {
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        if !data.isEmpty { hasTyped(data) }
+        if !data.isEmpty { hasTyped { $0.type(data) } }
         program?.write(data)
     }
 

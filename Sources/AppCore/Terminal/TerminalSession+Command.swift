@@ -12,20 +12,41 @@ extension TerminalSession {
         let (first, second) = bashStart(in: path)
         let script =
             Array("cd ".utf8) + quoted(path, special: "'") + Array("; case $SHELL in */bash) PROMPT_COMMAND=".utf8)
-            + quoted(first, special: "'") + Array(#""$$""#.utf8) + quoted(second, special: "'")
-            + Array(#"; export PROMPT_COMMAND;; esac; exec "${SHELL:-sh}" -l"#.utf8)
-        // `\` is special between the quotes of fish, and `!` between those of tcsh.
-        return Array("exec sh -c ".utf8) + quoted(script, special: #"'\!"#)
+            + quoted(first, special: "'") + Array(#""$$${PROMPT_COMMAND:+x}""#.utf8) + quoted(second, special: "'")
+            + Array(#""${PROMPT_COMMAND:+; $PROMPT_COMMAND}"; export PROMPT_COMMAND;; esac; "#.utf8)
+            + Array(#"exec "${SHELL:-sh}" -l"#.utf8)
+        // `\` is special between the quotes of fish, and `!` between those of tcsh. The csh of BSD takes only words of
+        // less than 1,024 bytes, so `sh` gets the script in parts.
+        return parts(of: script).reduce(Array(#"exec sh -c 'IFS=; eval "$*"' sh"#.utf8)) {
+            $0 + [UInt8(ascii: " ")] + quoted($1, special: #"'\!"#)
+        }
+    }
+
+    /// None is long, also in quotes, and none begins within a character.
+    private static func parts(of script: [UInt8]) -> [[UInt8]] {
+        let special = Array(#"'\!"#.utf8)
+        var parts: [[UInt8]] = [[]]
+        var length = 0
+        for byte in script {
+            if length > 800, byte & 0xC0 != 0x80 {
+                parts.append([])
+                length = 0
+            }
+            parts[parts.count - 1].append(byte)
+            length += special.contains(byte) ? 4 : 1
+        }
+        return parts
     }
 
     /// What bash runs once, before its first prompt and so after its login files, without the number of the process
     /// between the two parts. It goes to the folder, because a login file can have left it, and lets the prompt report
     /// itself (OSC 133), unless it does already. bash before 4.4 cannot report commands.
     ///
-    /// A login file that sets PROMPT_COMMAND anew takes this away, and then bash starts as it would without it. One that
-    /// adds to it keeps what it added. Another bash that a login file starts only forgets it. Nothing of it is left in the
-    /// environment. `__cfm_prompt` stays in PROMPT_COMMAND only if something else there can set PS1 anew, and no DEBUG
-    /// trap would hear of it.
+    /// A login file that sets PROMPT_COMMAND anew takes this away, and then bash starts as it would without it, except that
+    /// the new value stays in the environment. One that adds to it keeps what it added. One that the server itself has in
+    /// the environment comes after this, and the number then has an `x`. Another bash that a login file starts only
+    /// forgets all this. `__cfm_prompt` stays in PROMPT_COMMAND only if something else there can set PS1 anew, no
+    /// DEBUG trap would hear of it, and it does not go on to other shells in the environment.
     ///
     /// On one line, because tcsh takes no end of a line between quotes.
     private static func bashStart(in path: [UInt8]) -> (first: [UInt8], second: [UInt8]) {
@@ -41,12 +62,17 @@ extension TerminalSession {
             local flags; flags=$(declare -p PROMPT_COMMAND); flags=${flags%% PROMPT_*}; flags=${flags#declare -};
             if [[ $flags != *r* ]]; then
             export -n PROMPT_COMMAND;
-            PROMPT_COMMAND=${PROMPT_COMMAND/': cfm-begin;'*': cfm-end'/:};
-            if [[ $PROMPT_COMMAND == : ]]; then PROMPT_COMMAND=; fi;
+            if [[ $PROMPT_COMMAND == *': cfm-begin;'* ]]; then
+            local rest=${PROMPT_COMMAND##*': cfm-end'};
+            while [[ $rest == [$' \t\n;']* ]]; do rest=${rest#?}; done;
+            PROMPT_COMMAND=${PROMPT_COMMAND%%': cfm-begin;'*}$rest;
             fi;
-            if [[ $$ != "$1" ]]; then unset -f __cfm_prompt; unset __cfm_version; return; fi;
+            if [[ $1 == *x ]]; then export PROMPT_COMMAND;
+            elif [[ -z $PROMPT_COMMAND && $flags != *a* ]]; then unset PROMPT_COMMAND; fi;
+            fi;
+            if [[ $$ != "${1%x}" ]]; then unset -f __cfm_prompt; unset __cfm_version; return; fi;
             builtin cd -- "$2" 2>/dev/null;
-            if [[ $flags != *r* && -n ${PROMPT_COMMAND[*]} && -z $3 ]]; then
+            if [[ $flags != *r* && $1 != *x && -n ${PROMPT_COMMAND[*]-} && -z $3 ]]; then
             if [[ $flags == *a* ]] && ((__cfm_version >= 501)); then PROMPT_COMMAND+=(__cfm_prompt);
             else PROMPT_COMMAND+=$'\n'__cfm_prompt; fi;
             fi;

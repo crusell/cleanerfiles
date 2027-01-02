@@ -383,6 +383,25 @@ struct Unit_App_TerminalPolicy {
         #expect(isAtPrompt)
         #expect(comesBack(after: "\r"), "An empty line is no command")
 
+        // What is typed for a program that runs is no command either.
+        type("sudo ls\r")
+        test.show(Self.start)
+        type("password\r")
+        test.show(Self.end + Self.prompt)
+        #expect(isAtPrompt)
+
+        // A comment runs nothing. The next Return tells.
+        #expect(!comesBack(after: "# note\r"))
+        #expect(comesBack(after: "\r"))
+
+        // It can also have been a shell inside this one that reported its commands.
+        #expect(comesBack(after: "ls\r"))
+
+        // A command that was entered with a key that we do not know.
+        type("ls\u{F}")
+        test.show(Self.start + Self.end + Self.prompt)
+        #expect(isAtPrompt)
+
         // Typed between Return and the report that the command runs.
         type("ls\rgi")
         test.show(Self.start + Self.end + Self.prompt)
@@ -411,6 +430,23 @@ struct Unit_App_TerminalPolicy {
         #expect(!comesBack(after: "\u{1B}[99;3u"))
         #expect(comesBack(after: "\u{3}"))
         #expect(!comesBack(after: "\u{1B}[97;5u"))
+        // Return with caps lock, and Enter of the keypad in both ways.
+        for key in ["\u{1B}[13;65u", "\u{1B}[57414u", "\u{1B}OM"] {
+            #expect(comesBack(after: "ls", key), "\(key.debugDescription)")
+        }
+    }
+
+    @Test("A pasted control character ends no line")
+    func pasteIsText() async throws {
+        let test = Fixture()
+        defer { test.close() }
+        var isAtPrompt = false
+        test.emulator.onPrompt = { isAtPrompt = $0 }
+        try test.start()
+        try await until("The program") { test.text.contains("ready") }
+        test.paste("rm -r old\u{3}")
+        test.show(Self.prompt)
+        #expect(!isAtPrompt)
     }
 
     @Test("A prompt is told of again when the shell takes a paste only after it")

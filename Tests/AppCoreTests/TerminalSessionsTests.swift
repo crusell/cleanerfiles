@@ -475,6 +475,17 @@ struct Unit_App_TerminalSessions {
         #expect(text == "\(folder.path)\n-l\n")
     }
 
+    /// The csh of BSD takes no word of 1,024 bytes.
+    @Test("No word of the command is long, and no character is cut")
+    func shortWords() throws {
+        let name = String(repeating: "å'!", count: 60)
+        let folder = try VFSPath(components: (0..<20).map { _ in FileName(raw: Data(name.utf8)) })
+        let bytes = try #require(TerminalSession.command(in: folder))
+        let command = try #require(String(bytes: bytes, encoding: .utf8))
+        let words = command.components(separatedBy: "' '")
+        #expect(words.count > 5 && words.allSatisfy { $0.utf8.count < 1_000 })
+    }
+
     @Test("Bytes that are no text reach the shell as they are, and a control character does not")
     func rawNames() throws {
         func command(_ name: [UInt8]) throws -> [UInt8]? {

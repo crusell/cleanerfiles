@@ -58,7 +58,7 @@ Bad:
 - Each terminal uses one of the server's sessions per connection (OpenSSH default `MaxSessions` 10), in competition with transfer sessions.
 - The app process starts `/usr/bin/ssh` itself, so the app, and not only the engine, must be able to reach the ControlPath socket. Both run as the same user without sandbox, so this holds for v1; it would not hold in a sandboxed build.
 - No terminal for FTP, S3 or WebDAV connections, and no local shell in v1.
-- bash stays where its login files leave it if one of them replaces `PROMPT_COMMAND`, and so do other shells. In bash, a login file that sets `PROMPT_COMMAND` only when it is empty finds ours and sets nothing (by our reading the system files of Red Hat do this for the window title; not tested), and a DEBUG trap hears of a few commands of ours at the start.
+- bash stays where its login files leave it if one of them replaces `PROMPT_COMMAND`, and so do other shells. The new value is then in the environment of what bash starts, which it is not after an ordinary login. In bash, a login file that sets `PROMPT_COMMAND` only when it is empty finds ours and sets nothing (by our reading the system files of Red Hat do this for the window title; not tested), and a DEBUG trap hears of a few commands of ours at the start.
 - SwiftTerm becomes a dependency to track: it had 111 open issues and pull requests when checked. Its performance comparison with Ghostty is self-reported.
 - SwiftTerm 1.99.6 tells assistive apps nothing (checked in its source, 2027-01-02). `TerminalUI` adds a text area with the text, the selection and their lengths; VoiceOver has not been tried.
 
