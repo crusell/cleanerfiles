@@ -2736,15 +2736,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: Help › Send Feedback… turns what the user writes, and a picture of CleanerFiles if they want one, into a GitHub issue, or into an email for what should not be public.
 - **Modules and files**: `Sources/AppCore/Feedback/` (what is sent, the address of the new issue, its length limit); `Sources/AppUI/` (the sheet, the picture with areas that the user blacks out, the menu command); Help, `README.md`, `ui.md` sections 3.1 and 9.11, `security.md` section 11; `Tests/AppCoreTests/`, `Tests/AppUITests/`.
-- **Depends on**: M9-T04. Email also needs a public support address from the product owner; until there is one, the sheet has no email button.
+- **Depends on**: M9-T04.
 - **Read first**: `security.md` sections 11.2 and 11.4; `ui.md` section 9.11.
 - **Acceptance criteria**:
   - [ ] A test shows that Create GitHub Issue opens `https://github.com/crusell/cleanerfiles/issues/new` in the browser with the title and the text filled in, correctly escaped, and that a text too long for an address is copied instead of being cut without a word. The user sends the issue there with an account of their own: the app holds no GitHub token, and sends nothing by itself.
+  - [ ] Send by Email Instead opens a new message to `cleanerfiles-support@crusell.net` in the user's mail app, with the same title and text and the picture attached if the user has included it. The user sends it. Without a mail app that is set up, the sheet shows the address to copy.
   - [ ] The sheet says, before the button, that the issue and the picture are public. It shows everything that is passed on: the text, the versions of the app and of macOS, and the picture. No server name, path, user name or log line is added by itself.
   - [ ] The picture is off by default, has only the windows of CleanerFiles, is taken before the sheet opens, and asks for no Screen Recording permission. A sheet that asks for a password is never in it. Areas that the user blacks out are gone from the pixels, which a test reads back.
   - [ ] GitHub takes no picture through an address: the picture is put on the clipboard, only after the user has chosen to include it, and the sheet says to paste it into the issue.
   - [ ] Manual check: an issue with a picture is made from the release build, and glass, sidebar and both panes look right in the picture.
-- **Decided by the product owner (2027-01-02)**: the function is wanted for the beta, with a picture of the app only, and makes a GitHub issue.
+- **Decided by the product owner (2027-01-02)**: the function is wanted for the beta, with a picture of the app only, and makes a GitHub issue. The public address for email is `cleanerfiles-support@crusell.net`.
 - **Out of scope**: A server of our own that takes feedback; crash reports that are sent automatically; pictures of other apps or of the whole screen.
 
 ## 5. Deferred (not in v1)
