@@ -947,7 +947,7 @@ Encrypted zip: when libarchive asks for a passphrase the backend sends `needCred
 
 | `FileSystem` operation | Behaviour |
 |---|---|
-| `list` | From the index, in archive order, in batches of 1,000. The transfer session waits for the complete index first. |
+| `list` | From the index, in archive order, in batches of 1,000. The transfer session waits for the complete index first. Of an archive that is damaged or cut off, the browse session gives the entries before the damage and then the error; reads and copies need the complete index and fail. |
 | `stat` | From the index; the transfer session waits for the complete one. Symbolic links are followed inside the archive, also on the way to an entry; an absolute target, or one that leads out of the archive, is `notFound`. |
 | `openRead(offset:)` | Each session keeps one libarchive reader, on a thread of its own. If the wanted entry's ordinal is at or after the reader's position, the reader skips forward to it; otherwise it reopens the archive and skips from the start. `offset` bytes of the entry are read and discarded. All of this happens at the first `read`, not in `openRead`. Several sources can be open; when they take turns, each turn may reopen the archive. More data than the declared size is `protocolViolation`, and nothing beyond that size is delivered. |
 | `openWrite`, `createDirectory`, `remove`, `removeMany`, `rename`, `setAttributes`, `createSymlink`, `copyWithinFileSystem`, `trash` | `readOnly` |
