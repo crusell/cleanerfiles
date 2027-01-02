@@ -149,11 +149,20 @@ extension FTPSession {
         if !refusesEPSV {
             let reply = try await exchange { try await connection.send(CommandLine("EPSV")) }
             if reply.code == 229 { return try reply.passivePort() }
+            try checkPorts(reply)
             refusesEPSV = true
         }
         let reply = try await exchange { try await connection.send(CommandLine("PASV")) }
+        try checkPorts(reply)
         guard reply.code == 227 else { throw reply.refusal(of: "PASV") }
         return try reply.passivePort()
+    }
+
+    /// The server closes the connection after this reply, so it gets no other command.
+    private func checkPorts(_ reply: Reply) throws {
+        guard reply.saysPortsInUse else { return }
+        connection.end(.connectionLost)
+        throw VFSError.serverBusy()
     }
 
     /// Returns before the server has dialled, which it does only after the command that starts the transfer.
@@ -190,13 +199,18 @@ extension FTPSession {
                 connection.sendKeepAlive()
             }
         }
-        last.whenComplete { [weak self] result in
+        last.whenComplete { [weak self, clock, abortLimit = limits.abort] result in
             keepAlive.cancel()
             // A certificate that is rejected must give the first error, and the two connections have no common order. In the
             // next turn of the loop, because the server's part of the handshake can have come together with the reply.
             let end = { @Sendable (error: VFSError) in data.loop.execute { data.endAfterHandshake(error) } }
             switch result {
-            case .success(let reply) where reply.code >= 300: end(reply.refusal(of: request.command))
+            case .success(let reply) where reply.code >= 300:
+                let error = reply.refusal(of: request.command)
+                switch request.direction {
+                case .upload: end(error)
+                case .download: data.endWhenIdle(error, interval: abortLimit, by: clock)
+                }
             // Does nothing if the upload has closed the data connection. If not, the file cannot be complete.
             // At once, because the upload could otherwise still end in order.
             case .success: if request.direction == .upload { data.endAfterHandshake(.connectionLost) }

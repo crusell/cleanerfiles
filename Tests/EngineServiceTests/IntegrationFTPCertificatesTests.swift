@@ -114,7 +114,7 @@ struct Integration_FTP_Certificates {
     // MARK: One attempt
 
     /// One connection as the engine makes it, and the app that it asks.
-    private struct Attempt {
+    struct Attempt {
         let spec: ConnectionSpec
         let app: AppDouble
         let connecting: Task<FTPSession, any Error>
@@ -122,21 +122,24 @@ struct Integration_FTP_Certificates {
         var requestCount: Int { app.log.values.count(where: \.isRequest) }
     }
 
-    private func start(_ server: Server, user: String? = nil, pin: Data? = nil) throws -> Attempt {
+    /// `trustsAuthority` false is a system that does not know the test authority.
+    func start(
+        _ server: Server, user: String? = nil, pin: Data? = nil, trustsAuthority: Bool = true
+    ) throws -> Attempt {
         let endpoint = try #require(TestEndpoints.current.value(for: server.server.key)).split(separator: ":")
         var spec = ConnectionSpec(protocol: .ftpsExplicit, host: String(endpoint[0]))
         let port = try #require(UInt16(endpoint[1]))
         spec.port = port
         let account = try #require(TestEndpoints.user)
         spec.user = user ?? account
-        let authority = try certificate("ca")
+        let authorities = trustsAuthority ? [try certificate("ca")] : []
         let app = AppDouble()
         let prompts = ConnectionPrompts(
             connection: spec.id, broker: PromptBroker(transport: app), isReconnection: false
         ) { _ in }
         let trust = CertificateTrust(
             connection: spec.id, host: spec.host, port: port, pin: pin,
-            evaluate: { try await SystemTrust(extraAnchors: [authority]).evaluate($0, host: $1) })
+            evaluate: { try await SystemTrust(extraAnchors: authorities).evaluate($0, host: $1) })
         let connecting = Task { [spec] in
             try await FTPSession.connect(
                 to: spec, verifyCertificate: trust.ftpVerifier(prompts: prompts),
@@ -154,7 +157,7 @@ struct Integration_FTP_Certificates {
         return try await withDeadline(.seconds(10)) { await Task { await app.nextQuestion() }.value }
     }
 
-    private func certificateQuestion(_ attempt: Attempt) async throws -> (RequestID, CertificateRequest) {
+    func certificateQuestion(_ attempt: Attempt) async throws -> (RequestID, CertificateRequest) {
         let (id, request) = try await question(attempt, 0)
         guard case .confirmCertificate(let certificate) = request else {
             return try #require(nil, "the first question is not about the certificate")
@@ -162,7 +165,7 @@ struct Integration_FTP_Certificates {
         return (id, certificate)
     }
 
-    private func answerPassword(_ attempt: Attempt, question number: Int, _ password: String) async throws {
+    func answerPassword(_ attempt: Attempt, question number: Int, _ password: String) async throws {
         let (id, request) = try await question(attempt, number)
         guard case .needCredential(let credential) = request else {
             Issue.record("not a question for a password")
@@ -172,11 +175,11 @@ struct Integration_FTP_Certificates {
         try attempt.app.answer(id, CredentialReply.secret(Secret(bytes: password.utf8)))
     }
 
-    private func session(_ attempt: Attempt) async throws -> FTPSession {
+    func session(_ attempt: Attempt) async throws -> FTPSession {
         try await withDeadline(.seconds(60)) { try await attempt.connecting.value }
     }
 
-    private func expectRejected(_ attempt: Attempt, sourceLocation: SourceLocation = #_sourceLocation) async {
+    func expectRejected(_ attempt: Attempt, sourceLocation: SourceLocation = #_sourceLocation) async {
         let error = await #expect(throws: VFSError.self, sourceLocation: sourceLocation) {
             _ = try await session(attempt)
         }
@@ -186,7 +189,7 @@ struct Integration_FTP_Certificates {
         }
     }
 
-    private func listAndTransfer(_ session: FTPSession) async throws {
+    func listAndTransfer(_ session: FTPSession) async throws {
         let files = FTPFileSystem(id: .connection(UUID()), session: session)
         let home = try #require(session.home)
         let scratch = try VFSPath(
@@ -208,7 +211,7 @@ struct Integration_FTP_Certificates {
     // MARK: Certificates
 
     /// The first certificate of a PEM file of the test PKI, in DER form.
-    private func certificate(_ name: String) throws -> Data {
+    func certificate(_ name: String) throws -> Data {
         let directory = try #require(TestEndpoints.current.value(for: "CFM_TEST_PKI_DIR"))
         let path = directory + (name == "ca" ? "/ca.pem" : "/tls/\(name).pem")
         let text = try String(contentsOfFile: path, encoding: .utf8)
@@ -216,24 +219,24 @@ struct Integration_FTP_Certificates {
         return try #require(Data(base64Encoded: String(body), options: .ignoreUnknownCharacters))
     }
 
-    private func leafHash(_ server: Server) throws -> Data {
+    func leafHash(_ server: Server) throws -> Data {
         Data(SHA256.hash(data: try certificate(server.certificate)))
     }
 
     // MARK: The log of the server
 
-    private func uniqueUser() -> String { "cfm-\(UUID().uuidString.prefix(8).lowercased())" }
+    func uniqueUser() -> String { "cfm-\(UUID().uuidString.prefix(8).lowercased())" }
 
-    private func lines(_ server: Server) async throws -> [String] {
+    func lines(_ server: Server) async throws -> [String] {
         try await ComposeStack().logs(server.service, lines: 5000).split(whereSeparator: \.isNewline).map(String.init)
     }
 
-    private static func pid(_ line: String) -> String? {
+    static func pid(_ line: String) -> String? {
         line.firstMatch(of: /\[pid (\d+)\]/).map { String($0.1) }
     }
 
     /// Of the processes that have logged `AUTH TLS`. The health check of the container connects too, but sends none.
-    private func securedPIDs(_ server: Server) async throws -> Set<String> {
+    func securedPIDs(_ server: Server) async throws -> Set<String> {
         Set(try await lines(server).filter { $0.contains("\"AUTH TLS\"") }.compactMap(Self.pid))
     }
 
@@ -258,7 +261,7 @@ struct Integration_FTP_Certificates {
         return try #require(nil, "other clients keep connecting to \(server.service)")
     }
 
-    private func expectNoLogin(_ log: [String], of pid: String, sourceLocation: SourceLocation = #_sourceLocation) {
+    func expectNoLogin(_ log: [String], of pid: String, sourceLocation: SourceLocation = #_sourceLocation) {
         let own = log.filter { Self.pid($0) == pid }
         #expect(
             own.contains { $0.contains("\"AUTH TLS\"") }, "the AUTH TLS line of this connection is not in the log",

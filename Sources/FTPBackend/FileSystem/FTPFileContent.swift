@@ -33,29 +33,33 @@ actor FTPUpload: ByteSink {
     var leavesGap: Bool { get async { await content.leavesGap } }
 }
 
-/// `failure` gives the error of a refusal that comes after the first reply.
+/// Counts what comes. At the end `check` compares it with the file on the server. `failure` gives the error of a refusal
+/// that comes after the first reply.
 actor FTPDownload: ByteSource {
     private let content: any ByteSource
     private let failure: @Sendable (any Error) async -> VFSError
-    private let checkEmpty: @Sendable () async throws -> Void
-    private var isEmpty = true
+    private let check: @Sendable (_ received: UInt64) async throws -> Void
+    private var received: UInt64 = 0
+    private var isChecked = false
 
-    /// `checkEmpty` is called at the end if no byte came.
     init(
         _ content: any ByteSource, failure: @escaping @Sendable (any Error) async -> VFSError,
-        checkEmpty: @escaping @Sendable () async throws -> Void
+        check: @escaping @Sendable (_ received: UInt64) async throws -> Void
     ) {
         self.content = content
         self.failure = failure
-        self.checkEmpty = checkEmpty
+        self.check = check
     }
 
     func read(upTo count: Int) async throws -> Data? {
         do {
-            let data = try await content.read(upTo: count)
-            if data == nil, isEmpty { try await checkEmpty() }
-            isEmpty = false
-            return data
+            if let data = try await content.read(upTo: count) {
+                received += UInt64(data.count)
+                return data
+            }
+            if !isChecked { try await check(received) }
+            isChecked = true
+            return nil
         } catch { throw await failure(error) }
     }
 

@@ -65,6 +65,23 @@ struct Unit_FTP_SecureTransfer {
         }
     }
 
+    /// With TLS the end of the data proves that all of it has come, so no command is spent on the size.
+    @Test(arguments: SecureWay.downloads, [["SIZE"], ["MLST type*;size*;", "SIZE"]])
+    func aDownloadIsNotCheckedBySize(way: SecureWay, features: [String]) async throws {
+        let server = try FTPSTransferServer(version: way.version, features: features) { _, _ in
+            .init(content: transferPattern(1_000))
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                #expect(session.features.supports("SIZE"))
+                let files = FTPFileSystem(id: .connection(UUID()), session: session)
+                #expect(try await readAll(files.openRead(path("a"), offset: 0)) == transferPattern(1_000))
+                try await expectInStep(session)
+            }
+            #expect(!server.commands.joined().contains { $0.hasPrefix("SIZE") || $0.hasPrefix("MLST") })
+        }
+    }
+
     /// More than the kernel takes, so the client is still writing when the server closes.
     @Test(arguments: SecureWay.uploads)
     func anUploadThatTheServerCutsNeverSucceeds(way: SecureWay) async throws {

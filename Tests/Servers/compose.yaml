@@ -140,6 +140,7 @@ services:
     <<: *vsftpd
     build: ./images/vsftpd
     environment: { <<: *user-environment, VSFTPD_CONF: tls12 }
+    tmpfs: ["/home/test/full:size=16m,mode=1777"] # for the full disk of the fault tier, as in sshd-main
 
   # Without toxiproxy, as vsftpd-implicit: when the client ends an upload with a half-close, toxiproxy closes its whole
   # socket to the server. If the TLS 1.3 session tickets of the server are still unread there, the kernel sends RST, the

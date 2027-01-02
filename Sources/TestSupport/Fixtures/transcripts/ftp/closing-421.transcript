@@ -27,6 +27,8 @@ C: SYST
 S: 215 UNIX Type: L8
 C: PWD
 S: 257 "/" is the current directory
+C: SIZE /pub/notes.txt
+S: 213 7
 C: EPSV
 S: 229 Entering Extended Passive Mode (|||{dataport}|)
 C: RETR /pub/notes.txt

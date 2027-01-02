@@ -8,6 +8,13 @@ import VFS
 /// `waitForLoss` is that of the protocol: an idle session that ends says nothing about the others, and to report it
 /// would end transfers that run. The pool notices a loss with the next request.
 final class FTPLink: BackendLink {
+    /// Opens one control connection and logs in.
+    typealias Open =
+        @Sendable (
+            ConnectionSpec, CertificateVerifier?, @escaping @Sendable (CredentialRequest) async throws -> Secret,
+            FTPTimeLimits, any Clock<Duration>
+        ) async throws -> FTPConnection
+
     private struct State {
         var isClosed = false
         /// From the answer of the user until `close`, or until the server refuses it in an attempt that may ask again.
@@ -35,13 +42,18 @@ final class FTPLink: BackendLink {
     private let trust: CertificateTrust?
     private let limits: FTPTimeLimits
     private let clock: any Clock<Duration>
+    private let open: Open
     private let state = Mutex(State())
 
-    init(spec: ConnectionSpec, trust: CertificateTrust?, limits: FTPTimeLimits, clock: any Clock<Duration>) {
+    init(
+        spec: ConnectionSpec, trust: CertificateTrust?, limits: FTPTimeLimits, clock: any Clock<Duration>,
+        open: @escaping Open
+    ) {
         self.spec = spec
         self.trust = trust
         self.limits = limits
         self.clock = clock
+        self.open = open
     }
 
     // MARK: BackendLink
@@ -129,9 +141,8 @@ final class FTPLink: BackendLink {
         defer { state.withLock { $0.logins[id] = nil } }
         let connection: FTPConnection
         do {
-            connection = try await FTPConnection.open(
-                spec, verifyCertificate: verifier(prompts, notes),
-                needCredential: { try await self.secret(for: $0, prompts, notes) }, limits: limits, clock: clock)
+            connection = try await open(
+                spec, verifier(prompts, notes), { try await self.secret(for: $0, prompts, notes) }, limits, clock)
         } catch {
             try await waitForVerification(after: error, notes)
             throw error

@@ -161,16 +161,17 @@ struct Integration_FTP_Basics {
     }
 }
 
-/// As the user of the test servers. TLS trusts their test authority.
+/// As `user`, without one as the user of the test servers. TLS trusts their test authority.
 func connect(
     _ server: TestServer, secure: ConnectionProtocol = .ftp, newestVersion: TLSVersion? = nil,
-    reusesTLSSession: Bool = true
+    reusesTLSSession: Bool = true, user: (name: String, password: String)? = nil,
+    limits: FTPTimeLimits = FTPTimeLimits()
 ) async throws -> FTPSession {
     let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
     var spec = ConnectionSpec(protocol: secure, host: String(endpoint[0]))
     spec.port = UInt16(endpoint[1])
-    spec.user = TestEndpoints.user
-    let password = try #require(TestEndpoints.password)
+    spec.user = user?.name ?? TestEndpoints.user
+    let password = try #require(user?.password ?? TestEndpoints.password)
     let authority = try #require(TestEndpoints.current.value(for: "CFM_TEST_PKI_DIR")) + "/ca.pem"
     return try await FTPSession.connect(
         to: spec,
@@ -180,11 +181,15 @@ func connect(
             configuration.maximumTLSVersion = newestVersion
             return configuration
         },
-        needCredential: { _ in Secret(bytes: password.utf8) }, reusesTLSSession: reusesTLSSession)
+        needCredential: { _ in Secret(bytes: password.utf8) }, limits: limits, reusesTLSSession: reusesTLSSession)
 }
 
 func fileSystem(
-    _ server: TestServer, secure: ConnectionProtocol = .ftp, id: FileSystemID = .connection(UUID())
+    _ server: TestServer, secure: ConnectionProtocol = .ftp, id: FileSystemID = .connection(UUID()),
+    reusesTLSSession: Bool = true, user: (name: String, password: String)? = nil,
+    limits: FTPTimeLimits = FTPTimeLimits()
 ) async throws -> FTPFileSystem {
-    FTPFileSystem(id: id, session: try await connect(server, secure: secure))
+    let session = try await connect(
+        server, secure: secure, reusesTLSSession: reusesTLSSession, user: user, limits: limits)
+    return FTPFileSystem(id: id, session: session)
 }
