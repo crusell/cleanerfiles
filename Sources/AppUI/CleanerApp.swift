@@ -39,8 +39,9 @@ public struct CleanerApp: App {
         // It has its item in the Server menu.
         .commandsRemoved()
 
-        // `AppCommands` has its item.
         Settings { SettingsWindow(windows: delegate.windows) }
+            // `AppCommands` has its item. SwiftUI adds its own one even when that group is replaced.
+            .commandsRemoved()
     }
 }
 
