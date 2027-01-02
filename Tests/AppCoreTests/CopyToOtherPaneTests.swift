@@ -20,11 +20,13 @@ struct Unit_App_CopyToOtherPane {
         for folder in [["a"], ["a", "folder"]] {
             try await files.createDirectory(VFSPath(components: folder.map(name)))
         }
+        try await files.createDirectory(path("b"))
         for file in ["file", ".hidden"] { try await files.writeFile(path("a", file), Data()) }
         window = WindowModel(
             first: PaneModel(tab: TabModel(location: try location("a"))),
             second: PaneModel(tab: TabModel(location: try location("b"))),
             transfers: TransferQueueModel(engine: engine.engine))
+        window.fileCommands.fileSystem = { [files] in $0 == .local ? files : nil }
         let changes = tab.listing.changes
         tab.listing.list(tab.location.path, on: files)
         try await shownNames(changes) { $0.state == .loaded }
@@ -117,10 +119,4 @@ struct Unit_App_CopyToOtherPane {
         #expect(state == .disabled(.readOnly))
     }
 
-    @Test("Servers are not available yet, on either side", arguments: [PaneSide.first, .second])
-    func remote(side: PaneSide) throws {
-        window.pane(side).currentTab.navigate(to: try location("a", in: .connection(UUID())))
-        tab.selection.select(name("file"))
-        #expect(state == .disabled(.notAvailableYet))
-    }
 }

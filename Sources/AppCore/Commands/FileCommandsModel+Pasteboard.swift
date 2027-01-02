@@ -2,7 +2,7 @@ import EngineProtocol
 import Foundation
 import VFS
 
-/// Drops and the commands of the pasteboard (ui.md sections 4.4 and 4.6).
+/// Drops, the commands of the pasteboard, and copies and moves to the other pane (ui.md sections 4.4 and 4.6).
 extension FileCommandsModel {
     // MARK: - While a drag hovers
 
@@ -144,9 +144,14 @@ extension FileCommandsModel {
             }
             job = submit(.move(sources: refs, destinationDirectory: folder), origin: origin, for: .move)
         case .success(.copy):
-            job = submit(
-                .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : nil,
-                origin: origin, for: .copy)
+            let there = refs.filter { $0.location.isDirectly(in: folder) }
+            let others = refs.filter { !$0.location.isDirectly(in: folder) }
+            // What is in the folder already gets another name. Nobody is asked for that, but for the others it counts.
+            let copies = [(others, nil), (there, ConflictPolicy.keepBoth)].filter { !$0.0.isEmpty }
+                .map { submit(.copy(sources: $0, destinationDirectory: folder), $1, origin: origin, for: .copy) }
+            var isTaken = false
+            for copy in copies { if case .success = await copy.value { isTaken = true } }
+            return isTaken
         case .success(.link):
             do {
                 let links = try items.map { try SymlinkSpec(to: $0, in: folder) }
@@ -245,6 +250,15 @@ extension FileCommandsModel {
     /// On these items of a window.
     func copy(_ items: [Location], from window: WindowModel, isCut: Bool) {
         window.pasteboard.write(items.map { DraggedLocation(location: $0, window: window.id) }, isCut: isCut)
+    }
+
+    /// To the other pane, as a paste there would do.
+    func put(_ items: [Location], choice: OperationChoice, in folder: Location) {
+        // The job belongs to this window and follows its settings, also if it is closed before the folder has answered.
+        Task { [window] in
+            await put(items.map(DropSource.location), choice: choice, in: folder, origin: .user)
+            withExtendedLifetime(window) {}
+        }
     }
 
     /// Moves what has been cut, and everything if `moves`.

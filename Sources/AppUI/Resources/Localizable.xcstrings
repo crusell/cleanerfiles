@@ -4200,6 +4200,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move" } }
       }
     },
+    "prepared.place %@ %@" : {
+      "comment" : "Prepared section: a folder on a server; the path and the name of the connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ on %2$@" } }
+      }
+    },
     "prepared.policy" : {
       "comment" : "Prepared section: label of the pop-up with what happens to a file that exists",
       "extractionState" : "manual",

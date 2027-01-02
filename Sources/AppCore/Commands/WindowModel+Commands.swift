@@ -263,9 +263,15 @@ extension WindowModel {
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
         case .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane:
-            // Copies to and from servers are M3.
-            let areLocal = [tab, pane(activePane.other).currentTab].allSatisfy { $0.location.fileSystem == .local }
-            return areLocal ? stateForItems() : .disabled(.notAvailableYet)
+            let other = pane(activePane.other).currentTab
+            if tab.location.fileSystem.isArchive || other.location.fileSystem.isArchive {
+                return .disabled(.notAvailableYet)
+            }
+            let state = stateForItems()
+            guard state.isEnabled || state.disabledReason == .nothingSelected,
+                !other.location.fileSystem.isReachable(through: remote)
+            else { return state }
+            return .disabled(.notConnected)
         case .trashOrDelete, .deleteImmediately: return stateForItems()
         case .duplicate: return tab.showsResults ? stateForFolder() : stateForItems()
         case .rename:
@@ -304,9 +310,8 @@ extension WindowModel {
     }
 
     private func stateForPasteboard(_ command: Command) -> CommandState {
-        // To change files on servers is M3.
         guard pasteboard.pasteboard != nil,
-            [.copy, .copyPath].contains(command) || tab.location.fileSystem == .local
+            [.copy, .copyPath].contains(command) || !tab.location.fileSystem.isArchive
         else {
             return .disabled(.notAvailableYet)
         }

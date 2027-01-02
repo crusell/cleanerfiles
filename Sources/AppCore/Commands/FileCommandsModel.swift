@@ -91,19 +91,13 @@ import VFS
 
         let items = tab.selectedLocations
         guard !items.isEmpty else { return }
-        let sources = items.map { SourceRef(location: $0) }
-        let destination = window.pane(window.activePane.other).currentTab.location
         switch command {
-        case .copyToOtherPane:
-            submit(.copy(sources: sources, destinationDirectory: destination), for: .copy)
-        case .moveToOtherPane:
-            Task {
-                // Between volumes the engine copies and deletes, and folders would lose what the copy does not have
-                // (local-files.md section 5.2).
-                guard await isOneVolume(items.map(\.path), destination.path) else { return show(.moveNeedsOneVolume) }
-                submit(.move(sources: sources, destinationDirectory: destination), for: .move)
-            }
+        case .copyToOtherPane, .moveToOtherPane:
+            put(
+                items, choice: command == .moveToOtherPane ? .move : .copy,
+                in: window.pane(window.activePane.other).currentTab.location)
         case .duplicate:
+            let sources = items.map { SourceRef(location: $0) }
             submit(.copy(sources: sources, destinationDirectory: tab.location), .keepBoth, for: .duplicate)
         case .trashOrDelete:
             if tab.movesToTrash {

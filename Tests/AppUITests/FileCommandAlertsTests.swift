@@ -302,6 +302,8 @@ struct Unit_App_FileCommandAlerts {
     func moveNeedsOneVolume() async throws {
         let fixture = try await Fixture()
         fixture.commands.isOneVolume = { _, _ in false }
+        // Both panes show the same folder, where the item is already.
+        fixture.window.model.pane(.second).currentTab.navigate(to: TransferSamples.location("/other"))
         try await fixture.ask(.moveToOtherPane)
         let alert = try #require(fixture.alert)
         #expect(alert.buttons.map(\.title) == ["OK"])

@@ -353,7 +353,7 @@ struct Unit_App_Pasteboard {
             ])
     }
 
-    @Test("On a server only Copy and Copy Path work, and without a pasteboard nothing does")
+    @Test("They work on a server too, and without a pasteboard nothing does")
     func elsewhere() throws {
         let commands = [Command.copy, .cut, .paste, .moveItemHere, .copyPath]
         func window(_ fileSystem: FileSystemID, _ pasteboard: PasteboardModel) throws -> WindowModel {
@@ -368,8 +368,7 @@ struct Unit_App_Pasteboard {
         fake.change(to: [.location(a)])
         for command in commands {
             let remote = try window(.connection(UUID()), PasteboardModel(fake)).state(of: command)
-            #expect(
-                remote == ([.copy, .copyPath].contains(command) ? .enabled : .disabled(.notAvailableYet)), "\(command)")
+            #expect(remote == .enabled, "\(command)")
             #expect(try window(.local, PasteboardModel()).state(of: command) == .disabled(.notAvailableYet))
             #expect(try window(.local, PasteboardModel(fake)).state(of: command) == .enabled, "\(command)")
         }

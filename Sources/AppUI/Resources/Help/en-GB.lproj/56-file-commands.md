@@ -1,6 +1,6 @@
 # Copy, move, rename and delete
 
-The commands on this page act on what is selected in the active pane. They are also in the menu that opens when you Control-click an item or press ⌃Return. For now they work on this Mac, which includes connected disks.
+The commands on this page act on what is selected in the active pane. They are also in the menu that opens when you Control-click an item or press ⌃Return. They work on this Mac, on connected disks and on servers that are connected.
 
 ## Copy or move to the other pane
 
@@ -8,7 +8,7 @@ The commands on this page act on what is selected in the active pane. They are a
 2. Select the files and folders in the active pane.
 3. Choose **File › Copy to Other Pane** or press F5. To move them, choose **File › Move to Other Pane** or press F6.
 
-Move works only within one volume for now. Between two volumes CleanerFiles says so and changes nothing. Copy works between volumes. A copied folder does not take its tags, its access control list and its creation date along.
+Move works only within one volume or one server for now. Elsewhere, for example from this Mac to a server, CleanerFiles says so and changes nothing. Copy works between all of them. A copied folder does not take its tags, its access control list and its creation date along.
 
 ## Drag and drop
 
@@ -35,7 +35,7 @@ Select items and choose **Edit › Copy** or **Edit › Cut**. Show the folder t
 - **Edit › Copy Path** puts the paths of the selected items on the pasteboard as text.
 - Press Esc to end a cut. Anything else that is copied, in any app, ends it too.
 
-A move between two volumes is refused, because CleanerFiles would have to copy and then delete, and folders would lose their tags, extended attributes, access control lists and creation dates on the way.
+Cut, Paste and Move Item Here work in folders on a server too. A move between two volumes, two servers, or this Mac and a server is refused, because CleanerFiles would have to copy and then delete, and folders would lose their tags, extended attributes, access control lists and creation dates on the way.
 
 Everything that dragging does can be done from the keyboard, with Copy, Cut and Paste and the commands on this page.
 

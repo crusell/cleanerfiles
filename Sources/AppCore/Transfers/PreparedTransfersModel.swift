@@ -10,7 +10,7 @@ import VFS
 @MainActor @Observable public final class PreparedTransfersModel {
     /// Why an entry was not started at the last Go.
     public enum Reason: Equatable, Sendable {
-        case sourceIsMissing, destinationIsMissing, connectionWasDeleted
+        case sourceIsMissing, destinationIsMissing, connectionWasDeleted, notConnected
         /// Of a move, as for Move to Other Pane.
         case needsOneVolume
         /// Another entry for the folder has the name, and one would replace the other.
@@ -66,6 +66,7 @@ import VFS
     @ObservationIgnored private let fileSystem: @Sendable (FileSystemID) -> (any FileSystem)?
     /// nil when they could not be read.
     @ObservationIgnored private let savedConnections: @Sendable () async -> Set<ConnectionID>?
+    @ObservationIgnored private let isConnected: @MainActor (FileSystemID) -> Bool
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// What is in the file, as far as known.
@@ -79,6 +80,7 @@ import VFS
         transfers: TransferQueueModel, store: TransferListStore?,
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)? = { _ in nil },
         savedConnections: @escaping @Sendable () async -> Set<ConnectionID>? = { nil },
+        isConnected: @escaping @MainActor (FileSystemID) -> Bool = { $0 == .local },
         settings: SettingsModel = SettingsModel()
     ) {
         self.settings = settings
@@ -86,6 +88,7 @@ import VFS
         self.store = store
         self.fileSystem = fileSystem
         self.savedConnections = savedConnections
+        self.isConnected = isConnected
         if let store { loading = Task { await load(store) } }
     }
 
@@ -196,18 +199,24 @@ import VFS
         among entries: [PreparedTransfer], _ policy: ConflictPolicy
     ) async -> [PreparedTransfer: Reason] {
         var found: [PreparedTransfer: Reason] = [:]
-        if let connections = await savedConnections() {
-            for entry in entries {
-                let needed = [entry.source, entry.destination].compactMap(\.fileSystem.connectionID)
-                if !connections.isSuperset(of: needed) { found[entry] = .connectionWasDeleted }
-            }
+        // The engine would connect for a question about a folder there. A connection need not be saved while it is open.
+        let saved = await savedConnections()
+        for entry in entries {
+            let closed = [entry.source, entry.destination].map(\.fileSystem).filter { !isConnected($0) }
+                .compactMap(\.connectionID)
+            if closed.isEmpty { continue }
+            found[entry] = saved.map { $0.isSuperset(of: closed) } == false ? .connectionWasDeleted : .notConnected
         }
         let missing = await missing(Set(entries.filter { found[$0] == nil }.map(\.source)))
         for entry in entries where missing.contains(entry.source) { found[entry] = .sourceIsMissing }
 
         for group in Self.groups(of: entries.filter { found[$0] == nil }) where group.id.operation == .move {
             let destination = group.id.destination
-            let local = group.entries.filter { $0.source.fileSystem == .local && destination.fileSystem == .local }
+            for entry in group.entries where entry.source.fileSystem != destination.fileSystem {
+                found[entry] = .needsOneVolume
+            }
+            let local = group.entries.filter { found[$0] == nil && destination.fileSystem == .local }
+            if local.isEmpty { continue }
             if await isOneVolume(local.map(\.source.path), destination.path) { continue }
             let isMissing = await !self.missing([destination]).isEmpty
             for entry in local {

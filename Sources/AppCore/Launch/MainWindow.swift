@@ -206,7 +206,8 @@ public final class MainWindows {
     private lazy var prepared = transfers.map { transfers in
         PreparedTransfersModel(
             transfers: transfers, store: services.transferLists(), fileSystem: services.fileSystem,
-            savedConnections: { [sidebar] in try? await sidebar.savedConnections() }, settings: settings)
+            savedConnections: { [sidebar] in try? await sidebar.savedConnections() },
+            isConnected: { [remote] in $0.isReachable(through: remote) }, settings: settings)
     }
     /// Opens another window, or the first one if that is not there yet.
     public var onNewWindow: (() -> Void)?
