@@ -61,11 +61,11 @@ struct FaultedServer: Sendable, CustomTestStringConvertible {
     /// Runs `body` with a session of its own and the limits of the app.
     func outside(user: FTPAccount? = nil, _ body: (FTPFileSystem) async throws -> Void) async throws {
         let files = try await connect(user: user, limits: FTPTimeLimits())
-        do { try await body(files) } catch {
+        try await withCleanup {
+            try await body(files)
+        } cleanup: {
             await files.disconnect()
-            throw error
         }
-        await files.disconnect()
     }
 }
 
@@ -125,10 +125,8 @@ struct FaultedCopy {
     let folder: VFSPath
     /// nil for `server.connect(id:)`.
     var connect: (@Sendable (FileSystemID) async throws -> FTPFileSystem)?
-    /// When the first run starts, with its session already there.
-    var onStart: @Sendable () async throws -> Void = {}
-    /// When the first run opens the file on the server. A fault of the data connections belongs here: in `onStart` it
-    /// would meet the listing that looks at the source first.
+    /// When the first run opens the file on the server. A fault of the data connections belongs here: earlier it would
+    /// meet the listing that looks at the source first.
     var onOpen: @Sendable () async throws -> Void = {}
     /// When the first run has read this much of its source.
     var atBytes: (UInt64, @Sendable () async throws -> Void)?
@@ -137,10 +135,8 @@ struct FaultedCopy {
 
     /// Copies `f` from the folder to the root of the memory, or the other way.
     func run(fromMemory: Bool, size: UInt64) async throws -> Result {
-        let jobs = Recorder<Job>()
-        let questions = Recorder<ConflictKind>()
         let blocks = Recorder<UInt64>()
-        let performer = Performer(onStart: onStart, afterFailure: afterFailure)
+        let performer = DataPathPerformer(afterFailure: afterFailure)
         var faults = stride(from: Self.block, through: size, by: Int(Self.block)).map { bytes in
             FaultyFileSystem.Fault.hook(.read, atBytes: bytes) { blocks.append(bytes) }
         }
@@ -152,95 +148,110 @@ struct FaultedCopy {
                 })
         }
         let server = server
-        let sessions = Sessions(
+        let sessions = FTPQueueSessions(
             memory: memory, ftp: ftp, connect: connect ?? { try await server.connect(id: $0) }, faults: faults,
             onOpen: { [onOpen] in if performer.starts.values.count == 1 { try await onOpen() } })
-        let journal = FileManager.default.temporaryDirectory.appendingPathComponent("fault-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: journal) }
-        let queue = try await TransferQueue.open(
-            directory: journal, engineBuild: "1", systemBootedAt: .distantPast, sessions: sessions,
-            settings: EngineSettings(), clock: .system, performer: performer,
-            retry: RetryPolicy(jitter: { FaultTimeouts.backOffStep / .seconds(1) }),
-            onJobChange: { jobs.append($0) }, onConflict: { questions.append($0.kind) })
         let stored = Location(fileSystem: ftp, path: folder)
         let inMemory = Location(fileSystem: memory.id, path: .root)
         let (source, target) = fromMemory ? (inMemory, stored) : (stored, inMemory)
-        let file = Location(fileSystem: source.fileSystem, path: try source.path.appending("f"))
-        try await queue.submit(
-            JobSpec(operation: .copy(sources: [SourceRef(location: file)], destinationDirectory: target)))
-        try await withDeadline(.seconds(90)) {
-            while questions.values.isEmpty, !jobs.values.contains(where: { $0.state.isTerminal || $0.state == .paused })
-            {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-        }
-        let end = try #require(jobs.values.last)
+        let (end, question) = try await copyByTheQueue(
+            "f", from: source, to: target, sessions: sessions, performer: performer)
         return Result(
-            state: end.state, pauseReason: end.pauseReason, question: questions.values.first,
+            state: end.state, pauseReason: end.pauseReason, question: question,
             errors: performer.errors.values,
             starts: performer.starts.values, failures: performer.failures.values, blocks: blocks.values.count)
     }
 
-    private struct Performer: ItemPerformer {
-        let onStart: @Sendable () async throws -> Void
-        let afterFailure: @Sendable () async throws -> Void
-        let errors = Recorder<VFSError>()
-        let starts = Recorder<ContinuousClock.Instant>()
-        let failures = Recorder<ContinuousClock.Instant>()
-        private let path = DataPath()
+}
 
-        func perform(_ work: ItemWork) async throws -> ItemDetails {
-            starts.append(.now)
-            if starts.values.count == 1 { try await onStart() }
-            do {
-                return try await path.perform(work)
-            } catch {
-                failures.append(.now)
-                if let error = error as? VFSError { errors.append(error) }
-                try await afterFailure()
-                throw error
-            }
-        }
+/// The data path of the app, which notes each run and may do something before the queue hears of a failure.
+struct DataPathPerformer: ItemPerformer {
+    var afterFailure: @Sendable () async throws -> Void = {}
+    let errors = Recorder<VFSError>()
+    /// When each run started, and when each of those that failed ended.
+    let starts = Recorder<ContinuousClock.Instant>()
+    let failures = Recorder<ContinuousClock.Instant>()
+    private let path = DataPath()
 
-        func removeMany(
-            _ items: [TransferItem], on fileSystem: any FileSystem
-        ) async throws -> [JobItemID: VFSError] { try await path.removeMany(items, on: fileSystem) }
-
-        func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
-            try await path.discard(item, on: destination)
-        }
-
-        func takeBack(
-            _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
-        ) async throws -> TakenBack { try await path.takeBack(item, cycle, on: fileSystem) }
-    }
-
-    private struct Sessions: SessionProvider {
-        let memory: InMemoryFileSystem
-        let ftp: FileSystemID
-        let connect: @Sendable (FileSystemID) async throws -> FTPFileSystem
-        let faults: [FaultyFileSystem.Fault]
-        let onOpen: @Sendable () async throws -> Void
-
-        func status(of fileSystem: FileSystemID) -> SessionStatus {
-            SessionStatus(
-                isConnected: true, transferSlots: 2, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
-        }
-
-        func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem {
-            fileSystem == memory.id ? memory : try await connect(ftp)
-        }
-
-        /// Each has a control connection of its own.
-        func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
-            if fileSystem == memory.id {
-                return TransferSession(fileSystem: FaultyFileSystem(memory, faults: faults)) {}
-            }
-            let session = try await connect(ftp)
-            // The delay is no time but the call of `onOpen`.
-            let opening: [FaultyFileSystem.Fault] = [.delay(.openRead, by: .zero), .delay(.openWrite, by: .zero)]
-            let files = FaultyFileSystem(session, faults: faults + opening) { _ in try await onOpen() }
-            return TransferSession(fileSystem: files) { await session.disconnect() }
+    func perform(_ work: ItemWork) async throws -> ItemDetails {
+        starts.append(.now)
+        do {
+            return try await path.perform(work)
+        } catch {
+            failures.append(.now)
+            if let error = error as? VFSError { errors.append(error) }
+            try await afterFailure()
+            throw error
         }
     }
+
+    func removeMany(
+        _ items: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> [JobItemID: VFSError] { try await path.removeMany(items, on: fileSystem) }
+
+    func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
+        try await path.discard(item, on: destination)
+    }
+
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack { try await path.takeBack(item, cycle, on: fileSystem) }
+}
+
+/// Transfer sessions and browse sessions of the real queue, each with a control connection of its own.
+struct FTPQueueSessions: SessionProvider {
+    let memory: InMemoryFileSystem
+    let ftp: FileSystemID
+    let connect: @Sendable (FileSystemID) async throws -> FTPFileSystem
+    var transferSlots = 2
+    /// Of both sides in a transfer session.
+    var faults: [FaultyFileSystem.Fault] = []
+    /// When a file on the server is opened.
+    var onOpen: @Sendable () async throws -> Void = {}
+
+    func status(of fileSystem: FileSystemID) -> SessionStatus {
+        SessionStatus(
+            isConnected: true, transferSlots: transferSlots, canResumeRead: true, canResumeWrite: true,
+            canRemoveMany: false)
+    }
+
+    func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem {
+        fileSystem == memory.id ? memory : try await connect(ftp)
+    }
+
+    func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        if fileSystem == memory.id {
+            return TransferSession(fileSystem: FaultyFileSystem(memory, faults: faults)) {}
+        }
+        let session = try await connect(ftp)
+        // The delay is no time but the call of `onOpen`.
+        let opening: [FaultyFileSystem.Fault] = [.delay(.openRead, by: .zero), .delay(.openWrite, by: .zero)]
+        let files = FaultyFileSystem(session, faults: faults + opening) { _ in try await onOpen() }
+        return TransferSession(fileSystem: files) { await session.disconnect() }
+    }
+}
+
+/// Copies `item` from one folder to another by the real queue. Returns the job when it has ended, is paused or asks.
+func copyByTheQueue(
+    _ item: String, from source: Location, to folder: Location, sessions: FTPQueueSessions,
+    performer: DataPathPerformer, onEvent: (@Sendable (EngineEvent) -> Void)? = nil
+) async throws -> (job: Job, question: ConflictKind?) {
+    let jobs = Recorder<Job>()
+    let questions = Recorder<ConflictKind>()
+    let journal = FileManager.default.temporaryDirectory.appendingPathComponent("fault-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: journal) }
+    let queue = try await TransferQueue.open(
+        directory: journal, engineBuild: "1", systemBootedAt: .distantPast, sessions: sessions,
+        settings: EngineSettings(), clock: .system, performer: performer,
+        retry: RetryPolicy(jitter: { FaultTimeouts.backOffStep / .seconds(1) }),
+        onJobChange: { jobs.append($0) }, onConflict: { questions.append($0.kind) }, onEvent: onEvent)
+    let file = Location(fileSystem: source.fileSystem, path: try source.path.appending(item))
+    try await queue.submit(
+        JobSpec(operation: .copy(sources: [SourceRef(location: file)], destinationDirectory: folder)))
+    try await withDeadline(.seconds(90)) {
+        while questions.values.isEmpty, !jobs.values.contains(where: { $0.state.isTerminal || $0.state == .paused }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+    return (try #require(jobs.values.last), questions.values.first)
 }

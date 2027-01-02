@@ -68,7 +68,7 @@ struct Fault_FTP_Resume {
     @Test func aDownloadKeepsWhatHadArrived() async throws {
         let bytes = 8 * mebibyte
         try await download(
-            Self.long, received: 0...bytes,
+            Data(Self.slow), received: 0...bytes,
             onOpen: { try await FaultedServer.main.addToData(.limitData(bytes: bytes, .downstream)) })
     }
 

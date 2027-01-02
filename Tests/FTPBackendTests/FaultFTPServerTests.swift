@@ -182,7 +182,9 @@ struct Fault_FTP_PassivePorts {
     func theFifthOperationFailsAtOnce(with server: Case, holding hold: Hold) async throws {
         try await withFaultFolder(on: server.server) { files, folder in
             let file = try folder.appending("f")
-            try await files.writeFile(file, SeededContent(seed: 52).bytes(at: 0, count: Self.large))
+            if hold == .transfers {
+                try await files.writeFile(file, SeededContent(seed: 52).bytes(at: 0, count: Self.large))
+            }
             let held = try await takeEveryPort(of: server.server, hold, file)
 
             let fifth = try await server.server.connect()

@@ -149,20 +149,11 @@ extension FTPSession {
         if !refusesEPSV {
             let reply = try await exchange { try await connection.send(CommandLine("EPSV")) }
             if reply.code == 229 { return try reply.passivePort() }
-            try checkPorts(reply)
             refusesEPSV = true
         }
         let reply = try await exchange { try await connection.send(CommandLine("PASV")) }
-        try checkPorts(reply)
         guard reply.code == 227 else { throw reply.refusal(of: "PASV") }
         return try reply.passivePort()
-    }
-
-    /// The server closes the connection after this reply, so it gets no other command.
-    private func checkPorts(_ reply: Reply) throws {
-        guard reply.saysPortsInUse else { return }
-        connection.end(.connectionLost)
-        throw VFSError.serverBusy()
     }
 
     /// Returns before the server has dialled, which it does only after the command that starts the transfer.

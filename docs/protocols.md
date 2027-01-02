@@ -625,6 +625,7 @@ Capabilities: section 10; most values come from `FEAT`. `maxConcurrentOperations
 | `452` | `insufficientSpace` |
 | `451` | `other`, also when vsftpd reports a full disk with it |
 | `500 OOPS: vsf_sysutil_bind` to `EPSV` or `PASV` (vsftpd: every passive port is in use) | `serverBusy`; the session ends |
+| `500 OOPS: …` to anything else after the login (vsftpd has given up) | `connectionLost` |
 | `500`, `501`, `502`, `504` | `unsupported(operation: <command>)` |
 | `503` | `protocolViolation` |
 | `550`, `553` | Classified by the reply text, case-insensitively: "no such file", "not found" give `notFound`; "permission", "access is denied" give `permissionDenied`; "exists" gives `alreadyExists`; "not empty" gives `directoryNotEmpty`; "is a directory", "not a plain file" give `isADirectory`; "not a directory" gives `notADirectory`. The path is taken out of the text first. A `553` whose text speaks of the name is `nameInvalid`. If no text matches, the backend looks at the path, without `MLST` first with `CWD` and `SIZE` (after a refused listing only with `CWD`, because some servers tell the size of a folder) and then in the way of `stat`: a missing path gives `notFound`, a folder where a file is meant `isADirectory`, otherwise `permissionDenied`. For a new file or folder, `notFound` means that the parent is missing, and `permissionDenied` that it is there. A refused listing is always looked at, because SFTPGo and ProFTPD say "no such file" of a file. |

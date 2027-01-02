@@ -31,6 +31,7 @@ struct Fault_FTP_Bandwidth {
         // that the system takes, so the 2 s of the data stall would end it.
         limits.reply = .seconds(60)
         limits.dataStall = .seconds(60)
+        let injected = limits
         try await withFaultFolder(on: .main) { files, folder in
             let memory = InMemoryFileSystem()
             if isUpload {
@@ -48,9 +49,12 @@ struct Fault_FTP_Bandwidth {
                 ? (Location(fileSystem: memory.id, path: .root), Location(fileSystem: files.id, path: folder))
                 : (Location(fileSystem: files.id, path: folder), Location(fileSystem: memory.id, path: .root))
             let performer = DataPathPerformer()
-            let job = try await copyByTheQueue(
+            let (job, _) = try await copyByTheQueue(
                 "f", from: source, to: target,
-                sessions: FTPQueueSessions(memory: memory, ftp: files.id, limits: limits), performer: performer
+                sessions: FTPQueueSessions(
+                    memory: memory, ftp: files.id,
+                    connect: { try await FaultedServer.main.connect(limits: injected, id: $0) }),
+                performer: performer
             ) {
                 if case .jobProgress(let progress) = $0 { events.append((.now, progress)) }
             }

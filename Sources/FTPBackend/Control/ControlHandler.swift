@@ -237,11 +237,16 @@ final class ControlHandler: ChannelInboundHandler {
             if reply.code >= 200 { unansweredNOOPs -= 1 }
             return
         }
-        guard owesReply else {
-            // vsftpd has given up, and can say so twice before it closes.
-            if reply.code == 500, reply.text.hasPrefix("OOPS: ") { return end(.connectionLost) }
-            return end(.protocolViolation(detail: "FTP reply without a command"))
+        // vsftpd has given up and closes, whatever was asked. At the login the text is the reason that the user needs.
+        if reply.code == 500, isLoggedIn || !owesReply, reply.text.hasPrefix("OOPS: ") {
+            // Every passive port is in use.
+            if reply.text.contains("vsf_sysutil_bind"), let waiter {
+                self.waiter = nil
+                waiter.fail(VFSError.serverBusy())
+            }
+            return end(.connectionLost)
         }
+        guard owesReply else { return end(.protocolViolation(detail: "FTP reply without a command")) }
         guard reply.code >= 200 else {
             let first = transfer?.first
             transfer?.first = nil

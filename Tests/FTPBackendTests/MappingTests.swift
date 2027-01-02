@@ -1015,6 +1015,15 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// The process of the server has ended, which says nothing about the command.
+    @Test func vsftpdThatGivesUpIsALostConnection() async throws {
+        try await play(old, noSize + passive + "C: RETR /d/a b\nS: 500 OOPS: child died\nS: close") { files in
+            for _ in 1...2 {
+                await expect(.connectionLost) { _ = try await files.openRead(file, offset: 0) }
+            }
+        }
+    }
+
     @Test func a421EndsTheSession() async throws {
         try await play(old, "C: SIZE /d/a b\nS: 421 Bye\nS: close") { files in
             await expect(.connectionLost) { try await files.createDirectory(file) }

@@ -75,53 +75,44 @@ struct Fault_FTP_RateLimit {
     /// The real server, with a `421` in the place of the second transfer session.
     @Test(.requires(.ftpMain), .faultReset, .serverEvidence("vsftpd-tls12"))
     func aJobGoesOnWithFewerSessions() async throws {
-        let endpoint = try #require(TestEndpoints.ftpMain).split(separator: ":")
-        let (host, port) = (String(endpoint[0]), try #require(UInt16(endpoint[1])))
         let busy = try server("busy", Refusal.atTheGreeting.script)
-        var spec = ConnectionSpec(protocol: .ftp, host: host)
-        spec.port = port
-        spec.user = TestEndpoints.user
+        var spec = try ConnectionSpec.ftp(.ftpMain)
+        let (host, port) = (spec.host, try #require(spec.port))
         // So the two that the job opens at once are the one of the server and the refused one.
         spec.maxTransferSessions = 2
         let password = try #require(TestEndpoints.password)
         let harness = try harness(spec, password: password) { $0 == 2 ? ("127.0.0.1", busy.port) : (host, port) }
 
-        // Beside the pool, so that it takes no part in its sessions.
-        let files = FTPFileSystem(
-            id: .connection(UUID()),
-            session: try await FTPSession.connect(to: spec, needCredential: { _ in Secret(bytes: password.utf8) }))
-        let home = try #require(files.session.home).split(separator: UInt8(ascii: "/"))
-        let folder = try VFSPath(components: home.map { FileName(raw: Data($0)) })
-            .appending("scratch").appending("fault-\(UUID().uuidString)")
         let contents = Dictionary(
             uniqueKeysWithValues: (0..<8).map {
                 ("f\($0)", SeededContent(seed: UInt64($0)).bytes(at: 0, count: 20_000))
             })
         for (name, content) in contents { try await harness.local.writeFile(.named(name), content) }
 
-        try await withCleanup {
-            try await files.createDirectory(folder)
-            try await harness.connect().value
-            let run = try await harness.copy(contents.keys.sorted(), to: folder)
+        try await withPoolFolder(on: .ftpMain) { folder in
+            try await withCleanup {
+                try await harness.connect().value
+                let run = try await harness.copy(contents.keys.sorted(), to: folder)
 
-            // The refused server has played to its end: the `421` was sent and heard.
-            try await busy.finish()
-            // Once, for one item. Nothing failed, so that item was tried again.
-            #expect(run.refusals == [.serverBusy()])
-            #expect(run.failures == [])
-            #expect(run.states.last == .completed)
-            #expect(!run.states.contains { [.failed, .completedWithErrors, .waitingForConnection].contains($0) })
-            #expect(harness.status.transferSlots == 1)
-            #expect(harness.states == [.connecting, .connected])
-            #expect(harness.passwordQuestions == 1)
-            #expect(try await Set(files.entries(folder).map(\.name.display)) == Set(contents.keys))
-            for (name, content) in contents {
-                #expect(try await files.readAll(folder.appending(name)) == content, "\(name)")
+                // The refused server has played to its end: the `421` was sent and heard.
+                try await busy.finish()
+                // Once, for one item. Nothing failed, so that item was tried again.
+                #expect(run.refusals == [.serverBusy()])
+                #expect(run.failures == [])
+                #expect(run.states.last == .completed)
+                #expect(!run.states.contains { [.failed, .completedWithErrors, .waitingForConnection].contains($0) })
+                #expect(harness.status.transferSlots == 1)
+                #expect(harness.states == [.connecting, .connected])
+                #expect(harness.passwordQuestions == 1)
+                try await outsideThePool(.ftpMain) { files async throws in
+                    #expect(try await Set(files.entries(folder).map(\.name.display)) == Set(contents.keys))
+                    for (name, content) in contents {
+                        #expect(try await files.readAll(folder.appending(name)) == content, "\(name)")
+                    }
+                }
+            } cleanup: {
+                await harness.close()
             }
-        } cleanup: {
-            await harness.close()
-            try await files.removeTree(folder)
-            await files.disconnect()
         }
     }
 

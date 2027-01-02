@@ -315,7 +315,6 @@ final class FTPFileSystem: FileSystem {
         return try await reporting(.read, path) {
             // `226` does not prove that all of the file has come: anyone on the way can have closed the data connection. With
             // TLS the end of the data does. Asked before, because a log can grow while it is read.
-            let tellsSize = hasMLST || session.features.supports("SIZE")
             let expected = session.isSecure || !tellsSize ? nil : try await remoteSize(path)
             do {
                 let content = try await session.download(
@@ -380,12 +379,15 @@ final class FTPFileSystem: FileSystem {
         }
     }
 
+    /// Without a listing.
+    private var tellsSize: Bool { hasMLST || session.features.supports("SIZE") }
+
     /// nil if the server does not tell it.
     private func remoteSize(_ path: VFSPath) async throws -> UInt64? {
         do {
             // The size of a link is that of its text.
             if hasMLST, let entry = try await entry(path), entry.kind == .file, let size = entry.size { return size }
-            if hasMLST || session.features.supports("SIZE") { return try await size(path) }
+            if tellsSize { return try await size(path) }
             guard let entry = try await entry(path), entry.kind == .file else { return nil }
             return entry.size
         } catch let error as VFSError where !error.endsSession { return nil }

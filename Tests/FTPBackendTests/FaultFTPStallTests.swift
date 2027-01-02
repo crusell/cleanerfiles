@@ -270,84 +270,6 @@ struct Fault_FTP_SlowClose {
     }
 }
 
-/// Transfer sessions and browse sessions of the real queue, each with a control connection of its own.
-struct FTPQueueSessions: SessionProvider {
-    let memory: InMemoryFileSystem
-    let ftp: FileSystemID
-    let limits: FTPTimeLimits
-    /// Of the memory in a transfer session.
-    var faults: [FaultyFileSystem.Fault] = []
-
-    func status(of fileSystem: FileSystemID) -> SessionStatus {
-        SessionStatus(
-            isConnected: true, transferSlots: 1, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
-    }
-
-    func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem {
-        fileSystem == memory.id ? memory : try await FaultedServer.main.connect(limits: limits, id: ftp)
-    }
-
-    func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
-        if fileSystem == memory.id {
-            return TransferSession(fileSystem: FaultyFileSystem(memory, faults: faults)) {}
-        }
-        let files = try await FaultedServer.main.connect(limits: limits, id: ftp)
-        return TransferSession(fileSystem: files) { await files.disconnect() }
-    }
-}
-
-/// Copies `item` from one folder to another by the real queue and returns the job in its last state.
-func copyByTheQueue(
-    _ item: String, from source: Location, to folder: Location, sessions: FTPQueueSessions,
-    performer: any ItemPerformer, onEvent: (@Sendable (EngineEvent) -> Void)? = nil
-) async throws -> Job {
-    let ends = Recorder<Job>()
-    let journal = FileManager.default.temporaryDirectory.appendingPathComponent("fault-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: journal) }
-    let queue = try await TransferQueue.open(
-        directory: journal, engineBuild: "1", systemBootedAt: .distantPast, sessions: sessions,
-        settings: EngineSettings(), clock: .system, performer: performer,
-        retry: RetryPolicy(jitter: { FaultTimeouts.backOffStep / .seconds(1) }),
-        onJobChange: { if $0.state.isTerminal || $0.state == .paused { ends.append($0) } }, onEvent: onEvent)
-    let file = Location(fileSystem: source.fileSystem, path: try source.path.appending(item))
-    try await queue.submit(
-        JobSpec(operation: .copy(sources: [SourceRef(location: file)], destinationDirectory: folder)))
-    try await withDeadline(.seconds(90)) {
-        while ends.values.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-    }
-    return try #require(ends.values.first)
-}
-
-/// The data path of the app, which notes the error of each run that failed and may do something before the queue hears of
-/// it.
-struct DataPathPerformer: ItemPerformer {
-    var afterFailure: @Sendable () async throws -> Void = {}
-    let errors = Recorder<VFSError>()
-    private let path = DataPath()
-
-    func perform(_ work: ItemWork) async throws -> ItemDetails {
-        do {
-            return try await path.perform(work)
-        } catch {
-            if let error = error as? VFSError { errors.append(error) }
-            try await afterFailure()
-            throw error
-        }
-    }
-
-    func removeMany(
-        _ items: [TransferItem], on fileSystem: any FileSystem
-    ) async throws -> [JobItemID: VFSError] { try await path.removeMany(items, on: fileSystem) }
-
-    func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
-        try await path.discard(item, on: destination)
-    }
-
-    func takeBack(
-        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
-    ) async throws -> TakenBack { try await path.takeBack(item, cycle, on: fileSystem) }
-}
-
 /// F09: the server is frozen in the middle of a transfer and goes on 5 s later.
 @Suite(
     .tags(.fault, .ftp), .serialized, .timeLimit(.minutes(2)), .faultTier, .requires(.ftpMain), .faultReset,
@@ -501,10 +423,12 @@ struct Fault_FTP_ServerRestart {
                 } catch { Issue.record(error) }
             }
             try await server.addToData(.bandwidth(kilobytesPerSecond: 4_000, .upstream))
-            let job = try await copyByTheQueue(
+            let (job, _) = try await copyByTheQueue(
                 "tree", from: Location(fileSystem: memory.id, path: .root),
                 to: Location(fileSystem: files.id, path: folder),
-                sessions: FTPQueueSessions(memory: memory, ftp: files.id, limits: faultLimits, faults: [restart]),
+                sessions: FTPQueueSessions(
+                    memory: memory, ftp: files.id, connect: { try await server.connect(id: $0) }, transferSlots: 1,
+                    faults: [restart]),
                 performer: performer)
             #expect(job.state == .completed)
             #expect(before.values == [["a", "inner"]])
