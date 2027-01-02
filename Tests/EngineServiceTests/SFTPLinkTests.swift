@@ -64,6 +64,33 @@ struct Unit_Engine_SFTPLink {
 
     // MARK: The factory
 
+    @Test("ssh gets the keep-alive interval of the settings")
+    func keepAlive() async throws {
+        try await LoopbackSSHServer.run { server in
+            let client = try Client(server)
+            var context = client.context
+            context.keepAlive = .seconds(11)
+            let spec = client.spec()
+            let link = try client.registry.makeLink(for: spec, context)
+            let prompts = ConnectionPrompts(
+                connection: spec.id, broker: PromptBroker(transport: AppDouble()), isReconnection: false,
+                sendNotice: { _ in })
+            do {
+                try await link.connect(prompts: prompts)
+                let run = URL(filePath: "\(client.root)/run")
+                let files = FileManager.default.enumerator(at: run, includingPropertiesForKeys: [.isRegularFileKey])
+                let texts = (files?.allObjects as? [URL] ?? [])
+                    .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+                    .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+                #expect(texts.contains { $0.contains("ServerAliveInterval 11\n") })
+            } catch {
+                await link.close()
+                throw error
+            }
+            await link.close()
+        }
+    }
+
     @Test func onlySFTPSCPAndFTPHaveAFactory() throws {
         let registry = BackendRegistry()
         let context = BackendContext(ssh: SSHPoolHarness.settings("/nowhere", knownHosts: "known_hosts"))

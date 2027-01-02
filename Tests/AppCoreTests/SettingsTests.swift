@@ -403,6 +403,16 @@ final class Unit_App_Settings {
         #expect(!window.panes.first.currentTab.foldersFirst)
     }
 
+    @Test("A new tab in column view shows hidden files in every column")
+    func hiddenFilesInColumns() throws {
+        settings.viewMode = .columns
+        settings.showsHiddenFiles = true
+        let window = try windows().window(UUID()).model
+        window.perform(.newTab)
+        let listings = window.panes.first.currentTab.listings
+        #expect(listings.count > 1 && listings.allSatisfy { $0.arrangement.showsHiddenFiles })
+    }
+
     @Test("A change of folders first reaches the tabs that are open")
     func foldersFirst() async throws {
         let windows = try windows()
@@ -448,6 +458,21 @@ struct Unit_App_KnownHosts {
             engine.requests == [
                 .listKnownHosts, .forgetKnownHost(hosts[1]), .forgetKnownHost(hosts[2]), .listKnownHosts,
             ])
+    }
+
+    @Test("Forget takes the rows that were selected when it was confirmed, whatever is selected meanwhile")
+    func selectionChanges() async throws {
+        let model = try await loaded()
+        let ids = try #require(model.rows).map(\.id)
+        model.selection = [ids[0], ids[1]]
+        async let forgotten: Void = model.forgetSelection()
+        let first = try await engine.next(.forgetKnownHost(hosts[0]))
+        model.selection = [ids[2]]
+        first.reply(.done)
+        try await engine.next(.forgetKnownHost(hosts[1])).reply(.done)
+        try await engine.next(.listKnownHosts).reply(.knownHosts([hosts[2]]))
+        await forgotten
+        #expect(!engine.requests.contains(.forgetKnownHost(hosts[2])) && model.selection == [ids[2]])
     }
 
     @Test("A host that cannot be forgotten stays in the list and selected, and the sheet says so")

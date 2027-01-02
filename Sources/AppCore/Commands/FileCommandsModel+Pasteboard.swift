@@ -218,8 +218,9 @@ extension FileCommandsModel {
                 show(.move, TransferQueueModel.vfsError(error))
                 return await staging.notSubmitted(staged)
             }
+            // Asks whatever the setting says: a skipped file would stay in the staging folder, where nobody sees it.
             let job = await submit(
-                .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
+                .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder), .ask,
                 origin: .dragAndDrop, for: .move,
                 onEnd: { _ in
                     // Keeps this model until the job ends, also when the window closes, so that the folder is removed.

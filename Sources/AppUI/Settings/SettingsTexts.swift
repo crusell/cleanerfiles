@@ -59,4 +59,9 @@ enum SettingsTexts {
 
     /// Of what is typed: at least 1 KB/s, because 0 would stop every transfer.
     static func bytes(kilobytes: Int) -> UInt64 { UInt64(min(max(kilobytes, 1), 100_000_000)) * 1_000 }
+
+    /// nil while there is no limit: what is typed does not turn it on.
+    static func limit(kilobytes: Int, insteadOf old: UInt64?) -> UInt64? {
+        old == nil ? nil : bytes(kilobytes: kilobytes)
+    }
 }

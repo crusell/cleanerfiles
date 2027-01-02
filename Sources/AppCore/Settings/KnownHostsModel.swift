@@ -28,7 +28,9 @@ import VFS
     /// One request for each selected row, and then the list as the engine has it.
     public func forgetSelection() async {
         hasFailed = false
-        for row in rows ?? [] where selection.contains(row.id) {
+        // The selection can change while the engine answers, and the user has confirmed this one.
+        let confirmed = (rows ?? []).filter { selection.contains($0.id) }
+        for row in confirmed {
             guard (try? await coordinator.send(.forgetKnownHost(row.host))) != nil else {
                 hasFailed = true
                 break

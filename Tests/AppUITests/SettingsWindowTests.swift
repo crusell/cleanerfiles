@@ -42,6 +42,9 @@ struct Unit_App_SettingsWindow {
         #expect(SettingsTexts.bytes(kilobytes: 250) == 250_000)
         #expect(SettingsTexts.bytes(kilobytes: 0) == 1_000 && SettingsTexts.bytes(kilobytes: -5) == 1_000)
         #expect(SettingsTexts.bytes(kilobytes: .max) == 100_000_000_000)
+        // The field can end its editing when the switch has just removed it.
+        #expect(SettingsTexts.limit(kilobytes: 500, insteadOf: 1_000_000) == 500_000)
+        #expect(SettingsTexts.limit(kilobytes: 500, insteadOf: nil) == nil)
     }
 
     @Test("A value that is not among the choices is one of them while it is set")

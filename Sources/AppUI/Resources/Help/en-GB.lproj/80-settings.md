@@ -23,7 +23,7 @@ Choose **CleanerFiles › Settings…**. A change counts at once.
 
 ## Transfers
 
-- **When a file exists** is for files you copy, move, paste or drop in CleanerFiles. **Ask** shows a sheet. With **Replace** and **Replace if newer**, the file that is there is deleted for good, without a question. Folders are merged. You are still asked when a file would replace a folder or a folder a file. Prepared transfers have a choice of their own, and files that you drag to another app always ask.
+- **When a file exists** is described below.
 - **Preserve permissions** is for copies to and from servers. Copies on your Mac always keep them, and their dates too.
 - **Verify after upload** compares checksums where the server has them. The size is compared in any case.
 - **Quarantine downloaded files** marks files from servers as macOS does for files from the internet, so that a downloaded app is checked before it first opens. Leave it on unless you have a reason.
@@ -32,6 +32,17 @@ Choose **CleanerFiles › Settings…**. A change counts at once.
 - **Resume interrupted transfers automatically** continues transfers that had not ended when the app closed. Without it they wait until you resume them.
 - **Remove completed transfers** clears the list of transfers by itself. Transfers that failed stay.
 - **Space for previews of files on servers** is how much room the copies on your Mac may take. The oldest are removed first.
+
+## When a file exists
+
+This is for files that you copy, move, paste or drop in CleanerFiles.
+
+- **Ask** shows a sheet each time.
+- **Skip** leaves the item out. A folder that exists is left out with everything in it, also the files that are new.
+- **Replace** and **Replace if newer** delete the file that is there for good, without a question. Folders are merged. You are still asked when a file would replace a folder or a folder a file.
+- **Keep both** copies the item under a new name, also a whole folder.
+
+Prepared transfers have a choice of their own. Files that you drag to another app, and some that you drag from one, always ask.
 
 ## Connections
 

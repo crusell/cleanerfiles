@@ -203,7 +203,8 @@ private struct SpeedLimit: View {
                 TextField(
                     SettingsTexts.text("settings.speedLimit.value"),
                     value: Binding(
-                        get: { Int(clamping: bytes / 1_000) }, set: { self.bytes = SettingsTexts.bytes(kilobytes: $0) }),
+                        get: { Int(clamping: bytes / 1_000) },
+                        set: { self.bytes = SettingsTexts.limit(kilobytes: $0, insteadOf: self.bytes) }),
                     format: .number
                 )
                 .labelsHidden()
