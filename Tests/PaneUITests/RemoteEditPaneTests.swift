@@ -53,7 +53,7 @@ final class Unit_App_RemoteEditPane {
         edits = RemoteEditRegistry(
             engine: engine, transfers: transfers, connections: states,
             system: RemoteEditSystem(
-                open: { _ in EditorApp(bundleID: "test.editor", name: "Editor") }, isRunning: { _ in true },
+                open: { _, _ in EditorApp(bundleID: "test.editor", name: "Editor") }, isRunning: { _ in true },
                 reveal: { _ in }, watch: { _ in AsyncStream { _ in } }),
             stat: { try await server.stat($0.path, followSymlinks: $1) }, store: nil)
         let windows = MainWindows(

@@ -107,7 +107,8 @@ import VFS
                     if session.watching == nil {
                         watch(session, try await system.watch(file.deletingLastPathComponent()))
                     }
-                    session.editor = try await system.open(file)
+                    let openIn = session.editor.flatMap { system.isRunning($0) ? $0 : nil }
+                    session.editor = try await system.open(file, openIn)
                 } catch { tellCannotOpen(session, error) }
                 save()
             }
@@ -132,7 +133,7 @@ import VFS
             try take(file, for: session)
             // Before the editor can save.
             let changes = try await system.watch(session.file!.deletingLastPathComponent())
-            session.editor = try await system.open(session.file!)
+            session.editor = try await system.open(session.file!, nil)
             try Task.checkCancellation()
             session.state = .watching
             watch(session, changes)

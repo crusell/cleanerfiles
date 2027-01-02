@@ -55,7 +55,7 @@ Prepared transfers have a choice of their own. Files that you drag to another ap
 
 ## Editing
 
-- **Edit files with** is the app that **Edit in External Editor** opens files on servers in, whatever their kind. Click **Choose…** to pick one. **Use Default** goes back to the app that edits files of each kind. Terminal cannot be chosen, because it would run a script instead of showing it.
+- **Edit files with** is the app that **Edit in External Editor** opens files on servers in, whatever their kind. Click **Choose…** to pick one. **Use Default** goes back to the app that edits files of each kind. A file that is open stays in its app. Terminal and apps like it cannot be chosen, because they would run a script instead of showing it.
 
 ## Shortcuts
 
