@@ -39,6 +39,7 @@ package struct RecordingFileSystem: FileSystem {
         let openStreams = Mutex(0)
         let writes = Mutex(0)
         let bytesWritten = Mutex<UInt64>(0)
+        let answerCapabilities = Mutex<(@Sendable (Capabilities) async throws -> Capabilities)?>(nil)
     }
 
     package let id: FileSystemID
@@ -73,6 +74,12 @@ package struct RecordingFileSystem: FileSystem {
 
     package var calls: [Call] { log.calls.values }
 
+    /// What `capabilities` answers from now on, in every copy, made from what the wrapped file system says. It may wait,
+    /// to hold an answer back. nil passes the answer on.
+    package func answerCapabilities(_ answer: (@Sendable (Capabilities) async throws -> Capabilities)?) {
+        log.answerCapabilities.withLock { $0 = answer }
+    }
+
     package func calls(_ operation: Operation) -> [Call] { calls.filter { $0.operation == operation } }
 
     /// Of each `openWrite`, `setAttributes` and `checksum`.
@@ -105,7 +112,9 @@ package struct RecordingFileSystem: FileSystem {
 
     package func capabilities(at path: VFSPath) async throws -> Capabilities {
         try await enter(.capabilities, path)
-        return try await wrapped.capabilities(at: path)
+        let capabilities = try await wrapped.capabilities(at: path)
+        guard let answer = log.answerCapabilities.withLock({ $0 }) else { return capabilities }
+        return try await answer(capabilities)
     }
 
     package func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {

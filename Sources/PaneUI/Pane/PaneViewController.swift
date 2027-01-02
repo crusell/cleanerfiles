@@ -46,6 +46,9 @@ public final class PaneViewController: NSViewController {
     private var searchBarViewController: NSViewController?
     /// The tab that the search bar has been asked for; nil without a search.
     private var searchedTab: ObjectIdentifier?
+    /// Whether the last capabilities that were known said legacy SCP, and of which file system. A navigation forgets the
+    /// capabilities of the tab until the new folder answers, and the mark must not blink meanwhile.
+    private var knownLimited: (fileSystem: FileSystemID, isLimited: Bool)?
     /// While the pane controls the Quick Look panel, which does not keep them.
     var previewItems: PreviewItems?
     private var asked: Asked?
@@ -170,7 +173,7 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName, connection, isUnencrypted) = withObservationTracking {
+        let (tab, location, summary, rootName, connection, isUnencrypted, isLimited) = withObservationTracking {
             // What the bars show, and the view mode.
             _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
             let connection = folder.connection.map { _ in
@@ -178,7 +181,7 @@ public final class PaneViewController: NSViewController {
             }
             return (
                 folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], connection,
-                chrome.isUnencrypted(folder.tab.location.fileSystem)
+                chrome.isUnencrypted(folder.tab.location.fileSystem), folder.tab.capabilities?.limited
             )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -192,6 +195,8 @@ public final class PaneViewController: NSViewController {
         pathBar.rootName = (location.fileSystem == .local ? rootName : connection?.server) ?? "/"
         pathBar.connection = connection
         pathBar.isUnencrypted = isUnencrypted
+        if let isLimited { knownLimited = (location.fileSystem, isLimited) }
+        pathBar.isLimited = knownLimited.map { $0.fileSystem == location.fileSystem && $0.isLimited } ?? false
         statusBar.summary = summary
         showFileView(of: tab)
         dimFileView(for: summary.state)

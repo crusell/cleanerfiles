@@ -83,6 +83,8 @@ public final class PaneFolder {
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var measuring: Task<Void, Never>?
     @ObservationIgnored private var askingCapabilities: Task<Void, Never>?
+    /// Of the last question for the capabilities: the answer of an older one is too old to keep.
+    @ObservationIgnored private var capabilityQuestion = 0
     @ObservationIgnored private var askingFreeSpace: Task<Void, Never>?
 
     public init(
@@ -226,7 +228,8 @@ public final class PaneFolder {
             case .error: visit.refresh.request()
             case .loading, .partial, .loaded, .disconnected: break
             }
-            askCapabilities(of: visit)
+            // Perhaps another mode of the same connection now, such as legacy SCP after a change of its protocol.
+            askCapabilities(of: visit, again: true)
             columnListings.connected()
         }
     }
@@ -342,13 +345,19 @@ public final class PaneFolder {
         visit.tab.listing.list(visit.location.path, on: fileSystem)
     }
 
-    private func askCapabilities(of visit: Visit) {
-        guard visit.tab.capabilities == nil, let fileSystem = services.fileSystem(visit.location.fileSystem) else {
-            return
-        }
-        askingCapabilities = Task { [weak tab = visit.tab, number = visit.number, location = visit.location] in
+    /// `again` asks also when the tab has capabilities, and keeps them until the answer comes, so that nothing blinks.
+    private func askCapabilities(of visit: Visit, again: Bool = false) {
+        guard again || visit.tab.capabilities == nil, let fileSystem = services.fileSystem(visit.location.fileSystem)
+        else { return }
+        askingCapabilities?.cancel()
+        capabilityQuestion += 1
+        let question = capabilityQuestion
+        askingCapabilities = Task {
+            [weak self, weak tab = visit.tab, number = visit.number, location = visit.location] in
             let capabilities = try? await fileSystem.capabilities(at: location.path)
-            if let tab, tab.visit == number, let capabilities { tab.capabilities = capabilities }
+            guard let self, question == self.capabilityQuestion, let tab, tab.visit == number, let capabilities
+            else { return }
+            tab.capabilities = capabilities
         }
     }
 

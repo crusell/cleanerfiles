@@ -49,7 +49,11 @@ final class PathBarViewController: NSViewController {
     }
     /// Shows the indicator before the badge, and the path and the field end before it.
     var isUnencrypted = false {
-        didSet { layOutEnd() }
+        didSet { if isUnencrypted != oldValue { layOutEnd() } }
+    }
+    /// The same for legacy SCP, from the capabilities of the tab.
+    var isLimited = false {
+        didSet { if isLimited != oldValue { layOutEnd() } }
     }
     /// The field has closed while it had the focus.
     var onEndEditing: (() -> Void)?
@@ -73,8 +77,11 @@ final class PathBarViewController: NSViewController {
         NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
     }
     var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    let indicator = UnencryptedIndicatorView()
-    /// Where the path and the field end: before the indicator, the badge or the end of the bar.
+    let indicator = PathIndicatorView(.unencrypted)
+    let limitedIndicator = PathIndicatorView(.limited)
+    /// Both indicators; a hidden one takes no room.
+    private lazy var indicators = NSStackView(views: [limitedIndicator, indicator])
+    /// Where the path and the field end: before the indicators, the badge or the end of the bar.
     private var ends: [NSLayoutConstraint] = []
     /// Replaced by tests.
     var beep: () -> Void = { NSSound.beep() }
@@ -135,9 +142,11 @@ final class PathBarViewController: NSViewController {
 
         bar.translatesAutoresizingMaskIntoConstraints = false
         bar.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        indicator.translatesAutoresizingMaskIntoConstraints = false
-        bar.addSubview(indicator)
-        indicator.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true
+        indicators.spacing = 8
+        indicators.setHuggingPriority(.required, for: .horizontal)
+        indicators.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(indicators)
+        indicators.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true
         for control in [pathControl, field] {
             control.translatesAutoresizingMaskIntoConstraints = false
             // A long path must not widen the pane.
@@ -195,11 +204,15 @@ final class PathBarViewController: NSViewController {
     private func layOutEnd() {
         guard isViewLoaded else { return }
         indicator.isHidden = !isUnencrypted
+        limitedIndicator.isHidden = !isLimited
+        let showsIndicator = isUnencrypted || isLimited
+        // Not arranged in a stack itself, so it would keep its spacing when empty.
+        indicators.isHidden = !showsIndicator
         let barOrBadge = badge.isHidden ? view.trailingAnchor : badge.leadingAnchor
-        let end = isUnencrypted ? indicator.leadingAnchor : barOrBadge
+        let end = showsIndicator ? indicators.leadingAnchor : barOrBadge
         NSLayoutConstraint.deactivate(ends)
         ends = [
-            indicator.trailingAnchor.constraint(equalTo: barOrBadge, constant: -8),
+            indicators.trailingAnchor.constraint(equalTo: barOrBadge, constant: -8),
             pathControl.trailingAnchor.constraint(equalTo: end, constant: -8),
             field.trailingAnchor.constraint(equalTo: end, constant: -8),
         ]

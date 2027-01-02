@@ -179,8 +179,9 @@ struct Unit_App_ConnectionBadge {
         try await eventually { !bar.indicator.isHidden }
         servers.window.update()
         #expect(bar.badge.frame.maxX == bar.view.bounds.maxX - 8)
-        #expect(bar.indicator.frame.maxX < bar.badge.frame.minX)
-        #expect(bar.pathControl.frame.width > 0 && bar.pathControl.frame.maxX < bar.indicator.frame.minX)
+        let indicator = bar.indicator.frame(in: bar.view)
+        #expect(indicator.maxX < bar.badge.frame.minX)
+        #expect(bar.pathControl.frame.width > 0 && bar.pathControl.frame.maxX < indicator.minX)
     }
 
     @Test("Each state has its symbol, colour and text, and pulses only with motion", arguments: cases)

@@ -19,41 +19,16 @@ import VFS
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
 }
 
-/// A pane that is as narrow as a pane can be.
-@MainActor private final class NarrowPane {
-    static let width: CGFloat = 280
-    let chrome: ToldChrome
-    let model: WindowModel
-    let folder: PaneFolder
-    let controller: PaneViewController
-    let window: OffscreenWindow
-
-    init(isPlain: Bool, at path: VFSPath = .root) {
-        chrome = ToldChrome(isPlain)
-        func tab() -> TabModel { TabModel(location: Location(fileSystem: .local, path: path)) }
-        model = WindowModel(first: PaneModel(tab: tab()), second: PaneModel(tab: tab()))
-        folder = PaneFolder(window: model, side: .first, services: quietServices(InMemoryFileSystem(id: .local)))
-        controller = PaneViewController(folder: folder, chrome: chrome)
-        window = OffscreenWindow(showing: controller, size: NSSize(width: Self.width, height: 400))
+extension NarrowPane {
+    fileprivate convenience init(isPlain: Bool, at path: VFSPath = .root) {
+        self.init(chrome: ToldChrome(isPlain), at: path)
     }
 
-    var bar: PathBarViewController { controller.pathBar }
-    var indicator: UnencryptedIndicatorView { bar.indicator }
+    fileprivate var told: ToldChrome { chrome as! ToldChrome }
+    var indicator: PathIndicatorView { bar.indicator }
 
-    /// The whole indicator can be seen, at the trailing edge, and the path and the field end before it.
     func expectShown(sourceLocation: SourceLocation = #_sourceLocation) {
-        window.update()
-        let frame = indicator.frame
-        #expect(!indicator.isHiddenOrHasHiddenAncestor, sourceLocation: sourceLocation)
-        #expect(bar.view.bounds.width == Self.width && bar.view.bounds.contains(frame), sourceLocation: sourceLocation)
-        #expect(frame.maxX == Self.width - 8, sourceLocation: sourceLocation)
-        #expect(indicator.label.stringValue == "Not encrypted", sourceLocation: sourceLocation)
-        #expect(
-            indicator.label.frame.width >= indicator.label.intrinsicContentSize.width, sourceLocation: sourceLocation)
-        #expect(indicator.symbol.image != nil && indicator.symbol.frame.width > 0, sourceLocation: sourceLocation)
-        for control in [bar.pathControl, bar.field] {
-            #expect(control.frame.width > 0 && control.frame.maxX < frame.minX, sourceLocation: sourceLocation)
-        }
+        expectShown(indicator, text: "Not encrypted", sourceLocation: sourceLocation)
     }
 }
 
@@ -83,10 +58,10 @@ struct Unit_App_UnencryptedWarning_Indicator {
         pane.window.update()
         #expect(pane.indicator.isHidden)
         #expect(pane.bar.pathControl.frame.maxX == NarrowPane.width - 8)
-        pane.chrome.isPlain = true
+        pane.told.isPlain = true
         try await eventually { !pane.indicator.isHidden }
         pane.expectShown()
-        pane.chrome.isPlain = false
+        pane.told.isPlain = false
         try await eventually { pane.indicator.isHidden }
         pane.window.update()
         #expect(pane.bar.pathControl.frame.maxX == NarrowPane.width - 8)
