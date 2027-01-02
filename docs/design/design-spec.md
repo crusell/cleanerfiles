@@ -570,7 +570,7 @@ Mockup: [09-terminal-archive-remote-edit.html](mockups/09-terminal-archive-remot
 
 ### 16.1 Remote editing
 
-Edit in External Editor (F4) downloads the file to a private temporary folder, opens it in the editor of its type or else TextEdit, and watches it. A double-click does not edit. Each save uploads automatically.
+Edit in External Editor (F4) downloads the file to a private temporary folder, opens it in the app chosen in Settings, or the editor of its type or else TextEdit, and watches it. A double-click does not edit. Each save uploads automatically.
 
 Indicators, from most local to most global:
 

@@ -72,6 +72,11 @@ import Observation
         }
     }
 
+    // MARK: - Editing
+
+    /// The app for Edit in External Editor. nil for the one that edits files of the kind by default.
+    public var editor: EditorApp? { didSet { store(editor, .editor) } }
+
     // MARK: - Shortcuts
 
     public var shortcutPreset: ShortcutPreset {
@@ -113,6 +118,7 @@ import Observation
         preservesModified = value(.preservesModified)
         preservesPermissions = value(.preservesPermissions)
         warnsBeforeUnencrypted = value(.warnsBeforeUnencrypted)
+        editor = value(.editor)
         let (preset, overrides) = (value(.shortcutPreset), value(.shortcutOverrides))
         shortcutPreset = preset
         shortcutOverrides = overrides
@@ -176,6 +182,10 @@ extension SettingKey where Value == [Command: [KeyChord]] {
 
 extension SettingKey where Value == SettingsModel.NewWindows {
     static var newWindows: Self { Self("newWindows", .lastSession, among: Value.allCases) }
+}
+
+extension SettingKey where Value == EditorApp? {
+    static var editor: Self { Self("editing.editor") }
 }
 
 extension SettingKey where Value == ViewMode {

@@ -33,7 +33,7 @@ final class Unit_App_Settings {
             "\(model.emphasisesActivePane)", "\(model.showsTabBar)", "\(model.springLoadingDelay as Int?)",
             "\(model.whenFileExists)", "\(model.transferSessions)", "\(model.verifiesUploads)",
             "\(model.preservesModified)", "\(model.preservesPermissions)", "\(model.warnsBeforeUnencrypted)",
-            "\(model.engine)",
+            "\(model.editor as EditorApp?)", "\(model.engine)",
         ]
     }
 
@@ -56,6 +56,7 @@ final class Unit_App_Settings {
         settings.preservesModified = false
         settings.preservesPermissions = true
         settings.warnsBeforeUnencrypted = false
+        settings.editor = EditorApp(bundleID: "test.editor", name: "Editor")
         settings.engine.runningItems = 2
         settings.engine.speedLimit = 1_000_000
         settings.engine.resumesInterruptedTransfers = false
@@ -78,7 +79,7 @@ final class Unit_App_Settings {
         #expect(settings.springLoadingDelay == 600)
         #expect(settings.whenFileExists == .ask && settings.transferSessions == 4)
         #expect(!settings.verifiesUploads && settings.preservesModified && !settings.preservesPermissions)
-        #expect(settings.warnsBeforeUnencrypted)
+        #expect(settings.warnsBeforeUnencrypted && settings.editor == nil)
         #expect(settings.engine == EngineSettings())
     }
 
@@ -97,7 +98,7 @@ final class Unit_App_Settings {
         let standard = values(settings)
         changeAll()
         let names = defaults.persistentDomain(forName: suite)?.keys.sorted() ?? []
-        #expect(names.count == 26)
+        #expect(names.count == 27)
         for name in names { defaults.set(["no such value"], forKey: name) }
         #expect(values(SettingsModel(defaults)) == standard)
         for name in names { defaults.set(-1, forKey: name) }

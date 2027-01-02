@@ -53,6 +53,10 @@ Prepared transfers have a choice of their own. Files that you drag to another ap
 - **Attempts to reconnect** is how often CleanerFiles tries again when a connection is lost.
 - **Keep-alive interval** is how often a connection that is waiting sends a sign of life. A change counts for new connections.
 
+## Editing
+
+- **Edit files with** is the app that **Edit in External Editor** opens files on servers in, whatever their kind. Click **Choose…** to pick one. **Use Default** goes back to the app that edits files of each kind. A file that is open stays in its app. Terminal and apps like it cannot be chosen, because they would run a script instead of showing it.
+
 ## Shortcuts
 
 - **Preset** chooses a set of shortcuts. **Finder-like** has no function keys F2 to F8 by themselves. **Commander-like** is for those who know such file managers: **Space** and **Insert** mark the row and go to the next, **F3** is Quick Look, **Return** opens, **F2** renames, and **Delete** goes to the enclosing folder.

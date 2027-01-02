@@ -5,7 +5,7 @@ import SwiftUI
 /// The Settings window (design-spec.md section 18.1), with the settings that something reads. Changes apply at once.
 struct SettingsWindow: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case general, appearance, panes, transfers, connections, shortcuts
+        case general, appearance, panes, transfers, connections, editing, shortcuts
 
         var id: Self { self }
         var symbol: String {
@@ -15,6 +15,7 @@ struct SettingsWindow: View {
             case .panes: "rectangle.split.2x1"
             case .transfers: "arrow.up.arrow.down"
             case .connections: "network"
+            case .editing: "pencil"
             case .shortcuts: "keyboard"
             }
         }
@@ -51,6 +52,7 @@ struct SettingsTabContent: View {
             case .panes: PaneSettings(settings: windows.settings)
             case .transfers: TransferSettings(settings: windows.settings)
             case .connections: ConnectionSettings(settings: windows.settings, windows: windows)
+            case .editing: EditingSettings(settings: windows.settings)
             }
         }
         .formStyle(.grouped)
@@ -250,5 +252,44 @@ private struct ConnectionSettings: View {
                 SettingsTexts.duration($0)
             }
         }
+    }
+}
+
+private struct EditingSettings: View {
+    let settings: SettingsModel
+    @State private var isChoosing = false
+    @State private var isRefused = false
+
+    var body: some View {
+        Section {
+            LabeledContent(SettingsTexts.text("settings.editor")) {
+                Text(verbatim: settings.editor?.name ?? SettingsTexts.text("settings.editor.default"))
+                Button(SettingsTexts.text("settings.editor.choose")) { isChoosing = true }
+                if settings.editor != nil {
+                    Button(SettingsTexts.text("settings.editor.useDefault")) { choose(nil) }
+                }
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        } footer: {
+            Text(verbatim: SettingsTexts.text("settings.editor.detail"))
+        }
+        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.application]) { result in
+            guard case .success(let url) = result else { return }
+            if let app = EditorApp(applicationAt: url) { choose(app) } else { isRefused = true }
+        }
+        .fileDialogDefaultDirectory(.applicationDirectory)
+    }
+
+    private var problem: String? {
+        if isRefused { return SettingsTexts.text("settings.editor.refused") }
+        guard let editor = settings.editor, editor.applicationURL == nil else { return nil }
+        return SettingsTexts.text("settings.editor.missing \(editor.name)")
+    }
+
+    private func choose(_ app: EditorApp?) {
+        isRefused = false
+        settings.editor = app
     }
 }

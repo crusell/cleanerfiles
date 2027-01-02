@@ -12,6 +12,7 @@ enum SettingsTexts {
         case .panes: text("settings.tab.panes")
         case .transfers: text("settings.tab.transfers")
         case .connections: text("settings.tab.connections")
+        case .editing: text("settings.tab.editing")
         case .shortcuts: text("settings.tab.shortcuts")
         }
     }

@@ -31,8 +31,8 @@ package struct LocalStamp: Codable, Equatable, Sendable {
 
 /// What editing needs of the Mac. AppCore does not import AppKit.
 public struct RemoteEditSystem {
-    /// Opens the file in its editor.
-    var open: @MainActor (URL) async throws -> EditorApp
+    /// Opens the file in its editor, or in the app that has it open already.
+    var open: @MainActor (URL, _ openIn: EditorApp?) async throws -> EditorApp
     var isRunning: @MainActor (EditorApp) -> Bool
     /// Shows the file in Finder.
     var reveal: @MainActor (URL) -> Void
@@ -40,7 +40,7 @@ public struct RemoteEditSystem {
     var watch: @Sendable (_ folder: URL) async throws -> AsyncStream<DirectoryChange>
 
     public init(
-        open: @escaping @MainActor (URL) async throws -> EditorApp,
+        open: @escaping @MainActor (URL, EditorApp?) async throws -> EditorApp,
         isRunning: @escaping @MainActor (EditorApp) -> Bool, reveal: @escaping @MainActor (URL) -> Void
     ) {
         self.init(open: open, isRunning: isRunning, reveal: reveal) { folder in
@@ -49,7 +49,7 @@ public struct RemoteEditSystem {
     }
 
     package init(
-        open: @escaping @MainActor (URL) async throws -> EditorApp,
+        open: @escaping @MainActor (URL, EditorApp?) async throws -> EditorApp,
         isRunning: @escaping @MainActor (EditorApp) -> Bool, reveal: @escaping @MainActor (URL) -> Void,
         watch: @escaping @Sendable (_ folder: URL) async throws -> AsyncStream<DirectoryChange>
     ) {

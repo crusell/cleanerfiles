@@ -128,7 +128,7 @@ final class Unit_App_RemoteEdit {
     private let connection = ConnectionID()
     private let connections = ConnectionStates()
     private let transfers: TransferQueueModel
-    private let editor = EditorApp(bundleID: "test.editor", name: "Editor")
+    private var editor = EditorApp(bundleID: "test.editor", name: "Editor")
     private let opened = Recorder<URL>()
     private let revealed = Recorder<URL>()
     private var isEditorRunning = true
@@ -154,10 +154,10 @@ final class Unit_App_RemoteEdit {
         RemoteEditRegistry(
             engine: server.engine, transfers: transfers, connections: connections,
             system: RemoteEditSystem(
-                open: { [unowned self] in
+                open: { [unowned self] file, openIn in
                     if let openError { throw openError }
-                    opened.append($0)
-                    return editor
+                    opened.append(file)
+                    return openIn ?? editor
                 }, isRunning: { [unowned self] _ in isEditorRunning }, reveal: { [revealed] in revealed.append($0) },
                 watch: { _ in await self.watch() }),
             stat: { file, _ in await self.entry(file) }, store: store, clock: clock,
@@ -242,6 +242,18 @@ final class Unit_App_RemoteEdit {
         registry.edit(notes)
         try await until { opened.values.count == 2 }
         #expect(registry.sessions.count == 1 && server.fetches.count == 1)
+    }
+
+    @Test("A file stays in the app that has it open when another editor is chosen, until that app has quit")
+    func anotherEditor() async throws {
+        let (session, first) = (try await open(), editor)
+        editor = EditorApp(bundleID: "test.other", name: "Other")
+        registry.edit(notes)
+        try await until { opened.values.count == 2 }
+        #expect(session.editor == first)
+        isEditorRunning = false
+        registry.edit(notes)
+        try await until { opened.values.count == 3 && session.editor == editor }
     }
 
     @Test("A failed download tells why and leaves nothing behind")

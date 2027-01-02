@@ -35,7 +35,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Optional row `..` at the top of each pane that leads to the enclosing folder (View › Show Parent Folder Row) | Done |
 | File commands on local folders: copy and move to the other pane (F5, F6; a move within one volume), rename in place, duplicate, new folder, new file, Move to Trash, Delete Immediately after a confirmation, and the context menu | Done |
 | Drag and drop of local items between panes, windows, tabs, the path bar, favourites and other apps, and Copy, Cut, Paste, Move Item Here and Copy Path (a move within one volume); dragging items of a server to other apps, and Copy there | Done; checks at the screen open |
-| Settings (⌘,): the window with what can be set so far, in six tabs, with three presets of shortcuts and shortcuts of your own, and the list of trusted host keys; editor and terminal come with those features | Done; check at the screen open |
+| Settings (⌘,): the window with what can be set so far, in seven tabs, with three presets of shortcuts and shortcuts of your own, the app for editing files on servers, and the list of trusted host keys; terminal comes with that feature | Done; check at the screen open |
 | Edit a file on a server in an app on this Mac (F4): every save is uploaded, and CleanerFiles asks first when the file has changed on the server | Done; check at the screen open |
 | Undo and redo of a move, a rename and Move to Trash on this Mac, 20 steps for each window | Done |
 | Rename Items…: new names for many items of a folder from rules (replace, add, number, change case, date, remove), with a preview that shows conflicts, and one Undo for all on this Mac | Done; check at the screen open |

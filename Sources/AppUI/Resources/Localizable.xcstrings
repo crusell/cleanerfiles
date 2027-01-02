@@ -4858,6 +4858,55 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Density" } }
       }
     },
+    "settings.editor" : {
+      "comment" : "Setting: the app for Edit in External Editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Edit files with" } }
+      }
+    },
+    "settings.editor.choose" : {
+      "comment" : "Button that chooses an app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Choose…" } }
+      }
+    },
+    "settings.editor.default" : {
+      "comment" : "The app for editing when the user has chosen none.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Default app for each kind of file" } }
+      }
+    },
+    "settings.editor.detail" : {
+      "comment" : "Below the setting Edit files with.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The app that Edit in External Editor opens files on servers in." } }
+      }
+    },
+    "settings.editor.missing %@" : {
+      "comment" : "Warning below the setting Edit files with. The name of an app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is no longer on this Mac. The default app is used." } }
+      }
+    },
+    "settings.editor.refused" : {
+      "comment" : "Warning after the choice of an app that cannot be used.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This app can’t be used as the editor." } }
+      }
+    },
+    "settings.editor.useDefault" : {
+      "comment" : "Button that goes back to the default app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Use Default" } }
+      }
+    },
     "settings.emphasis" : {
       "comment" : "Setting with a pop-up button.",
       "extractionState" : "manual",
@@ -5080,6 +5129,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections" } }
+      }
+    },
+    "settings.tab.editing" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Editing" } }
       }
     },
     "settings.tab.general" : {
