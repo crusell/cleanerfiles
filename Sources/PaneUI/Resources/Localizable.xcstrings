@@ -874,6 +874,282 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A name cannot contain “/”. Remove it." } }
       }
     },
+    "sync.action.conflict" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Conflict" } }
+      }
+    },
+    "sync.action.contents" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Contents" } }
+      }
+    },
+    "sync.action.copy" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
+      }
+    },
+    "sync.action.replace" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "sync.action.same" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Same" } }
+      }
+    },
+    "sync.action.unreadable" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unreadable" } }
+      }
+    },
+    "sync.action.update" : {
+      "comment" : "Preview of a sync: what a row shows as its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Update" } }
+      }
+    },
+    "sync.choice.copyToLeft" : {
+      "comment" : "Preview of a sync: an action that the pop-up of a row offers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy ←" } }
+      }
+    },
+    "sync.choice.copyToRight" : {
+      "comment" : "Preview of a sync: an action that the pop-up of a row offers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy →" } }
+      }
+    },
+    "sync.choice.deleteLeft" : {
+      "comment" : "Preview of a sync: an action that the pop-up of a row offers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete Left" } }
+      }
+    },
+    "sync.choice.deleteRight" : {
+      "comment" : "Preview of a sync: an action that the pop-up of a row offers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete Right" } }
+      }
+    },
+    "sync.choice.skip" : {
+      "comment" : "Preview of a sync: an action that the pop-up of a row offers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skip" } }
+      }
+    },
+    "sync.column.action" : {
+      "comment" : "Preview of a sync: title of a column.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Action" } }
+      }
+    },
+    "sync.column.include" : {
+      "comment" : "Preview of a sync: title of a column.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Include" } }
+      }
+    },
+    "sync.column.left %@" : {
+      "comment" : "Preview of a sync: title of the column of the left side. %@ is the name of its folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Left · %@" } }
+      }
+    },
+    "sync.column.reason" : {
+      "comment" : "Preview of a sync: title of a column.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reason" } }
+      }
+    },
+    "sync.column.right %@" : {
+      "comment" : "Preview of a sync: title of the column of the right side. %@ is the name of its folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Right · %@" } }
+      }
+    },
+    "sync.difference.caseCollision" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Names differ only in case or form" } }
+      }
+    },
+    "sync.difference.differentUndetermined" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Different, and neither is known to be newer" } }
+      }
+    },
+    "sync.difference.identical" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Identical" } }
+      }
+    },
+    "sync.difference.leftNewer" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Left is newer" } }
+      }
+    },
+    "sync.difference.leftOnly" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only on left" } }
+      }
+    },
+    "sync.difference.rightNewer" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Right is newer" } }
+      }
+    },
+    "sync.difference.rightOnly" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only on right" } }
+      }
+    },
+    "sync.difference.typeMismatch" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Different kinds of item" } }
+      }
+    },
+    "sync.difference.unreadable" : {
+      "comment" : "Preview of a sync: how the two sides of a row differ.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Could not be read" } }
+      }
+    },
+    "sync.disclosure %@" : {
+      "comment" : "Preview of a sync: button that opens or closes a folder. %@ is its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show the items of %@" } }
+      }
+    },
+    "sync.folder.summary %lld %@" : {
+      "comment" : "Preview of a sync: what is in a folder that is on one side only. %lld is the number of items, %@ their size.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item, %@" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items, %@" } }
+        } } }
+      }
+    },
+    "sync.reason.containsExcluded" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder stays because it holds items that are skipped, for example a .DS_Store" } }
+      }
+    },
+    "sync.reason.destinationNewer" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The destination is newer" } }
+      }
+    },
+    "sync.reason.destinationWasNewer" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The destination is newer and is overwritten" } }
+      }
+    },
+    "sync.reason.linkTargetUnknown" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The target of the symbolic link is not known" } }
+      }
+    },
+    "sync.reason.linksUnsupported" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The other side cannot hold a symbolic link" } }
+      }
+    },
+    "sync.reason.nameEncoding" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stays because a name in another encoding may be the same item" } }
+      }
+    },
+    "sync.reason.notCopyable" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This kind of item cannot be copied" } }
+      }
+    },
+    "sync.reason.orderUnclear" : {
+      "comment" : "Preview of a sync: why a row has its action.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The dates do not show which is newer" } }
+      }
+    },
+    "sync.row %@ %@ %@" : {
+      "comment" : "Preview of a sync: what VoiceOver reads for a row. The arguments are the name, the action and the reason.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, %@, %@" } }
+      }
+    },
+    "sync.row.changed %@ %@ %@" : {
+      "comment" : "Preview of a sync: the same for a row whose action the user has changed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, %@, changed by you, %@" } }
+      }
+    },
+    "sync.table.label" : {
+      "comment" : "Preview of a sync: accessibility label of the table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Sync Preview" } }
+      }
+    },
     "transfer.action.cancel" : {
       "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
       "extractionState" : "manual",
@@ -1322,6 +1598,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stopped because the certificate of the server was not trusted." } }
       }
     },
+    "transfer.reason.comparisonGone" : {
+      "comment" : "Transfer panel: why a transfer failed (comparisonGone).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The comparison is no longer there. Compare the folders again." } }
+      }
+    },
     "transfer.reason.connectionLost" : {
       "comment" : "Transfer panel: why a transfer failed (connectionLost).",
       "extractionState" : "manual",
@@ -1693,6 +1976,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Some dates, permissions or other attributes could not be kept." } }
       }
     },
+    "transfer.warning.changedSinceComparison" : {
+      "comment" : "Transfer panel: warning of an item (changedSinceComparison).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the item has changed since the folders were compared." } }
+      }
+    },
     "transfer.warning.dateUnclear" : {
       "comment" : "Transfer panel: warning of an item (dateUnclear).",
       "extractionState" : "manual",
@@ -1700,11 +1990,25 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the dates do not show which file is newer." } }
       }
     },
+    "transfer.warning.excludedItemAppeared" : {
+      "comment" : "Transfer panel: warning of an item (excludedItemAppeared).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the folder now contains an item that the sync leaves alone." } }
+      }
+    },
     "transfer.warning.keptTemporaryName" : {
       "comment" : "Transfer panel: warning of an item (keptTemporaryName).",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Look for the item in its folder under a temporary name that begins with .cfm-rename-." } }
+      }
+    },
+    "transfer.warning.overrideRefused" : {
+      "comment" : "Transfer panel: warning of an item (overrideRefused).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the chosen action is not possible, or could lose something." } }
       }
     },
     "transfer.warning.replacedFileNotRemoved" : {

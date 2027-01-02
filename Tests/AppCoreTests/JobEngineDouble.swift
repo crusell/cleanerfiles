@@ -23,10 +23,33 @@ final class JobEngineDouble {
         func fail(_ error: VFSError) { continuation.take()?.resume(throwing: error) }
     }
 
+    /// A comparison that runs until the test ends it. It sends no answer by itself.
+    struct Comparison {
+        let id = RequestID()
+        let spec: SyncSpec
+        fileprivate let continuation: AsyncThrowingStream<SyncCompareUpdate, any Error>.Continuation
+
+        func progress(_ items: Int, _ path: VFSPath = .root) {
+            continuation.yield(
+                .progress(SyncCompareProgress(requestID: id, itemsCompared: items, currentPath: path)))
+        }
+
+        func finish(_ plan: SyncPlan) {
+            continuation.yield(.plan(plan))
+            continuation.finish()
+        }
+
+        /// The plan has come, and the end of the stream has not.
+        func send(_ plan: SyncPlan) { continuation.yield(.plan(plan)) }
+
+        func fail(_ error: VFSError) { continuation.finish(throwing: error) }
+    }
+
     nonisolated static let running = EngineStatus.running(HelloReply(processID: 1))
 
     private(set) var requests: [Request] = []
     private var waiting: [Call] = []
+    private var comparisons: [Comparison] = []
     private(set) var renewals = 0
     private(set) var relaunches = 0
     private nonisolated let currentStatus = Mutex(JobEngineDouble.running)
@@ -40,7 +63,8 @@ final class JobEngineDouble {
         JobEngine(
             send: { try await self.send($0) }, status: { self.status },
             renewSession: { MainActor.assumeIsolated { self.renewals += 1 } },
-            allowRelaunch: { MainActor.assumeIsolated { self.relaunches += 1 } })
+            allowRelaunch: { MainActor.assumeIsolated { self.relaunches += 1 } },
+            syncCompare: { spec in MainActor.assumeIsolated { self.compare(spec) } })
     }
 
     var listings: Int { requests.count { $0 == .listJobs } }
@@ -58,6 +82,25 @@ final class JobEngineDouble {
     /// Waits for an answer to a conflict, whatever it says.
     func nextResolution() async throws -> Call {
         try await next(where: { if case .resolveConflict = $0 { true } else { false } })
+    }
+
+    /// Records `cancelRequest` only when the reader drops the stream before it has ended.
+    private func compare(_ spec: SyncSpec) -> AsyncThrowingStream<SyncCompareUpdate, any Error> {
+        requests.append(.syncCompare(spec))
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: SyncCompareUpdate.self)
+        let comparison = Comparison(spec: spec, continuation: continuation)
+        continuation.onTermination = { [id = comparison.id] termination in
+            guard case .cancelled = termination else { return }
+            Task { @MainActor in self.requests.append(.cancelRequest(id)) }
+        }
+        comparisons.append(comparison)
+        return stream
+    }
+
+    /// Waits for the next comparison, which the test then has to end.
+    func nextComparison() async throws -> Comparison {
+        try await until { !self.comparisons.isEmpty }
+        return comparisons.removeFirst()
     }
 
     private func send(_ request: Request) async throws -> Reply {

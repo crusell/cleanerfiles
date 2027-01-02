@@ -90,6 +90,21 @@ struct Unit_Transfer_JobModel {
         #expect(job.rememberedChoices.isEmpty)
     }
 
+    @Test func aSyncJobHasItsTwoFolders() throws {
+        let right = Location(fileSystem: .connection(UUID()), path: try VFSPath.root.appending("r"))
+        let sync = SyncSpec(left: place, right: right)
+        let spec = JobSpec(operation: .syncExecution(plan: SyncPlanID(), overrides: []))
+        let new = TransferJob(
+            id: JobID(), spec: spec, queuePosition: 1, groupID: nil, createdAt: date(0), sync: sync)
+        #expect(new.job.syncFolders == [place, right])
+        var recorded = new.job
+        recorded.syncFolders = nil
+        let reloaded = TransferJob(journalled: recorded, rememberedChoices: [:], sync: sync)
+        #expect(reloaded.job == new.job)
+        #expect(newJob().job.syncFolders == nil)
+        #expect(TransferJob(journalled: newJob().job, rememberedChoices: [:]).job.syncFolders == nil)
+    }
+
     @Test func movingAJobInTheQueueChangesItsPositionOnly() {
         var job = newJob()
         var expected = job.job

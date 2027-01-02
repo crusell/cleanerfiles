@@ -1,3 +1,4 @@
+import EngineProtocol
 import Foundation
 import Testing
 import VFS
@@ -45,10 +46,11 @@ import VFS
 
     @Test func otherKnownCodesHaveTextsOfTheirOwn() {
         let errors = [
-            other("VFS", 1), other("EngineService", 1), other("EngineService", 2), other("POSIX", Int(EBUSY)),
+            other("VFS", 1), other("EngineService", 1), other("EngineService", 2), other("EngineService", 3),
+            other("POSIX", Int(EBUSY)),
         ]
         let texts = errors.compactMap(\.transferReason)
-        #expect(Set(texts).count == 4)
+        #expect(Set(texts).count == 5)
         #expect(!texts.contains(general ?? ""))
     }
 
@@ -69,6 +71,13 @@ import VFS
     @Test func theDetailNamesTheCase() {
         #expect(VFSError.notFound(.root).technicalDetail == "notFound")
         #expect(other("POSIX", 16).technicalDetail == "other POSIX 16")
+    }
+
+    @Test func everySkipReasonOfASyncHasAText() {
+        let texts = SkipReason.allCases.compactMap { TransferWarningText.text(for: $0.rawValue) }
+        #expect(texts.count == SkipReason.allCases.count)
+        #expect(Set(texts).count == texts.count)
+        #expect(!texts.contains { $0.isEmpty || $0.hasPrefix("transfer.") })
     }
 
     @Test func everyKnownWarningHasAText() {

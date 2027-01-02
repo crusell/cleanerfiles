@@ -12,6 +12,8 @@ For now this works between two folders on this Mac, which includes connected dis
 
 If an item with the same name is already at the destination, CleanerFiles does not replace it without asking. A sheet asks what to do, and the rest of the transfer goes on meanwhile. If you close the sheet without an answer, the row of the transfer says that it needs a decision, and **Resolve…** in that row brings the question back. The page "When an item already exists" explains the choices.
 
+To make two folders alike instead of copying chosen items, see the page "Synchronise folders".
+
 ## Prepare transfers to several folders
 
 You can collect files for several folders first and start everything together.

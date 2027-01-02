@@ -72,6 +72,30 @@ struct Unit_App_Eject {
         #expect(volumes.calls.values == ejected + ejected, "The first one is over")
     }
 
+    @Test("A running sync with its left or its right folder on the volume is asked about", arguments: [true, false])
+    func sync(onTheLeft: Bool) async throws {
+        var job = transferJob(UUID(), .running, .syncExecution(plan: SyncPlanID(), overrides: []))
+        let folders = [try location("Volumes", "USB", "a"), try location("b")]
+        job.syncFolders = onTheLeft ? folders : folders.reversed()
+        try await transfers.load([job], from: engine)
+        eject()
+        #expect(model.prompt?.prompt == .cancelTransfers(volume: "USB", jobs: 1))
+        try await engine.settle()
+        #expect(volumes.calls.values.isEmpty)
+    }
+
+    @Test("A running sync elsewhere, or one whose folders are not known, is not asked about")
+    func syncElsewhere() async throws {
+        var elsewhere = transferJob(UUID(), .running, .syncExecution(plan: SyncPlanID(), overrides: []))
+        elsewhere.syncFolders = [try location("a"), try location("Volumes", "USB 2")]
+        try await transfers.load(
+            [elsewhere, transferJob(UUID(), .running, .syncExecution(plan: SyncPlanID(), overrides: []))],
+            from: engine)
+        eject()
+        try await engine.settle()
+        #expect(model.prompt == nil && volumes.calls.values == ejected)
+    }
+
     @Test("An active or paused job is asked about first, and Cancel leaves the job and the volume alone")
     func cancelQuestion() async throws {
         let (running, paused) = (UUID(), UUID())

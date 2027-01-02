@@ -654,6 +654,23 @@ import VFS
     /// Running totals and, as the last element, the total. No job, and no row of the queue.
     func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> { engine.measureTree(root) }
 
+    /// Progress and, as the last element, the plan. No job. Ending the stream early stops the comparison.
+    func syncCompare(_ spec: SyncSpec) -> AsyncThrowingStream<SyncCompareUpdate, any Error> {
+        engine.syncCompare(spec)
+    }
+
+    /// The first page is 0.
+    func syncPlanPage(_ plan: SyncPlanID, page: Int) async throws -> SyncPlanPage {
+        guard case .syncPlanPage(let page) = try await engine.send(.syncPlanPage(plan, page: page)) else {
+            throw Self.wrongReply
+        }
+        return page
+    }
+
+    func discardSyncPlan(_ plan: SyncPlanID) async throws {
+        guard case .done = try await engine.send(.discardSyncPlan(plan)) else { throw Self.wrongReply }
+    }
+
     /// The row comes with the first event of the job or with the next reply. After `cancelled` the engine may have
     /// accepted the job all the same.
     @discardableResult public func submit(_ spec: JobSpec, from window: WindowID? = nil) async throws -> JobID {
@@ -803,7 +820,7 @@ extension TransferJob {
 
 extension VFSError {
     /// The case without its values, which can be paths or text of a server.
-    fileprivate var logName: String {
+    var logName: String {
         if case .other(let domain, let code, _) = self { return "other \(domain) \(code)" }
         return Mirror(reflecting: self).children.first?.label ?? "\(self)"
     }

@@ -9,6 +9,8 @@ public struct JobEngine: Sendable {
     package var renewSession: @Sendable () -> Void
     package var allowRelaunch: @Sendable () -> Void
     package var measureTree: @Sendable (Location) -> AsyncThrowingStream<TreeSize, any Error>
+    /// Ending the stream early stops the comparison in the engine.
+    package var syncCompare: @Sendable (SyncSpec) -> AsyncThrowingStream<SyncCompareUpdate, any Error>
     /// `fetchToCache` for a preview, with the id of the request. Cancelling the task sends `cancelRequest` with it.
     package var fetchPreview: @Sendable (Location, RequestID) async throws -> CachedFile
 
@@ -17,6 +19,9 @@ public struct JobEngine: Sendable {
         renewSession: @escaping @Sendable () -> Void, allowRelaunch: @escaping @Sendable () -> Void,
         measureTree: @escaping @Sendable (Location) -> AsyncThrowingStream<TreeSize, any Error> = { _ in
             AsyncThrowingStream { $0.finish(throwing: VFSError.unsupported(operation: "measureTree")) }
+        },
+        syncCompare: @escaping @Sendable (SyncSpec) -> AsyncThrowingStream<SyncCompareUpdate, any Error> = { _ in
+            AsyncThrowingStream { $0.finish(throwing: VFSError.unsupported(operation: "syncCompare")) }
         },
         fetchPreview: @escaping @Sendable (Location, RequestID) async throws -> CachedFile = { _, _ in
             throw VFSError.unsupported(operation: "fetchToCache")
@@ -27,6 +32,7 @@ public struct JobEngine: Sendable {
         self.renewSession = renewSession
         self.allowRelaunch = allowRelaunch
         self.measureTree = measureTree
+        self.syncCompare = syncCompare
         self.fetchPreview = fetchPreview
     }
 
@@ -34,6 +40,7 @@ public struct JobEngine: Sendable {
         self.init(
             send: { try await client.send($0) }, status: { client.status }, renewSession: { client.renewSession() },
             allowRelaunch: { client.allowRelaunch() }, measureTree: { client.measureTree($0) },
+            syncCompare: { client.syncCompare($0) },
             fetchPreview: { try await client.fetchPreview($0, id: $1) })
     }
 

@@ -80,6 +80,8 @@ public final class WindowModel {
     @ObservationIgnored var onOpen: (() -> Void)?
     /// Opens a connection in the active pane.
     @ObservationIgnored var onConnect: ((ConnectionID) -> Void)?
+    /// Opens a sync window: nil with the folders of the two panes, else of this preset. nil without an engine.
+    @ObservationIgnored var onSync: ((SyncPresetID?) -> Void)?
     /// Whether a tab of any window is on this connection.
     @ObservationIgnored var isInOpenTab: (ConnectionID) -> Bool = { _ in false }
 

@@ -63,9 +63,9 @@ extension PreparedTransfersModel {
         lists.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    private static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private static func isSame(_ one: String, _ other: String) -> Bool {
+    static func isSame(_ one: String, _ other: String) -> Bool {
         one.compare(other, options: .caseInsensitive) == .orderedSame
     }
 }

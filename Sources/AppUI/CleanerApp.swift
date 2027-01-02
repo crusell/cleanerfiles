@@ -38,6 +38,15 @@ public struct CleanerApp: App {
         .restorationBehavior(.disabled)
         // It has its item in the Server menu.
         .commandsRemoved()
+
+        WindowGroup(SyncWindow.title, id: SyncWindow.sceneID, for: SyncSessionID.self) { $id in
+            SyncWindow(windows: delegate.windows, id: id)
+        }
+        .defaultSize(width: 1200, height: 680)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        // It has its items in the Server menu.
+        .commandsRemoved()
     }
 }
 

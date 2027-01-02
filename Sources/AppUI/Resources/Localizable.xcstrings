@@ -4697,6 +4697,937 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This connection is not saved, so it cannot be connected again." } }
       }
     },
+    "sync.back" : {
+      "comment" : "Button of the folder sync window: to the setup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Back" } }
+      }
+    },
+    "sync.cancel" : {
+      "comment" : "Button of the folder sync window and its sheets",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "sync.changed.text" : {
+      "comment" : "Banner over the result of a comparison of two folders",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folders may have changed since this comparison." } }
+      }
+    },
+    "sync.chip.conflict %lld" : {
+      "comment" : "Summary of a folder sync. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld conflict" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld conflicts" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.chip.copy %lld" : {
+      "comment" : "Summary of a folder sync. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%lld to copy" } }
+      }
+    },
+    "sync.chip.delete %lld" : {
+      "comment" : "Summary of a folder sync. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%lld to delete" } }
+      }
+    },
+    "sync.chip.identical %lld" : {
+      "comment" : "Summary of a folder sync. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%lld identical" } }
+      }
+    },
+    "sync.chip.size %@" : {
+      "comment" : "Summary of a folder sync: how much is copied. The argument is a size such as 11.3 MB",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ to transfer" } }
+      }
+    },
+    "sync.chip.unreadable %lld" : {
+      "comment" : "Summary of a folder sync. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%lld unreadable" } }
+      }
+    },
+    "sync.chip.update %lld" : {
+      "comment" : "Summary of a folder sync. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%lld to update" } }
+      }
+    },
+    "sync.close" : {
+      "comment" : "Button of the folder sync window while the sync goes on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close" } }
+      }
+    },
+    "sync.compare" : {
+      "comment" : "Button of the folder sync window: starts the comparison of the two folders",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Compare…" } }
+      }
+    },
+    "sync.compareAgain" : {
+      "comment" : "Button of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Compare Again" } }
+      }
+    },
+    "sync.compareBy" : {
+      "comment" : "Folder sync window: label of the menu that says how files are compared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Compare by" } }
+      }
+    },
+    "sync.compareBy.checksum" : {
+      "comment" : "A way to compare two files",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Checksum (slower)" } }
+      }
+    },
+    "sync.compareBy.sizeAndModified" : {
+      "comment" : "A way to compare two files",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Size and modification date" } }
+      }
+    },
+    "sync.compareBy.sizeOnly" : {
+      "comment" : "A way to compare two files",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Size only" } }
+      }
+    },
+    "sync.comparing.count %lld" : {
+      "comment" : "Folder sync window: while it compares",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item checked" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items checked" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.comparing.path %@" : {
+      "comment" : "Folder sync window: the folder that is being compared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reading %@" } }
+      }
+    },
+    "sync.comparing.title" : {
+      "comment" : "Folder sync window: while it compares",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Comparing Folders…" } }
+      }
+    },
+    "sync.confirm.delete.both %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items, on both sides together",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "This will delete %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "This will delete %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.delete.left %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "This will delete %lld item on the left" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "This will delete %lld items on the left" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.delete.right %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "This will delete %lld item on the right" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "This will delete %lld items on the right" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.empty.left %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items. The folder on this side is the source and has nothing in it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "The source folder, on the left, is empty. Mirror will therefore delete everything on the right that isn’t skipped: %lld item." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "The source folder, on the left, is empty. Mirror will therefore delete everything on the right that isn’t skipped: %lld items." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.empty.right %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items. The folder on this side is the source and has nothing in it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "The source folder, on the right, is empty. Mirror will therefore delete everything on the left that isn’t skipped: %lld item." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "The source folder, on the right, is empty. Mirror will therefore delete everything on the left that isn’t skipped: %lld items." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.forGood.left %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item on the left will be deleted for good. You can’t bring it back." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items on the left will be deleted for good. You can’t bring them back." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.forGood.right %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item on the right will be deleted for good. You can’t bring it back." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items on the right will be deleted for good. You can’t bring them back." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.mirror.both %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items, on both sides together. Mirror is the name of the mode",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Mirror will delete %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Mirror will delete %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.mirror.button %lld" : {
+      "comment" : "Button that confirms it. The argument is how many items are deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Mirror and Delete %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Mirror and Delete %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.mirror.left %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items. Mirror is the name of the mode",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Mirror will delete %lld item on the left" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Mirror will delete %lld items on the left" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.mirror.right %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items. Mirror is the name of the mode",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Mirror will delete %lld item on the right" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Mirror will delete %lld items on the right" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.review" : {
+      "comment" : "Button of that confirmation: shows the items that will be deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Review Deletions" } }
+      }
+    },
+    "sync.confirm.trash.left %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item on the left will move to the Trash." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items on the left will move to the Trash." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.trash.right %lld" : {
+      "comment" : "Confirmation before a folder sync that deletes. The argument is how many items",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item on the right will move to the Trash." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items on the right will move to the Trash." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.confirm.warning" : {
+      "comment" : "VoiceOver label of the symbol in that confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
+      }
+    },
+    "sync.direction" : {
+      "comment" : "Folder sync window: label of the menu",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Direction" } }
+      }
+    },
+    "sync.direction.both" : {
+      "comment" : "VoiceOver label of the arrow between the two folders",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "In both directions" } }
+      }
+    },
+    "sync.direction.leftToRight" : {
+      "comment" : "A direction of a folder sync",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Left to right" } }
+      }
+    },
+    "sync.direction.rightToLeft" : {
+      "comment" : "A direction of a folder sync",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Right to left" } }
+      }
+    },
+    "sync.done" : {
+      "comment" : "Button of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }
+      }
+    },
+    "sync.ended.cancelled" : {
+      "comment" : "Folder sync window: after the run",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Synchronisation Was Cancelled" } }
+      }
+    },
+    "sync.ended.completed" : {
+      "comment" : "Folder sync window: after the run",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folders Synchronised" } }
+      }
+    },
+    "sync.ended.failed" : {
+      "comment" : "Folder sync window: after the run",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Folders Couldn’t Be Synchronised" } }
+      }
+    },
+    "sync.ended.text" : {
+      "comment" : "Folder sync window: after a run that did not do everything",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Transfers panel shows what was done and what wasn’t." } }
+      }
+    },
+    "sync.ended.withErrors" : {
+      "comment" : "Folder sync window: after the run",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Some Items Couldn’t Be Synchronised" } }
+      }
+    },
+    "sync.failed.title" : {
+      "comment" : "Folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Folders Couldn’t Be Compared" } }
+      }
+    },
+    "sync.filter" : {
+      "comment" : "Folder sync window: label of the choice between All, Changes and Conflicts",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show" } }
+      }
+    },
+    "sync.filter.all %lld" : {
+      "comment" : "Folder sync window: a filter with how many rows it has",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "All %lld" } }
+      }
+    },
+    "sync.filter.changes %lld" : {
+      "comment" : "Folder sync window: a filter with how many rows it has",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Changes %lld" } }
+      }
+    },
+    "sync.filter.conflicts %lld" : {
+      "comment" : "Folder sync window: a filter with how many rows it has",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Conflicts %lld" } }
+      }
+    },
+    "sync.folder.hint" : {
+      "comment" : "VoiceOver hint of one of the two folders",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Chooses a folder on this Mac. You can also drop a folder here." } }
+      }
+    },
+    "sync.inSync.text %lld" : {
+      "comment" : "Folder sync window: there is nothing to do",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item is identical. Nothing to copy or delete." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items are identical. Nothing to copy or delete." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.inSync.title" : {
+      "comment" : "Folder sync window: there is nothing to do",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folders Are in Sync" } }
+      }
+    },
+    "sync.includeHidden" : {
+      "comment" : "Folder sync window: check box",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Include hidden items" } }
+      }
+    },
+    "sync.mode" : {
+      "comment" : "Folder sync window: label of the choice between One-Way, Two-Way and Mirror",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Mode" } }
+      }
+    },
+    "sync.mode.mirror" : {
+      "comment" : "A mode of a folder sync",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Mirror" } }
+      }
+    },
+    "sync.mode.mirror.toLeft" : {
+      "comment" : "What a mode of a folder sync does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Makes the left folder the same as the right one. The right side always wins, even over newer files. Everything that is only on the left is deleted." } }
+      }
+    },
+    "sync.mode.mirror.toRight" : {
+      "comment" : "What a mode of a folder sync does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Makes the right folder the same as the left one. The left side always wins, even over newer files. Everything that is only on the right is deleted." } }
+      }
+    },
+    "sync.mode.oneWay" : {
+      "comment" : "A mode of a folder sync",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "One-Way" } }
+      }
+    },
+    "sync.mode.oneWay.toLeft" : {
+      "comment" : "What a mode of a folder sync does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copies new and changed items from right to left. Newer files on the left are left alone. Nothing is deleted on either side." } }
+      }
+    },
+    "sync.mode.oneWay.toRight" : {
+      "comment" : "What a mode of a folder sync does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copies new and changed items from left to right. Newer files on the right are left alone. Nothing is deleted on either side." } }
+      }
+    },
+    "sync.mode.twoWay" : {
+      "comment" : "A mode of a folder sync",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Two-Way" } }
+      }
+    },
+    "sync.mode.twoWay.text" : {
+      "comment" : "What a mode of a folder sync does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copies new and changed items in both directions. When a file differs, the newer one replaces the older one without a question. Nothing is deleted on either side." } }
+      }
+    },
+    "sync.nameFilter" : {
+      "comment" : "Folder sync window: placeholder of the field that filters the rows by name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Filter by Name" } }
+      }
+    },
+    "sync.note.checksum" : {
+      "comment" : "Folder sync window: why Checksum cannot be chosen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Checksum needs two folders that are connected and can make the same kind of checksum." } }
+      }
+    },
+    "sync.note.clock" : {
+      "comment" : "Folder sync window: below what a mode does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The dates come from the computers that hold the files. A wrong clock can make an older file win, but it never makes the sync delete one." } }
+      }
+    },
+    "sync.note.dates.both" : {
+      "comment" : "Folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Neither side keeps modification dates, so a copied file gets the date of the copy. Comparing by date is less exact then." } }
+      }
+    },
+    "sync.note.dates.left" : {
+      "comment" : "Folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The left side keeps no modification dates, so a file copied there gets the date of the copy. Comparing by date is less exact then." } }
+      }
+    },
+    "sync.note.dates.right" : {
+      "comment" : "Folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The right side keeps no modification dates, so a file copied there gets the date of the copy. Comparing by date is less exact then." } }
+      }
+    },
+    "sync.onlyDeletions" : {
+      "comment" : "Button of the folder sync window: shows only the rows that are deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Deletions Only" } }
+      }
+    },
+    "sync.path.server %@ %@" : {
+      "comment" : "A folder on a server: the name of the server and the path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@:%2$@" } }
+      }
+    },
+    "sync.paused.attempt %lld" : {
+      "comment" : "Folder sync window: while the server is connected again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting, attempt %lld…" } }
+      }
+    },
+    "sync.paused.retry" : {
+      "comment" : "Button of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry Now" } }
+      }
+    },
+    "sync.paused.text %@ %lld" : {
+      "comment" : "Folder sync window: while the server is connected again. The arguments are its name and how many items have been compared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Lost connection to %1$@ after %2$lld item." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Lost connection to %1$@ after %2$lld items." } }
+            }
+          }
+        }
+      }
+    },
+    "sync.paused.title" : {
+      "comment" : "Folder sync window: while a server is connected again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Comparison Paused" } }
+      }
+    },
+    "sync.preserveDates" : {
+      "comment" : "Folder sync window: check box",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preserve modification dates" } }
+      }
+    },
+    "sync.preset.delete" : {
+      "comment" : "Button of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete Preset…" } }
+      }
+    },
+    "sync.preset.delete.button" : {
+      "comment" : "Button that confirms it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "sync.preset.delete.text" : {
+      "comment" : "Question before a saved folder sync is deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The two folders are not touched. You can’t undo this." } }
+      }
+    },
+    "sync.preset.delete.title %@" : {
+      "comment" : "Question before a saved folder sync is deleted. The argument is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete the preset “%@”?" } }
+      }
+    },
+    "sync.preset.name" : {
+      "comment" : "Field for the name of a saved folder sync",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "sync.preset.notDeleted" : {
+      "comment" : "Title of an alert",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Preset Couldn’t Be Deleted" } }
+      }
+    },
+    "sync.preset.notStored" : {
+      "comment" : "Why a saved folder sync could not be stored or deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file with the presets can’t be read or written." } }
+      }
+    },
+    "sync.preset.replace.button" : {
+      "comment" : "Button that confirms it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "sync.preset.replace.text" : {
+      "comment" : "Question before a saved folder sync is replaced",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A preset with this name exists. Its folders and options are replaced." } }
+      }
+    },
+    "sync.preset.replace.title %@" : {
+      "comment" : "Question before a saved folder sync is replaced. The argument is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace the preset “%@”?" } }
+      }
+    },
+    "sync.preset.save" : {
+      "comment" : "Button of the sheet that saves a folder sync as a preset",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save" } }
+      }
+    },
+    "sync.preset.saveAs" : {
+      "comment" : "Button of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save as Preset…" } }
+      }
+    },
+    "sync.preset.taken" : {
+      "comment" : "Why a saved folder sync cannot get this name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another preset has this name." } }
+      }
+    },
+    "sync.preset.text" : {
+      "comment" : "Sheet that saves a folder sync as a preset",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A preset keeps the two folders and the options. You find it in the Server menu, under Sync Presets. It always compares first and shows you the preview." } }
+      }
+    },
+    "sync.preset.title" : {
+      "comment" : "Title of the sheet that saves a folder sync as a preset",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save as Preset" } }
+      }
+    },
+    "sync.problem.archive" : {
+      "comment" : "Why two folders cannot be synchronised",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A folder in an archive can’t be synchronised." } }
+      }
+    },
+    "sync.problem.cancelled" : {
+      "comment" : "Why two folders cannot be synchronised",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The comparison was cancelled." } }
+      }
+    },
+    "sync.problem.intoItself" : {
+      "comment" : "Why two folders cannot be synchronised",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The two folders are the same, or one of them is in the other. Choose two separate folders." } }
+      }
+    },
+    "sync.problem.noChecksum" : {
+      "comment" : "Why two folders cannot be synchronised",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The two sides can’t make the same kind of checksum. Choose another way to compare." } }
+      }
+    },
+    "sync.problem.noPermission %@" : {
+      "comment" : "Why two folders cannot be synchronised. The argument is the path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Can’t read %@: permission denied." } }
+      }
+    },
+    "sync.problem.notAFolder %@" : {
+      "comment" : "Why two folders cannot be synchronised. The argument is the path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is not a folder." } }
+      }
+    },
+    "sync.problem.notFound %@" : {
+      "comment" : "Why two folders cannot be synchronised. The argument is the path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ doesn’t exist." } }
+      }
+    },
+    "sync.problem.unknownServer" : {
+      "comment" : "Why two folders cannot be synchronised",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server is no longer in Connections." } }
+      }
+    },
+    "sync.run %lld" : {
+      "comment" : "Button of the folder sync window. The argument is how many items are copied or updated",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.run.delete %lld" : {
+      "comment" : "Button of the folder sync window when something is deleted. The argument is how many items are deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise and Delete %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise and Delete %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "sync.running.text" : {
+      "comment" : "Folder sync window: after Run",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "You can close this window. The synchronisation goes on." } }
+      }
+    },
+    "sync.running.title" : {
+      "comment" : "Folder sync window: after Run",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Synchronising Folders…" } }
+      }
+    },
+    "sync.server" : {
+      "comment" : "Stands for the name of a server that is not known any more",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unknown Server" } }
+      }
+    },
+    "sync.setup.reassurance" : {
+      "comment" : "Folder sync window: beside the Compare button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing changes until you review the preview." } }
+      }
+    },
+    "sync.showTransfers" : {
+      "comment" : "Button of the folder sync window: opens the Transfers panel of a main window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show in Transfers" } }
+      }
+    },
+    "sync.side.left" : {
+      "comment" : "Folder sync window: one of the two folders",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Left" } }
+      }
+    },
+    "sync.side.right" : {
+      "comment" : "Folder sync window: one of the two folders",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Right" } }
+      }
+    },
+    "sync.skip" : {
+      "comment" : "Folder sync window: label of the field with patterns of names",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skip" } }
+      }
+    },
+    "sync.skip.hint" : {
+      "comment" : "Folder sync window: help for that field. The star is a wildcard",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Names, with commas between them. An asterisk stands for any characters." } }
+      }
+    },
+    "sync.stop" : {
+      "comment" : "Button of the folder sync window: ends the comparison",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } }
+      }
+    },
+    "sync.title" : {
+      "comment" : "Title of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise Folders" } }
+      }
+    },
+    "sync.trash" : {
+      "comment" : "Folder sync window: check box. Only folders on this Mac have a Trash",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move deleted items to Trash where possible" } }
+      }
+    },
+    "sync.tryAgain" : {
+      "comment" : "Button of the folder sync window",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
+      }
+    },
     "toolbar.connect" : {
       "comment" : "Label of the toolbar button that opens the Connect to Server sheet.",
       "extractionState" : "manual",

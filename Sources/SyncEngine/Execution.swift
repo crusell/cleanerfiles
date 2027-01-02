@@ -2,16 +2,6 @@ import EngineProtocol
 import TransferEngine
 import VFS
 
-/// Codes in `JobItem.warnings`; the UI turns them into text.
-package enum SkipReason: String, Sendable, CaseIterable {
-    /// An item that has changed, appeared or disappeared on either side since the comparison.
-    case changedSinceComparison
-    /// Something that the sync leaves alone is now in a folder that was to be copied or deleted as a whole.
-    case excludedItemAppeared
-    /// The user has chosen an action that could lose something, or that is not possible.
-    case overrideRefused
-}
-
 extension ConflictOutcome {
     static func skipped(_ reason: SkipReason) -> ConflictOutcome { .skip(warning: reason.rawValue) }
 }
@@ -59,6 +49,7 @@ package enum SyncExecution {
 private struct Step {
     let entry: SyncPlanEntry
     let sync: SyncSpec
+    let action: SyncPlanEntry.Action
     let isDeletion: Bool
     /// The side that has what is copied or deleted.
     let origin: ModeRules.Side
@@ -74,6 +65,7 @@ private struct Step {
         }
         self.entry = entry
         self.sync = sync
+        self.action = action
     }
 
     private var source: Entry? { origin == .left ? entry.left : entry.right }
@@ -91,16 +83,16 @@ private struct Step {
             let from = try location(on: origin)
             let to = try location(on: origin == .left ? .right : .left)
             let usesTrash = sync.trashLocalDeletions && from.fileSystem == .local
-            let action: JobItem.Action = isDeletion ? usesTrash ? .trash : .delete : .copy
+            let performed: JobItem.Action = isDeletion ? usesTrash ? .trash : .delete : .copy
             let kind: JobItem.Kind =
                 switch source?.kind ?? entry.kind {
                 case .directory: .directory
                 case .symlink: .symlink
                 case .file, .other: .file
                 }
-            guard let source, isAllowed(source) else {
+            guard let source, entry.allows(self.action) else {
                 return PlannedItem(
-                    kind: kind, action: action, source: from, skipReason: SkipReason.overrideRefused.rawValue)
+                    kind: kind, action: performed, source: from, skipReason: SkipReason.overrideRefused.rawValue)
             }
             let expectation = SyncExpectation(
                 source: SyncExpectation.Seen(source, of: entry),
@@ -108,26 +100,9 @@ private struct Step {
                 other: other.map { SyncExpectation.Seen($0, of: isDeletion ? nil : entry) },
                 counterpart: isDeletion ? to : nil)
             return PlannedItem(
-                kind: kind, action: action, source: from, destination: isDeletion ? nil : to,
+                kind: kind, action: performed, source: from, destination: isDeletion ? nil : to,
                 size: isDeletion || source.kind != .file ? 0 : source.size ?? 0, expectation: expectation)
         }
-    }
-
-    /// The plan itself never has an action that is not.
-    private func isAllowed(_ source: Entry) -> Bool {
-        if entry.difference == .unreadable || entry.error != nil { return false }
-        let reason = PlanReason(rawValue: entry.reason)
-        if !isDeletion {
-            if source.kind == .other || [.linksUnsupported, .notCopyable, .linkTargetUnknown].contains(reason) {
-                return false
-            }
-        }
-        let removed = isDeletion ? source : SyncExpectation.isReplacedByFile(source.kind, other?.kind) ? nil : other
-        guard let removed else { return true }
-        if [.containsExcluded, .nameEncoding].contains(reason) { return false }
-        // A folder onto a folder would lose what only the other one has, and each item in them has its own entry. Such a
-        // folder has no contents, and neither has one that could not be read.
-        return removed.kind != .directory || entry.contents?.excluded == 0
     }
 }
 

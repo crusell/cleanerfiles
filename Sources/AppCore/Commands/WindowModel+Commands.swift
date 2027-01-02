@@ -77,6 +77,8 @@ extension WindowModel {
         case .openTransferList(let name): openTransferList(name)
         case .manageTransferLists: transferListSheet = .manage
         case .connectToServer, .connect, .disconnect, .reconnect: performOnServer(command)
+        case .synchroniseFolders: onSync?(nil)
+        case .runSyncPreset(let preset): onSync?(preset)
         case .undo: undo.perform(.undo)
         case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
@@ -262,6 +264,7 @@ extension WindowModel {
         case .newFolder, .newFile: return stateForFolder()
         case .connectToServer, .connect, .disconnect, .reconnect: return stateOnServer(command)
         case .copy, .cut, .paste, .moveItemHere, .copyPath: return stateForPasteboard(command)
+        case .synchroniseFolders, .runSyncPreset: return stateForSync(command)
         case .startPreparedTransfers: return stateForPrepared
         case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
         case .undo: return stateForUndo(.undo)

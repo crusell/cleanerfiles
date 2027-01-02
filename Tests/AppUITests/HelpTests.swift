@@ -35,7 +35,7 @@ struct Unit_App_Help {
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
                 "quick-look", "inspector", "sidebar", "connect-to-a-server", "transfers", "connections",
                 "file-commands", "edit-files-on-a-server",
-                "existing-items", "passwords-and-host-keys", "hidden-files",
+                "existing-items", "passwords-and-host-keys", "synchronise-folders", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
             ])
@@ -63,6 +63,8 @@ struct Unit_App_Help {
             library: Task { library })
         window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
         window.inspector = InspectorModel(window: window, services: .system, connections: nil)
+        // Without one the commands of the sync windows are not available.
+        window.onSync = { _ in }
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
@@ -78,7 +80,7 @@ struct Unit_App_Help {
                 case .submenu(let id, let commands):
                     let parents = [menuTitle, Command.title(for: id)]
                     // The app fills these itself.
-                    if id == "go.location" || id == "server.connect" || !commands.isEmpty {
+                    if ["go.location", "server.connect", "server.runSyncPreset"].contains(id) || !commands.isEmpty {
                         paths.insert(parents.joined(separator: " › "))
                     }
                     for command in commands { add(command, parents) }

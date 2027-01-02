@@ -108,6 +108,8 @@ extension VFSError {
             text("transfer.reason.attributesNotSet", "The date or the permissions of the file could not be set.")
         case ("EngineService", 1): text("transfer.reason.queueNotOpen", "The transfer queue is not open.")
         case ("EngineService", 2): text("transfer.reason.jobGone", "The transfer is no longer in the queue.")
+        case ("EngineService", 3):
+            text("transfer.reason.comparisonGone", "The comparison is no longer there. Compare the folders again.")
         case ("POSIX", Int(EBUSY)): text("transfer.reason.busy", "The item is in use.")
         default: generalReason
         }
@@ -148,6 +150,19 @@ public enum TransferWarningText {
             text(
                 "transfer.warning.keptTemporaryName",
                 "Look for the item in its folder under a temporary name that begins with .cfm-rename-.")
+        // `SkipReason`, of the items of a sync.
+        case "changedSinceComparison":
+            text(
+                "transfer.warning.changedSinceComparison",
+                "Skipped because the item has changed since the folders were compared.")
+        case "excludedItemAppeared":
+            text(
+                "transfer.warning.excludedItemAppeared",
+                "Skipped because the folder now contains an item that the sync leaves alone.")
+        case "overrideRefused":
+            text(
+                "transfer.warning.overrideRefused",
+                "Skipped because the chosen action is not possible, or could lose something.")
         default: nil
         }
     }

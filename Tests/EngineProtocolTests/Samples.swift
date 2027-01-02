@@ -219,7 +219,7 @@ enum Samples {
     private static let job = Job(
         id: id, spec: jobSpec(operations[0]), priorityClass: .user, queuePosition: 1, groupID: otherID, state: .paused,
         pauseReason: .user, counters: counters, createdAt: date, startedAt: date, finishedAt: date,
-        summary: summary, revision: 42)
+        summary: summary, revision: 42, syncFolders: [location, connectionLocation])
     private static let jobItem = JobItem(
         id: 7, jobID: id, kind: .file, action: .copy, source: location, destination: connectionLocation, size: 10,
         bytesDone: 5, state: .needsDecision, lastError: .other(domain: "ftp", code: 550, message: "failed"),

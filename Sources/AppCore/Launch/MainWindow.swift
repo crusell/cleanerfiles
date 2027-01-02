@@ -219,6 +219,16 @@ public final class MainWindows {
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
+    /// The open sync windows. nil without an engine.
+    public private(set) lazy var sync: SyncSessions? = transfers.map { transfers in
+        SyncSessions(
+            transfers: transfers, remote: remote, fileSystem: services.fileSystem,
+            mainWindows: { [weak self] in
+                self?.prompts?.openWindows.filter { self?.windows[$0]?.window != nil } ?? []
+            })
+    }
+    /// Shows the window of a session that has just begun.
+    public var onOpenSync: ((SyncSessionID) -> Void)?
     /// The model of the Connections window. nil where nothing connects.
     public private(set) lazy var connections: ConnectionsModel? = coordinator.map { coordinator in
         ConnectionsModel(
@@ -292,10 +302,26 @@ public final class MainWindows {
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }
         window.model.folderSizes = folderSizes
+        if sync != nil {
+            window.model.onSync = { [weak self, weak model = window.model] in self?.sync($0, from: model) }
+        }
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window
+    }
+
+    private func sync(_ preset: SyncPresetID?, from window: WindowModel?) {
+        guard let sync, let window else { return }
+        let session =
+            if let preset {
+                sync.begin(preset: preset, from: window.id)
+            } else {
+                sync.begin(
+                    left: window.panes.first.currentTab.location, right: window.panes.second.currentTab.location,
+                    from: window.id)
+            }
+        if let session { onOpenSync?(session) }
     }
 
     private func opened(_ window: MainWindow) {

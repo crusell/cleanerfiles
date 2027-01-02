@@ -11,14 +11,15 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     /// Only SwiftUI can open a window, and the app delegate has no environment.
-    private func connectNewWindow() {
+    private func connectWindows() {
         windows.onNewWindow = { [openWindow, weak windows] in
             if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
         }
+        windows.onOpenSync = { [openWindow] in openWindow(id: SyncWindow.sceneID, value: $0) }
     }
 
     var body: some Commands {
-        let _ = connectNewWindow()
+        let _ = connectWindows()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.
@@ -109,6 +110,10 @@ struct MenuItems: View {
         // A favourite server is named by its connection.
         if case .connect(let id) = command, let connection = window?.remote?.connection(id) {
             return VisibleName.isolated(connection.name)
+        }
+        // And a preset by its name.
+        if case .runSyncPreset(let id) = command, let preset = window?.remote?.syncPreset(id) {
+            return VisibleName.isolated(preset.name)
         }
         guard command == .trashOrDelete else { return command.title }
         let tab = window.map { $0.pane($0.activePane).currentTab }

@@ -47,13 +47,16 @@ public struct LibraryContents: Equatable, Sendable {
     public var connections: [ConnectionSpec]
     public var groups: [ConnectionGroup]
     public var favourites: [FavouriteFolder]
+    public var syncPresets: [SyncPreset]
 
     public init(
-        connections: [ConnectionSpec] = [], groups: [ConnectionGroup] = [], favourites: [FavouriteFolder] = []
+        connections: [ConnectionSpec] = [], groups: [ConnectionGroup] = [], favourites: [FavouriteFolder] = [],
+        syncPresets: [SyncPreset] = []
     ) {
         self.connections = connections
         self.groups = groups
         self.favourites = favourites
+        self.syncPresets = syncPresets
     }
 
     /// Sorted by `sortIndex`, ties by array position.
@@ -71,8 +74,14 @@ public struct LibraryContents: Equatable, Sendable {
         favourites.positions(by: \.sortIndex) { _ in true }.map { favourites[$0] }
     }
 
+    /// Sorted by `sortIndex`, ties by array position.
+    public var sortedSyncPresets: [SyncPreset] {
+        syncPresets.positions(by: \.sortIndex) { _ in true }.map { syncPresets[$0] }
+    }
+
     /// The one place that repairs references and order. A connection of an unknown group becomes the last ungrouped
-    /// one, a favourite on an unknown connection is dropped, and everything is renumbered.
+    /// one, a favourite on an unknown connection is dropped, and everything is renumbered. A sync preset on an unknown
+    /// connection stays: the sync window says so.
     package mutating func normalise() {
         let groupIDs = Set(groups.map(\.id))
         let orphans = connections.positions(by: \.sortIndex) { $0.groupID.map { !groupIDs.contains($0) } ?? false }
@@ -94,6 +103,7 @@ public struct LibraryContents: Equatable, Sendable {
         }
         groups.renumber(\.sortIndex)
         favourites.renumber(\.sortIndex)
+        syncPresets.renumber(\.sortIndex)
     }
 }
 

@@ -69,11 +69,13 @@ public struct Job: Codable, Sendable, Equatable {
     /// process lives, and starts again with a new process. A `JobStateChange` is older than a listed job, or already
     /// contained in it, if `change.revision <= job.revision`.
     public var revision: UInt64
+    /// Only of a sync: its two folders, left and right. nil from an engine that does not send them.
+    public var syncFolders: [Location]?
 
     public init(
         id: JobID, spec: JobSpec, priorityClass: JobPriorityClass, queuePosition: Int, groupID: UUID?,
         state: JobState, pauseReason: JobPauseReason?, counters: JobCounters, createdAt: Date, startedAt: Date?,
-        finishedAt: Date?, summary: JobSummary?, revision: UInt64 = 0
+        finishedAt: Date?, summary: JobSummary?, revision: UInt64 = 0, syncFolders: [Location]? = nil
     ) {
         self.id = id
         self.spec = spec
@@ -88,6 +90,7 @@ public struct Job: Codable, Sendable, Equatable {
         self.finishedAt = finishedAt
         self.summary = summary
         self.revision = revision
+        self.syncFolders = syncFolders
     }
 }
 

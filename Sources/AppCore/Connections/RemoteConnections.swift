@@ -9,12 +9,14 @@ import VFS
 @MainActor @Observable public final class RemoteConnections {
     /// As in the library, in the order of the Connections window. Empty until that has been read.
     public private(set) var saved: [ConnectionSpec] = []
+    /// The saved folder syncs, in their order. Empty until the library has been read.
+    public private(set) var syncPresets: [SyncPreset] = []
     /// Or it cannot be read.
     public private(set) var hasReadLibrary = false
     public let coordinator: PromptCoordinator
     public var states: ConnectionStates { coordinator.connections }
 
-    @ObservationIgnored private let library: Task<ConnectionLibrary?, Never>
+    @ObservationIgnored let library: Task<ConnectionLibrary?, Never>
     @ObservationIgnored private let log = Log(.appCore)
     @ObservationIgnored private var following: Task<Void, Never>?
 
@@ -32,6 +34,7 @@ import VFS
             }
             for await contents in changes {
                 self?.saved = contents.connectionsInOrder
+                self?.syncPresets = contents.sortedSyncPresets
                 self?.hasReadLibrary = true
             }
         }
@@ -60,8 +63,9 @@ import VFS
     /// called, in the same turn. Returns when connected. `isSaved` false: no pin, and nothing offers to remember.
     ///
     /// A saved connection is connected as it is stored now, and as an ad-hoc one if it has gone from the library.
+    /// Without a window it connects in the background.
     func connect(
-        _ spec: ConnectionSpec, isSaved: Bool, in window: WindowID, onBegin: @MainActor () -> Void
+        _ spec: ConnectionSpec, isSaved: Bool, in window: WindowID?, onBegin: @MainActor () -> Void
     ) async throws {
         await endStop()
         let stored = isSaved ? await stored(spec.id) : nil
@@ -69,7 +73,8 @@ import VFS
         // Immediate, so that the state is there before `onBegin`.
         let request = Task.immediate { [coordinator] in
             try await coordinator.connect(
-                stored?.spec ?? spec, isSaved: stored != nil, certificatePin: stored?.pin, origin: .window(window))
+                stored?.spec ?? spec, isSaved: stored != nil, certificatePin: stored?.pin,
+                origin: window.map { .window($0) } ?? .background)
         }
         onBegin()
         try await withTaskCancellationHandler {
@@ -135,7 +140,7 @@ import VFS
     }
 
     /// The saved connection and its pin as they are now.
-    private func stored(_ id: ConnectionID) async -> (spec: ConnectionSpec, pin: Data?)? {
+    func stored(_ id: ConnectionID) async -> (spec: ConnectionSpec, pin: Data?)? {
         guard let library = await library.value,
             let spec = await library.contents.connections.first(where: { $0.id == id })
         else { return nil }

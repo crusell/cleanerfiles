@@ -139,7 +139,7 @@ package struct TransferJob: Sendable, Equatable {
         job = Job(
             id: id, spec: spec, priorityClass: spec.priorityClass, queuePosition: queuePosition, groupID: groupID,
             state: .queued, pauseReason: nil, counters: counters, createdAt: createdAt, startedAt: nil,
-            finishedAt: nil, summary: nil)
+            finishedAt: nil, summary: nil, syncFolders: Self.folders(of: sync))
         rememberedChoices = [:]
         self.sync = sync
     }
@@ -156,7 +156,11 @@ package struct TransferJob: Sendable, Equatable {
         self.rememberedChoices = rememberedChoices
         self.expansionFailure = expansionFailure
         self.sync = sync
+        // The journal has them in the spec of the sync only.
+        self.job.syncFolders = Self.folders(of: sync)
     }
+
+    private static func folders(of sync: SyncSpec?) -> [Location]? { sync.map { [$0.left, $0.right] } }
 
     /// `pauseReason` is used only for a move to `paused`, and `summary` only for a move to a terminal state.
     package mutating func move(

@@ -132,6 +132,18 @@ struct Unit_Engine_Messages {
         }
     }
 
+    @Test func aJobFromAnEngineThatSendsNoSyncFoldersStillDecodes() throws {
+        var job = try #require(
+            Samples.replies.lazy.compactMap { if case .jobs(let jobs) = $0 { jobs.first } else { nil } }.first)
+        #expect(job.syncFolders?.count == 2)
+        let data = try JSONEncoder().encode(job)
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object.removeValue(forKey: "syncFolders") != nil)
+        let decoded = try JSONDecoder().decode(Job.self, from: JSONSerialization.data(withJSONObject: object))
+        job.syncFolders = nil
+        #expect(decoded == job)
+    }
+
     /// The check before a sync compares the folder with these.
     @Test func theContentsOfAFolderRoundTrip() throws {
         let page = try #require(

@@ -322,6 +322,21 @@ struct Unit_Transfer_Journal {
         }
     }
 
+    @Test func aSyncJobIsReadBackWithItsFolders() throws {
+        try withDirectory { directory in
+            let right = Location(fileSystem: .connection(UUID()), path: try VFSPath.root.appending("r"))
+            let left = try location("a")
+            let job = TransferJob(
+                id: JobID(), spec: JobSpec(operation: .syncExecution(plan: SyncPlanID(), overrides: [])),
+                queuePosition: 1, groupID: nil, createdAt: date(1), sync: SyncSpec(left: left, right: right))
+            try open(directory).add(job)
+            let read = try #require(try open(directory).jobs().first)
+            #expect(read.job.syncFolders == [left, right])
+            #expect(read.job == job.job)
+            #expect(read == job)
+        }
+    }
+
     @Test func savingAJobAgainKeepsWhatChanged() throws {
         try withDirectory { directory in
             let journal = try open(directory)

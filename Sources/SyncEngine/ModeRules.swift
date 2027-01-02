@@ -1,15 +1,6 @@
 import EngineProtocol
 import VFS
 
-/// The codes of `SyncPlanEntry.reason`; the UI turns them into text.
-package enum PlanReason: String, Sendable, CaseIterable {
-    case destinationNewer  // skipped by one-way
-    case destinationWasNewer  // overwritten by Mirror
-    case orderUnclear  // conflict; Mirror copies
-    case containsExcluded, nameEncoding
-    case linksUnsupported, linkTargetUnknown, notCopyable
-}
-
 /// What a mode does with a difference (transfers.md sections 18.1, 18.3 step 7 and 18.5).
 struct ModeRules: Sendable {
     enum Side: Sendable { case left, right }
@@ -120,63 +111,4 @@ struct ModeRules: Sendable {
 extension SyncSpec {
     /// The side that is written to; nil for two-way.
     var destination: ModeRules.Side? { mode == .twoWay ? nil : direction == .leftToRight ? .right : .left }
-}
-
-extension SyncPlan.Counts {
-    static func counting(_ entries: [SyncPlanEntry]) -> SyncPlan.Counts {
-        var counts = SyncPlan.Counts()
-        for entry in entries { counts.add(entry) }
-        return counts
-    }
-
-    private mutating func add(_ entry: SyncPlanEntry) {
-        if entry.difference == .identical {
-            identical += 1
-        } else if entry.difference == .unreadable {
-            error += 1
-        } else if entry.isConflict {
-            conflict += 1
-        }
-        let source: Entry?
-        let destination: Entry?
-        switch entry.action {
-        case .skip:
-            return
-        case .deleteLeft:
-            delete = Self.items(delete, with: entry.left, in: entry)
-            return
-        case .deleteRight:
-            delete = Self.items(delete, with: entry.right, in: entry)
-            return
-        case .copyToRight:
-            (source, destination) = (entry.left, entry.right)
-        case .copyToLeft:
-            (source, destination) = (entry.right, entry.left)
-        }
-        if entry.difference == .typeMismatch {
-            delete = Self.items(delete, with: destination, in: entry)
-            copy = Self.items(copy, with: source, in: entry)
-        } else if destination == nil {
-            copy = Self.items(copy, with: source, in: entry)
-        } else {
-            update += 1
-        }
-        let bytes: UInt64 =
-            switch source?.kind {
-            case .file: source?.size ?? 0
-            case .directory: entry.contents?.bytes ?? 0
-            default: 0
-            }
-        // A server can send any size.
-        let (sum, isTooMuch) = bytesToCopy.addingReportingOverflow(bytes)
-        bytesToCopy = isTooMuch ? .max : sum
-    }
-
-    /// `count`, the item, and what is in it if it is a directory.
-    private static func items(_ count: Int, with item: Entry?, in entry: SyncPlanEntry) -> Int {
-        let inside = item?.kind == .directory ? entry.contents?.items ?? 0 : 0
-        let (first, isTooMuch) = count.addingReportingOverflow(1)
-        let (sum, isStillTooMuch) = first.addingReportingOverflow(inside)
-        return isTooMuch || isStillTooMuch ? .max : sum
-    }
 }

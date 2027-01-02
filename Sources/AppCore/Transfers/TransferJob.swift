@@ -38,7 +38,7 @@ public struct TransferJob: Identifiable, Equatable, Sendable {
     public var needsDecision: Bool { job.counters.pendingDecisions > 0 && !job.state.isTerminal }
 
     /// Whether a source, target or destination is at or below this folder. What is in an archive is where the archive
-    /// is. The plan of a sync does not say where its files are.
+    /// is. A sync uses its two folders.
     public func uses(_ folder: Location) -> Bool {
         switch job.spec.operation {
         case .copy(let sources, let destination), .move(let sources, let destination):
@@ -49,7 +49,7 @@ public struct TransferJob: Identifiable, Equatable, Sendable {
             .fetchToCache(let location, _), .uploadEditedFile(_, let location, _, _):
             location.isWithin(folder)
         case .createSymlink(let links): links.contains { $0.at.isWithin(folder) }
-        case .syncExecution: false
+        case .syncExecution: job.syncFolders?.contains { $0.isWithin(folder) } ?? false
         }
     }
 

@@ -1,7 +1,8 @@
 import Foundation
 import VFS
 
-/// The one owner of the saved data: connections.json, favourites.json and trust.json. Every method is synchronous
+/// The one owner of the saved data: connections.json, favourites.json, sync-presets.json
+/// and trust.json. Every method is synchronous
 /// inside the actor, so no other change can come between a change and its write.
 public actor ConnectionLibrary {
     /// ~/Library/Application Support/org.crusell.cleanerfiles/Store. Computing it creates nothing.
@@ -11,15 +12,19 @@ public actor ConnectionLibrary {
     }
 
     public private(set) var contents: LibraryContents
+    /// Why presets cannot be kept: their file is damaged or from a newer version, and stays as it is. nil when all is well.
+    public private(set) var syncPresetsProblem: StoreFileError?
     private var trust: [ConnectionTrust]
     private var continuations: [UUID: AsyncStream<LibraryContents>.Continuation] = [:]
     private let home: String
     private let connectionsFile: StoreFile<ConnectionsFile>
     private let favouritesFile: StoreFile<[FavouriteFolder]>
     private let trustFile: StoreFile<[ConnectionTrust]>
+    private let syncPresetsFile: StoreFile<[SyncPreset]>
 
-    /// Loads connections.json, favourites.json and trust.json. Missing files mean empty, or the default favourites;
+    /// Loads connections.json, favourites.json, sync-presets.json and trust.json. Missing files mean empty, or the default favourites;
     /// nothing is created. Throws, and overwrites nothing, only if a file cannot be read, is damaged or is newer. Records are NOT validated here.
+    /// A damaged or newer sync-presets.json does not throw: see `syncPresetsProblem`.
     public init(directory: URL, defaultFavourites: [FavouriteFolder] = []) throws {
         try self.init(
             directory: directory, defaultFavourites: defaultFavourites, home: NSHomeDirectory(), beforeRename: {})
@@ -35,11 +40,18 @@ public actor ConnectionLibrary {
         favouritesFile = StoreFile(
             url: directory.appendingPathComponent("favourites.json"), beforeRename: beforeRename)
         trustFile = StoreFile(url: directory.appendingPathComponent("trust.json"), beforeRename: beforeRename)
+        syncPresetsFile = StoreFile(
+            url: directory.appendingPathComponent("sync-presets.json"), beforeRename: beforeRename)
 
         let stored = try connectionsFile.load()
         var loaded = LibraryContents(
             connections: stored?.connections ?? [], groups: stored?.groups ?? [],
             favourites: try favouritesFile.load() ?? defaultFavourites)
+        do {
+            loaded.syncPresets = try syncPresetsFile.load() ?? []
+        } catch let problem as StoreFileError {
+            syncPresetsProblem = problem
+        }
         loaded.normalise()
         contents = loaded
         let known = Set(loaded.connections.map(\.id))
@@ -109,8 +121,12 @@ public actor ConnectionLibrary {
                 trust = kept
                 try? trustFile.save(kept)
             }
-        } else {
+        } else if new.favourites != contents.favourites {
             try favouritesFile.save(new.favourites)
+        }
+        // Only `save` and `deleteSyncPreset` change them, and nothing else with them.
+        if new.syncPresets != contents.syncPresets {
+            try syncPresetsFile.save(new.syncPresets)
         }
 
         contents = new
@@ -332,7 +348,7 @@ extension Array {
 
 extension Array where Element: Identifiable {
     /// Replaces the element with the same identity in its place in the order, or adds this one last.
-    fileprivate mutating func upsert(_ element: Element, by key: WritableKeyPath<Element, Int>) {
+    mutating func upsert(_ element: Element, by key: WritableKeyPath<Element, Int>) {
         var element = element
         if let position = firstIndex(where: { $0.id == element.id }) {
             element[keyPath: key] = self[position][keyPath: key]
