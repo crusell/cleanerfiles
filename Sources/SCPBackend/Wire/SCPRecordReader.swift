@@ -10,6 +10,8 @@ final class SCPRecordReader {
     static let maximumNoise = 64 << 10
     /// Of a record or an error text, without its first byte and the newline.
     static let maximumLine = 8 << 10
+    /// What one write hands over, so that the limit counts from the last piece that the server took.
+    private static let pieceSize = 64 << 10
 
     /// What went wrong where only the exit status and standard error can say why.
     private enum Interruption: Error {
@@ -25,9 +27,12 @@ final class SCPRecordReader {
     /// Read from the channel and not used yet.
     private var buffer = Data()
     private(set) var isClosed = false
+    /// For each wait for the server.
+    var limit: Duration
 
-    init(_ channel: any SSHChannel, path: VFSPath, startMarker: Data) {
+    init(_ channel: any SSHChannel, path: VFSPath, startMarker: Data, limit: Duration) {
         self.channel = channel
+        self.limit = limit
         self.path = path
         self.startMarker = startMarker
     }
@@ -108,7 +113,8 @@ final class SCPRecordReader {
 
     /// Returns false at the end of the output.
     private nonisolated(nonsending) func fill(_ count: Int = 64 << 10) async throws -> Bool {
-        guard let data = try await channel.read(upTo: count) else { return false }
+        let data = try await within(limit) { [channel] in try await channel.read(upTo: count) }
+        guard let data else { return false }
         if buffer.isEmpty { buffer = data } else { buffer.append(data) }
         return true
     }
@@ -117,7 +123,12 @@ final class SCPRecordReader {
 
     nonisolated(nonsending) func write(_ data: Data) async throws {
         do {
-            try await channel.write(data)
+            var rest = data[...]
+            while !rest.isEmpty {
+                let piece = rest.prefix(Self.pieceSize)
+                try await within(limit) { [channel] in try await channel.write(piece) }
+                rest = rest.dropFirst(piece.count)
+            }
         } catch let loss as VFSError where isLoss(loss) {
             // scp may have said why before it ended.
             do {

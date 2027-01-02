@@ -17,9 +17,9 @@ package final class SCPFileSystem: FileSystem {
     /// Runs the probe on `provider`. Throws `unsupported` for a server without a POSIX shell or without `scp`.
     package static func open(
         id: FileSystemID, on provider: any SSHChannelProvider, log: Log = Log(.scpBackend),
-        now: @escaping @Sendable () -> Date = { Date() }
+        limits: SCPTimeLimits = SCPTimeLimits(), now: @escaping @Sendable () -> Date = { Date() }
     ) async throws -> SCPFileSystem {
-        let runner = CommandRunner(provider: provider)
+        let runner = CommandRunner(provider: provider, limits: limits)
         var output = Data()
         let ending = try await runner.stream(ShellCommand.probe(), path: .root) { bytes in
             // `ServerProbe` refuses what is longer; more is not kept.
@@ -100,7 +100,9 @@ package final class SCPFileSystem: FileSystem {
             }
         }
         let listing = try ShellCommand.list(directory, as: variant)
-        let ending = try await runner.stream(listing, path: directory) { add(try parser.parse($0)) }
+        let ending = try await runner.stream(listing, path: directory, limit: runner.limits.dataStall) {
+            add(try parser.parse($0))
+        }
         // `ls` also ends with 1 after a good listing that lacks an entry which vanished or cannot be read. A folder that
         // it could not read at all has no line that parses, not even its own (protocols.md section 5.5).
         if ending.status == 1, ending.hasEnded, parser.parsedLines > 0 {
@@ -113,7 +115,9 @@ package final class SCPFileSystem: FileSystem {
         var unsafeNames = parser.unsafeNames
         if var recovery {
             let again = try ShellCommand.recoverNames(in: directory)
-            let ending = try await runner.stream(again, path: directory) { try recovery.parse($0) }
+            let ending = try await runner.stream(again, path: directory, limit: runner.limits.dataStall) {
+                try recovery.parse($0)
+            }
             let result = recovery.finish(succeeded: ending.status == 0 && ending.hasEnded)
             add(result.entries.filter { !names.contains($0.name) })
             unsafeNames += result.unsafeNames
@@ -165,7 +169,8 @@ package final class SCPFileSystem: FileSystem {
         guard offset == 0 else { throw VFSError.unsupported(operation: "resume") }
         let command = try ShellCommand.download(path)
         let channel = try await runner.provider.openExec(Array(command.bytes))
-        return try await SCPDownload.start(path, on: channel, startMarker: command.startMarker)
+        return try await SCPDownload.start(
+            path, on: channel, startMarker: command.startMarker, limits: runner.limits)
     }
 
     package func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
@@ -174,7 +179,8 @@ package final class SCPFileSystem: FileSystem {
         let command = try ShellCommand.upload(
             to: path, overwrite: options.mode != .create, settingPermissions: options.permissions != nil)
         let channel = try await runner.provider.openExec(Array(command.bytes))
-        let upload = try await SCPUpload.start(header, to: path, on: channel, startMarker: command.startMarker)
+        let upload = try await SCPUpload.start(
+            header, to: path, on: channel, startMarker: command.startMarker, limits: runner.limits)
         return SCPFileSink(upload: upload, path: path, fileSystem: self)
     }
 
@@ -189,21 +195,25 @@ package final class SCPFileSystem: FileSystem {
         _ = try await runner.run(ShellCommand.remove(path), path: path, name: "rm")
     }
 
-    /// Whether what an aborted upload left is gone. The engine calls `abort()` in the task that it has cancelled, so the
-    /// removal runs in a task of its own, and a connection that no longer answers holds it for at most `limit`.
-    func removeLeftover(_ path: VFSPath, within limit: Duration = .seconds(10)) async -> Bool {
-        await Task.detached {
-            await withTaskGroup(of: Bool?.self) { group in
-                group.addTask { (try? await self.remove(path)) != nil }
-                group.addTask {
-                    try? await Task.sleep(for: limit)
-                    return nil
-                }
-                let first = await group.next() ?? nil
-                group.cancelAll()
-                return first ?? false
+    /// Removes what an aborted upload left, in a task of its own, because the engine calls `abort()` in the task that it
+    /// has cancelled. Waits for the end of it, but not for long once the caller is cancelled: then the removal goes on,
+    /// until its own limits end it. After a failure the engine tries again, and must find it done.
+    func removeLeftover(_ path: VFSPath) async {
+        let removal = Task { try? await self.remove(path) }
+        let (ends, end) = AsyncStream.makeStream(of: Never.self)
+        Task {
+            await removal.value
+            end.finish()
+        }
+        await withTaskCancellationHandler {
+            // In a task that is not cancelled, because there the loop would end at once.
+            await Task { for await _ in ends {} }.value
+        } onCancel: { [limit = runner.limits.abort] in
+            Task {
+                try? await SuspendingClock().sleep(for: limit)
+                end.finish()
             }
-        }.value
+        }
     }
 
     package func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
@@ -213,7 +223,8 @@ package final class SCPFileSystem: FileSystem {
             return
         }
         do {
-            _ = try await runner.run(ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv")
+            _ = try await runner.run(
+                ShellCommand.rename(from, to: to, overwrite: overwrite), path: from, name: "mv", isSlow: true)
         } catch VFSError.alreadyExists {
             // As SFTP and FTP say it: the target is in the way.
             throw VFSError.alreadyExists(to)
@@ -286,6 +297,6 @@ private final class SCPFileSink: ByteSink {
     /// What is left after a lost connection stays.
     func abort() async {
         await upload.abort()
-        _ = await fileSystem.removeLeftover(path)
+        await fileSystem.removeLeftover(path)
     }
 }

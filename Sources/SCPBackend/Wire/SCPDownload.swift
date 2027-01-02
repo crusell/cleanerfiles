@@ -17,9 +17,9 @@ package actor SCPDownload: ByteSource {
 
     /// Returns when the server has announced the file. Owns the channel from the call on: any failure has closed it.
     package static func start(
-        _ path: VFSPath, on channel: any SSHChannel, startMarker: Data
+        _ path: VFSPath, on channel: any SSHChannel, startMarker: Data, limits: SCPTimeLimits = SCPTimeLimits()
     ) async throws -> SCPDownload {
-        let scp = SCPRecordReader(channel, path: path, startMarker: startMarker)
+        let scp = SCPRecordReader(channel, path: path, startMarker: startMarker, limit: limits.reply)
         do {
             try await scp.skipToMarker()
             try await scp.write(success)
@@ -34,6 +34,7 @@ package actor SCPDownload: ByteSource {
             guard type == UInt8(ascii: "C") else { throw scp.unexpected("scp sent no valid file record") }
             let (permissions, size) = try file(await scp.line())
             try await scp.write(success)
+            scp.limit = limits.dataStall
             return SCPDownload(scp, size: size, permissions: permissions, modified: modified)
         } catch {
             throw await scp.failure(error)

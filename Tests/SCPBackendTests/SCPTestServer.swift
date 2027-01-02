@@ -97,8 +97,8 @@ final class SCPTestConnection: Sendable {
     }
 
     /// A session of its own on this connection, with its own probe.
-    func openFileSystem(id: FileSystemID) async throws -> SCPFileSystem {
-        try await SCPFileSystem.open(id: id, on: transport)
+    func openFileSystem(id: FileSystemID, limits: SCPTimeLimits = SCPTimeLimits()) async throws -> SCPFileSystem {
+        try await SCPFileSystem.open(id: id, on: transport, limits: limits)
     }
 
     /// Ends ssh, checks that no socket is left, and removes the temporary folder.
@@ -113,11 +113,11 @@ final class SCPTestConnection: Sendable {
 /// Opens a connection and one file system, runs body and closes both, also when body throws.
 func withSCPFileSystem(
     on server: TestServer, as user: SCPTestUser = .main, id: FileSystemID = .connection(UUID()),
-    _ body: (SCPFileSystem) async throws -> Void
+    limits: SCPTimeLimits = SCPTimeLimits(), _ body: (SCPFileSystem) async throws -> Void
 ) async throws {
     let connection = try await SCPTestConnection.open(to: server, as: user)
     try await withCleanup {
-        try await body(try await connection.openFileSystem(id: id))
+        try await body(try await connection.openFileSystem(id: id, limits: limits))
     } cleanup: {
         try await connection.close()
     }

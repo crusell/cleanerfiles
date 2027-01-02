@@ -23,14 +23,16 @@ package struct SCPUploadHeader: Equatable, Sendable {
 /// One file for `scp -t` (protocols.md section 5.4).
 package actor SCPUpload: ByteSink {
     private let scp: SCPRecordReader
+    private let limits: SCPTimeLimits
     private var remaining: UInt64
     private var isWriting = false
 
     /// Returns when the server has accepted the header. Owns the channel from the call on: any failure has closed it.
     package static func start(
-        _ header: SCPUploadHeader, to path: VFSPath, on channel: any SSHChannel, startMarker: Data
+        _ header: SCPUploadHeader, to path: VFSPath, on channel: any SSHChannel, startMarker: Data,
+        limits: SCPTimeLimits = SCPTimeLimits()
     ) async throws -> SCPUpload {
-        let scp = SCPRecordReader(channel, path: path, startMarker: startMarker)
+        let scp = SCPRecordReader(channel, path: path, startMarker: startMarker, limit: limits.reply)
         do {
             try await scp.skipToMarker()
             try await scp.success()
@@ -42,14 +44,16 @@ package actor SCPUpload: ByteSink {
             // The server ignores the name, because the target is the path of a file.
             try await scp.write(Data("C\(mode) \(header.size) f\n".utf8))
             try await scp.success()
-            return SCPUpload(scp, size: header.size)
+            scp.limit = limits.dataStall
+            return SCPUpload(scp, size: header.size, limits: limits)
         } catch {
             throw await scp.failure(error)
         }
     }
 
-    private init(_ scp: sending SCPRecordReader, size: UInt64) {
+    private init(_ scp: sending SCPRecordReader, size: UInt64, limits: SCPTimeLimits) {
         self.scp = scp
+        self.limits = limits
         remaining = size
     }
 
@@ -72,6 +76,7 @@ package actor SCPUpload: ByteSink {
         do {
             guard remaining == 0 else { throw SCPFailure.misuse("Fewer bytes than announced") }
             try await scp.write(success)
+            scp.limit = limits.slowReply
             try await scp.success()
         } catch {
             throw await scp.failure(error)
