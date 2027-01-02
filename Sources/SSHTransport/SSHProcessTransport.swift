@@ -53,6 +53,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
     private let connection: ConnectionID
     private let peerCheck: AskpassPeerCheck
     private let loginTimeLimit: Duration
+    private let keepAliveInterval: Duration
     private var state = State.idle
     /// The master of the attempt that runs.
     private var loginMaster: ChildProcess?
@@ -71,12 +72,13 @@ public actor SSHProcessTransport: SSHChannelProvider {
     /// a question waits for the user. An attempt that follows a decision about a host key has the full time again.
     package init(
         settings: SSHTransportSettings, connection: ConnectionID, peerCheck: AskpassPeerCheck,
-        loginTimeLimit: Duration = .seconds(50)
+        loginTimeLimit: Duration = .seconds(50), keepAliveInterval: Duration = .seconds(30)
     ) {
         self.settings = settings
         self.connection = connection
         self.peerCheck = peerCheck
         self.loginTimeLimit = loginTimeLimit
+        self.keepAliveInterval = keepAliveInterval
     }
 
     deinit {
@@ -136,7 +138,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
     }
 
     /// As `openSubsystem(_:)`.
-    public func openExec(_ command: String) async throws -> any SSHChannel {
+    public func openExec(_ command: [UInt8]) async throws -> any SSHChannel {
         let connection = try current()
         return try connection.open(try connection.invocation.exec(command))
     }
@@ -198,7 +200,8 @@ public actor SSHProcessTransport: SSHChannelProvider {
             do throws(VFSError) {
                 let configFile = try invocation.configFile(
                     knownHostsFile: settings.knownHosts.path,
-                    scratchKnownHostsFile: try await hostKeys.prepareAttempt())
+                    scratchKnownHostsFile: try await hostKeys.prepareAttempt(),
+                    keepAliveInterval: keepAliveInterval)
                 try configFile.write(to: paths.configFile)
                 // Once, because a later attempt differs in the scratch file only.
                 let resolved: SSHResolution
@@ -364,6 +367,10 @@ final class SSHConnection: Sendable {
     var isEnding: Bool { state.withLock { $0.isEnding } }
 
     fileprivate func open(_ arguments: [String]) throws(VFSError) -> SSHProcessChannel {
+        try open(arguments.map { Array($0.utf8) })
+    }
+
+    fileprivate func open(_ arguments: [[UInt8]]) throws(VFSError) -> SSHProcessChannel {
         let client = try ChildProcess(arguments, environment: environment)
         state.withLock { $0.clients[client.pid] = client }
         Task {

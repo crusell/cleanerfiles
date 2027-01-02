@@ -9,6 +9,9 @@ package struct Lane: Hashable, Sendable {
     package var counterpart: FileSystemID?
     /// For the operations on single entries, which take no transfer slot (transfers.md section 6.7).
     package var usesBrowseSession: Bool
+    /// Files that are copied from one place of a connection to another. Where that does one thing at a time, a run
+    /// takes two transfer slots (transfers.md section 4.1).
+    package var copiesWithin: Bool
 
     package init(_ item: TransferItem) {
         source = item.item.source?.fileSystem
@@ -18,6 +21,12 @@ package struct Lane: Hashable, Sendable {
             switch item.item.action {
             case .rename, .makeDirectory, .createFile, .createSymlink, .setAttributes: true
             case .copy, .moveByRename, .removeSource, .delete, .trash: false
+            }
+        copiesWithin =
+            if case .connection = source, source == destination {
+                item.item.action == .copy && item.item.kind == .file
+            } else {
+                false
             }
     }
 

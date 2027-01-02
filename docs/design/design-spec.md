@@ -309,7 +309,7 @@ The trailing accessory is a small view in the name cell (`NSTableCellView` subcl
 - Drag image: the dragged icons stacked, with the system count badge.
 - Drop on a folder row, crumb, tab or sidebar item: the target gets a 2 pt accent ring and a 14% accent fill (the standard `NSTableView` drop highlight); spring-loads after 0.6 s.
 - Drop between rows in a pane (into the current folder): 2 pt accent ring inset around the whole file view.
-- Default operation follows Finder: same volume or same server moves; different volume or server copies. ⌥ forces copy (green plus badge), ⌘ forces move, ⌃⌥ makes an alias or symlink (local only). The status bar of the target pane shows the pending action while dragging: `Copy 3 items to "assets" on web01`.
+- Default operation follows Finder: same volume or same server moves; different volume or server copies. ⌥ forces copy (green plus badge), ⌘ forces move, ⌃⌥ makes an alias or symlink (local only). The status bar of the target pane shows the pending action while dragging: `Copy 3 items to "assets" on web01`. For ⌘ over another volume it says `Items can’t be moved to another volume yet`.
 - Invalid target (read-only archive, no permission, S3 bucket list root): no highlight, the cursor shows the system "not allowed" badge, and the status bar says why.
 - Drops from other apps and from Finder are accepted everywhere a pane drop is. Drags to Finder and other apps from remote panes use file promises; a transfer row appears.
 - Use the pasteboard-writer delegate methods and gesture-based dragging, not `mouseDown` overrides.
@@ -338,7 +338,7 @@ Mockups: [03-pane-states.html](mockups/03-pane-states.html), views in [02-views-
 
 All modes share selection, drag and drop, context menu, type-to-select, rename, Quick Look and the states below.
 
-Context menu (same items as the File and Edit menus, in this order): Open, Open With ▸, Edit in External Editor (remote), Quick Look; Copy to Other Pane, Move to Other Pane; Rename, Compress or Extract, Duplicate; Copy, Copy Path, Copy URL (remote); Get Info, Tags…; Share…; Move to Trash (local) or Delete… (remote). On empty space: New Folder, New File, Paste, View options, Open Terminal Here.
+Context menu (same items as the File and Edit menus, in this order): Open, Open With ▸, Edit in External Editor (remote), Quick Look; Copy to Other Pane, Move to Other Pane; Rename, Rename Items…, Compress or Extract, Duplicate; Copy, Copy Path, Copy URL (remote); Get Info, Calculate Size, Tags…; Share…; Move to Trash (local) or Delete… (remote). On empty space: New Folder, New File, Paste, View options, Open Terminal Here.
 
 Search (⌘F) focuses the toolbar field and searches the active pane's folder recursively; results replace the listing with a "Searching 'x' in Folder" scope bar (banner slot) offering This Folder / Subfolders / This Mac (local) and a Done button. Filter in Pane (⌥⌘F) shows a small field in the banner slot that filters the current listing by name as you type; Esc clears and closes.
 
@@ -355,7 +355,7 @@ Every pane is always in exactly one of these states. Loading and error states ne
 | Refreshing | Reload of a visible listing | Existing rows stay. Status bar: spinner and "Updating…". | n/a |
 | Error (folder) | Listing failed: permission denied, not found, timeout | Centred: `exclamationmark.triangle`, title "Can't Open "name"", one sentence saying why in plain words, buttons Go Back and Try Again. Status bar carries the technical detail (for example "Permission denied (SFTP status 3)"). | Go Back (default), Try Again |
 | Reconnecting | Connection dropped, automatic retry running | Last listing stays, rows at 50% opacity, not editable. Orange banner: "Reconnecting to host… Attempt 2 of 5, next try in 4 s. Listing shown may be out of date." Badge: orange, "Reconnecting". | Retry Now, Disconnect |
-| Offline | Retries exhausted, or network unreachable | Cached listing at 50%. Red banner: "Connection lost. host is unreachable (reason). N transfers paused." Badge: red, "Offline". Reconnects automatically when the network returns. | Reconnect, Show Transfers |
+| Offline | Retries exhausted, or network unreachable | Cached listing at 50%. Red banner: "Connection lost. host is unreachable (reason). N transfers paused." Badge: red, "Offline". Reconnects automatically when the network returns. Without a cached listing, as after a first connect: the centred view of Disconnected under the banner. | Reconnect, Show Transfers |
 | Disconnected | User disconnected, or idle timeout | Centred: `server.rack`, "Not Connected", one line saying why, default button Connect, hint about ⌘K. Badge: hollow, "Disconnected". | Connect |
 | Access needed | macOS privacy protection blocks a local folder | Centred: `lock`, "Cleaner Needs Access to "Desktop"", explanation, button Open System Settings. | Open System Settings |
 | No results | Search or filter matched nothing | Centred: `magnifyingglass`, "No Results for "query"", scope line, link to widen the scope. | Widen scope |
@@ -374,9 +374,9 @@ Two entry points:
 
 ### 10.1 Connections window
 
-Left: searchable source list of saved connections, grouped (user-defined groups, collapsible, drag to reorder and regroup). Each row: protocol symbol, name, secondary line `PROTOCOL · user`, status mark. Footer buttons: add (+, with a protocol menu), more (duplicate, delete, export, import from `~/.ssh/config`). Right: the editor form for the selected connection. Changes save automatically on field commit (no Save button); ⌘Z undoes field edits. Double-click a row or press Return to connect in the active pane of the frontmost main window.
+Left: searchable source list of saved connections, grouped (user-defined groups, collapsible, drag to reorder and regroup). Each row: protocol symbol, name, secondary line `PROTOCOL · user`, status mark. Footer buttons: add (+, with a protocol menu), more (duplicate, delete, export, import from `~/.ssh/config`). Right: the editor form for the selected connection. Changes save automatically on field commit (no Save button); ⌘Z undoes field edits until another connection is selected. Double-click a row or press Return to connect in the active pane of the frontmost main window.
 
-Editor footer: **Test Connection** (leading), **Duplicate**, **Connect** (default, trailing). The test result appears as an inline banner above the footer: neutral with a green check on success ("Test succeeded. Connected in 0.4 s, server OpenSSH 9.9."), red with the reason and a detail link on failure. While testing, the button shows a spinner and reads "Testing…"; it can be cancelled.
+Editor footer: **Test Connection** (leading), **Duplicate**, **Connect** (default, trailing). The test result appears as an inline banner above the footer: neutral with a green check on success ("Connection succeeded." with "Connected in 0.4 s." below it; the server version is not shown), red with the reason and a detail link on failure. While testing, the button shows a spinner and reads "Testing…"; it can be cancelled.
 
 ### 10.2 Fields by protocol
 
@@ -400,7 +400,7 @@ Field rules: validation on commit, never while typing. An invalid field gets the
 |---|---|
 | Empty (no saved connections) | List shows a centred hint: "No Connections", "Add a server, or import hosts from ~/.ssh/config.", buttons Add Connection and Import…. The editor area is empty. |
 | Loading (testing or connecting) | Inline spinner in the footer button; the row's status mark pulses orange. The form stays editable; editing cancels the test. |
-| Error (test or connect failed) | Red inline banner with the reason in plain words and a "Show Details" link (raw server message, copyable). Field-specific failures also mark the field (wrong port, unknown host). |
+| Error (test or connect failed) | Red inline banner with the reason in plain words and a "Show Details" link (the name of the error case, selectable; never server text). Field-specific failures also mark the field (wrong port, unknown host). |
 | Offline (no network) | Neutral banner at the top of the list: "No network connection. Saved connections can be edited; connecting will resume when the network returns." Connect stays enabled and fails fast with the same message. |
 
 ## 11. Trust and credential prompts
@@ -419,7 +419,7 @@ States for 11.1 and 11.2: the sheet appears only once the server's key is known,
 
 ### 11.3 TLS certificate problems (FTPS, WebDAV, S3-compatible)
 
-Same pattern as 11.2 using the system certificate trust sheet (`SFCertificateTrustPanel`) where possible: shows the certificate, the reason (expired, name mismatch, untrusted issuer), default **Cancel**, secondary **Show Certificate**, and **Continue** only for self-signed or untrusted-issuer cases, never for a changed pinned certificate without the second confirmation.
+Same pattern as 11.2, in a sheet of the app: the request holds summaries only, so the system certificate trust sheet (`SFCertificateTrustPanel`) cannot be used. Shows the reason (untrusted issuer, name mismatch, expired or not yet valid), address and port, and the SHA-256, name, issuer and dates of validity of the server's certificate; names are quoted. Buttons: **Cancel** (default, Return and Esc), **Show Certificate** / **Hide Certificate** (the details of every certificate that the server sent, in the sheet) and **Continue** (no key equivalent) for each of these reasons, as security.md section 7.2 decides. A changed pinned certificate has its own title and a warning symbol, and **Continue…** opens a second step whose default is **Cancel**.
 
 ### 11.4 Credential prompts
 
@@ -470,9 +470,9 @@ Panel states: **empty** (centred: "No Transfers", "Copy files to the other pane 
 
 Reorder by drag to change priority within the Waiting rows. Concurrency per server is a setting (default 3).
 
-**Prepared section.** Transfers that the user has collected but not started (transfers.md section 5.1) stand above the queue, in a section headed "Prepared" with the number of items. It is hidden while it is empty. Items are grouped by operation and destination ("Copy to web01:/var/www"), each with name and source; a group's pop-up changes Copy to Move or back, and "Change Destination…" picks another folder. ⌫ removes the selected items without asking, because no file is touched. The section's header has the pop-up "If a file exists" (Ask, Skip, Replace, Replace if newer, Keep both), a Lists menu (Save as List…, the saved lists, Manage Lists…) and the default button **Go**. While items are prepared, the toolbar popover shows "N prepared" with Go.
+**Prepared section.** Transfers that the user has collected but not started (transfers.md section 5.1) stand above the queue, in a section headed "Prepared" with the number of items. It is hidden while it is empty. Items are grouped by operation and destination ("Copy to web01:/var/www"), each with name and source; a group's pop-up changes Copy to Move or back, and "Change Destination…" picks another folder. ⌫ removes the selected items without asking, because no file is touched. While the list has the focus, Move to Trash and Delete Immediately are disabled, so that ⌘⌫ does not act on the files in the pane. The section's header has the pop-up "If a file exists" (Ask, Skip, Replace, Replace if newer, Keep both), a Lists menu (Save as List…, the saved lists, Manage Lists…) and the prominent button **Go**. Return is not its key, because it belongs to the panes and to the table below. The list takes up to 120 pt, so that the queue stays visible in a panel of the default height, and scrolls. While items are prepared, the toolbar popover shows "N prepared" with Go.
 
-An item that cannot be started shows an orange "Not found" or "Connection was deleted" and stays when the rest starts. Manage Lists… is a small sheet with the saved lists: Rename and Delete.
+An item that cannot be started shows a warning sign and an orange "Not found" or "Connection was deleted" (also "Destination not found", "Items can’t be moved to another volume yet", "Another item here has this name", "Waits for another item here", or the reason of the engine) and stays when the rest starts. The same space above the queue has a banner when the file of the prepared items is damaged, cannot be read or cannot be saved; the toolbar item then has its dot. Manage Lists… is a small sheet with the saved lists, each with its number of items and its choice for files that exist: Rename and Delete, which asks. The Lists menu is also Server › Transfer Lists, because the section is hidden while it is empty. A disabled item says why in its help tag. While one of these sheets is open, no menu item takes a key from it.
 
 ### 12.3 Conflict resolution sheet
 
@@ -525,7 +525,7 @@ Running the sync enqueues ordinary transfers and deletions as one group in the T
 
 ## 14. Batch rename
 
-Mockup: [08-batch-rename.html](mockups/08-batch-rename.html). Entry: File › Rename Items… (⌃⌘R), Return with several items selected, or the context menu. A sheet (720 wide) on the main window.
+Mockup: [08-batch-rename.html](mockups/08-batch-rename.html). Entry: File › Rename Items… (⌃⌘R) or the context menu. A sheet (720 wide) on the main window. Return with several items selected opens them, as it does everywhere else in the file list, so it does not open this sheet.
 
 Title "Rename N Items", subtitle with the folder. A stack of **rules**, applied top to bottom; each rule row has a drag handle, a type pop-up, the type's fields, and add / remove buttons. Types:
 
@@ -542,11 +542,11 @@ The extension is preserved unless a rule targets it explicitly.
 
 **Preview**: a table (Current Name → New Name, note column) that updates live with every keystroke, showing all selected items (scrolls; performance target: 10,000 items without lag by computing visible rows first). Unchanged items are dimmed with the note "No match for rule 1". Problems are red with a note: "Duplicate name", "Name already exists in folder", "Invalid character '/'", "Name too long".
 
-Footer: status at the leading edge (green check "No name conflicts · ⌘Z undoes the rename", or red warning naming the problem and a suggested fix), **Cancel**, **Rename N Items** (default; disabled while any problem exists).
+Footer: status at the leading edge (green check "No name conflicts · ⌘Z undoes the rename" in a local folder and "No name conflicts" on a server, where Undo does not reach, or red warning naming the problem and a suggested fix), **Cancel**, **Rename N Items** (default; disabled while any problem exists).
 
-States: **empty** (no rules yet: one empty Replace Text rule is shown; preview lists names unchanged, button disabled, hint "Add a rule to change names"); **loading** (applying on a remote: the sheet stays, the button shows a spinner and "Renaming 3 of 6…", Cancel becomes Stop; items already renamed stay renamed); **error** (regex invalid: red hairline on the field and message "Unmatched parenthesis"; a failed rename on apply: the sheet stays open, failed rows are marked red with the server's reason, and the button becomes "Retry N Failed"); **offline** (remote folder: banner "web01 is offline. Renaming is unavailable until it reconnects." and the button disabled).
+States: **empty** (no rules yet: one empty Replace Text rule is shown; preview lists names unchanged, button disabled, hint "Add a rule to change names"); **loading** (applying on a remote: the sheet stays, the button shows a spinner and "Renaming 3 of 6…", Cancel becomes Stop; items already renamed stay renamed); **error** (regex invalid: red hairline on the field and message "Unmatched parenthesis"; a failed rename on apply: the sheet stays open, failed rows are marked red with a reason made from the kind of error, never the server's own text, and the button becomes "Retry N Failed", which retries the same job); **offline** (remote folder: banner "web01 is offline. Renaming is unavailable until it reconnects." and the button disabled).
 
-Undo: one ⌘Z undoes the whole batch (local and remote, as far as the server permits; partial undo failures are reported in an alert listing the items).
+Undo: one ⌘Z undoes the whole batch in a local folder (partial undo failures are reported in an alert listing the items). A batch rename on a server is not undoable in v1 (transfers.md section 17).
 
 ## 15. Archive browsing
 
@@ -683,7 +683,7 @@ Menus: **Cleaner**, **File**, **Edit**, **View**, **Go**, **Server**, **Window**
 | Menu | Items (default shortcut) |
 |---|---|
 | Cleaner | About Cleaner · Settings… (⌘,) · Services ▸ · Hide Cleaner (⌘H) · Hide Others (⌥⌘H) · Show All · Quit Cleaner (⌘Q) |
-| File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Prepare Copy to Other Pane (⇧F5) · Prepare Move to Other Pane (⇧F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
+| File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Prepare Copy to Other Pane (⇧F5) · Prepare Move to Other Pane (⇧F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Calculate Size · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
 | Edit | Undo (⌘Z) · Redo (⇧⌘Z) — Cut (⌘X) · Copy (⌘C) · Paste (⌘V) · Move Item Here (⌥⌘V) · Copy Path (⌥⌘C) · Copy URL — Select All (⌘A) · Select by Pattern… (⌃⌘A) · Invert Selection (⇧⌘I) · Deselect All (⌥⌘A) — Find (⌘F) · Filter in Pane (⌥⌘F) |
 | View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Show Parent Folder Row · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
 | Go | Back (⌘[) · Forward (⌘]) · Enclosing Folder (⌘↑) · Switch Pane (⇥) · Same Folder in Other Pane (⌥⌘O) — Home (⇧⌘H) · Desktop (⇧⌘D) · Documents (⇧⌘O) · Downloads (⌥⌘L) · Go to Folder… (⇧⌘G) · Recent Folders ▸ — Reload (⌘R) |

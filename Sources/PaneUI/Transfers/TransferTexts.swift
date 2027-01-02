@@ -96,6 +96,14 @@ extension VFSError {
             text("transfer.reason.engine.copyDiffers", "The copy failed verification.")
         case ("TransferEngine", 10):
             text("transfer.reason.engine.sourcesNotListed", "Some of the chosen items could not be listed.")
+        case ("TransferEngine", 11):
+            text(
+                "transfer.reason.engine.blockedByEarlierFailure",
+                "Blocked by an earlier failure: the item that has the new name could not be renamed.")
+        case ("TransferEngine", 12):
+            text(
+                "transfer.reason.engine.newNamesCollide",
+                "Two of the new names differ only in case, which this location does not allow.")
         case ("VFS", 1):
             text("transfer.reason.attributesNotSet", "The date or the permissions of the file could not be set.")
         case ("EngineService", 1): text("transfer.reason.queueNotOpen", "The transfer queue is not open.")
@@ -136,6 +144,10 @@ public enum TransferWarningText {
             text("transfer.warning.symlinkSkipped", "Skipped because the destination has no symbolic links.")
         case "attributesDropped":
             text("transfer.warning.attributesDropped", "Some dates, permissions or other attributes could not be kept.")
+        case "keptTemporaryName":
+            text(
+                "transfer.warning.keptTemporaryName",
+                "Look for the item in its folder under a temporary name that begins with .cfm-rename-.")
         default: nil
         }
     }

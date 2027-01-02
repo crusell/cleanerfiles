@@ -1,6 +1,15 @@
-# Passwords and host keys
+# Passwords, host keys and certificates
 
-When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server. The question appears as a sheet on the window that started the connection.
+When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server because of its host key or certificate. The question appears as a sheet on the window that started the connection.
+
+## Before a password goes unencrypted
+
+Plain FTP sends your password as it is. Before the first time, before CleanerFiles reads it from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
+
+- **Cancel** does not connect. **Return** and **Esc** choose it.
+- **Connect Anyway** goes on with the login.
+
+For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about.
 
 ## Passwords and key passphrases
 
@@ -12,9 +21,11 @@ The server may also ask a question of its own, for example for a one-time code. 
 
 Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. If the Keychain cannot be used, you are simply asked again next time.
 
-The box is not shown for a connection that is not saved, or after two wrong tries in a row. A passphrase is also not saved if the same login then asks for a password or another passphrase.
+The box is not shown for a connection that is not saved, for a connection whose authentication is **Ask Each Time**, or after two wrong tries in a row. It is also not shown during **Test Connection**. A passphrase is also not saved if the same login then asks for a password or another passphrase.
 
-A saved secret is used without asking. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
+You can also type a password or passphrase in the Connections window. See the topic Connections.
+
+A saved secret is used without asking, except by **Test Connection**. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
 
 ## What a host key is
 
@@ -37,6 +48,28 @@ The server may have been reinstalled, or somebody may be trying to intercept you
 - **Replace Trusted Key…** asks once more, and **Cancel** there goes back. Choose **Replace and Connect** only if the administrator has confirmed the new key. The old key is forgotten, and you cannot undo this.
 
 If the old key is in a file that CleanerFiles does not write to, such as `~/.ssh/known_hosts`, there is no button to replace it. The sheet names the file and the line. Correct that file yourself.
+
+## Certificate warnings
+
+A connection that is protected with TLS, such as FTPS, has a certificate, with which the server proves which computer it is. This Mac checks it. If the check fails, nothing is sent to log you in, and a sheet gives the reason:
+
+- The issuer is not trusted, or the server signed the certificate itself.
+- The certificate is for another name than the address you connected to.
+- The certificate has expired or is not valid yet.
+
+The sheet shows the server's address and, for its certificate, the SHA-256 fingerprint, the name, the issuer and the dates. **Show Certificate** opens the details of every certificate that the server sent.
+
+Choose **Cancel**, unless you know why the check fails and the server's administrator has confirmed the fingerprint. **Return** and **Esc** choose **Cancel** too.
+
+**Continue** accepts this certificate for this connection only, not for other connections or other certificates. A saved connection remembers it on this Mac, and it is not exported. A connection that is not saved does not store it, so you may be asked again. If you change the protocol, host or port of a connection, the remembered certificate is forgotten.
+
+Some problems cannot be accepted. CleanerFiles then shows no such sheet and does not connect: when the certificate has been revoked or has a fault that is not in the list above, when the connection cannot be protected properly, and for any problem with an Amazon address (one that ends in `.amazonaws.com`).
+
+## When a certificate has changed
+
+A warning sign and this title mean that the certificate is not the one you accepted before, and that this Mac does not trust it. The server may have a new certificate, or somebody may be trying to intercept your connection. Ask the administrator for the new fingerprint before you go on.
+
+**Return** and **Esc** choose **Cancel**. **Continue…** asks once more, and **Cancel** there goes back. Choose **Continue** there only if the administrator has confirmed the new certificate.
 
 ## The banner above a pane
 

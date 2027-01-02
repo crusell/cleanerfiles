@@ -34,8 +34,15 @@ extension WindowModel {
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
-        case .reload: for listing in tab.listings { listing.reload() }
-        case .cancel: tab.cancel()
+        case .reload: if !reconnectToReload() { for listing in tab.listings { listing.reload() } }
+        case .cancel:
+            if let inspector, inspector.isCalculating {
+                inspector.cancelMeasuring()
+            } else if tab.canCancel || isConnecting {
+                cancel()
+            } else {
+                pasteboard.clearCut()
+            }
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
@@ -52,10 +59,25 @@ extension WindowModel {
         case .showTabBar: showsTabBar.toggle()
         case .showParentFolderRow: settings.showsParentFolderRow.toggle()
         case .showSidebar: sidebarVisible.toggle()
+        case .showInspector: inspectorVisible.toggle()
+        case .getInfo: inspectorVisible = true
+        case .calculateSize:
+            inspectorVisible = true
+            inspector?.calculateSize()
         case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
-            .deleteImmediately:
+            .deleteImmediately, .copy, .cut, .paste, .moveItemHere, .copyPath:
             fileCommands.perform(command)
+        case .prepareCopyToOtherPane: prepare(.copy)
+        case .prepareMoveToOtherPane: prepare(.move)
+        case .startPreparedTransfers: startPrepared()
+        case .batchRename: openBatchRename()
+        case .saveTransferList: transferListSheet = .save
+        case .openTransferList(let name): openTransferList(name)
+        case .manageTransferLists: transferListSheet = .manage
+        case .connectToServer, .connect, .disconnect, .reconnect: performOnServer(command)
+        case .undo: undo.perform(.undo)
+        case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
         case .pauseAllTransfers: Task { [transfers] in await transfers?.pauseAll() }
         case .resumeAllTransfers: Task { [transfers] in await transfers?.resumeAll() }
@@ -155,7 +177,7 @@ extension WindowModel {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts, .bigger, .smaller, .openContextMenu:
+            .keyboardShortcuts, .bigger, .smaller, .connections, .openContextMenu:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(
@@ -175,6 +197,15 @@ extension WindowModel {
             return CommandState(isChecked: settings.showsParentFolderRow)
         case .showSidebar:
             return CommandState(isChecked: sidebarVisible)
+        case .showInspector, .getInfo:
+            guard inspector != nil else { return .disabled(.notAvailableYet) }
+            guard hasRoomForInspector else { return .disabled(.noRoomForInspector) }
+            return CommandState(isChecked: command == .showInspector && inspectorVisible)
+        case .calculateSize:
+            guard let inspector, folderSizes != nil else { return .disabled(.notAvailableYet) }
+            guard hasRoomForInspector else { return .disabled(.noRoomForInspector) }
+            // Not from the kind of the item, as for Open.
+            return inspector.isConnected ? .enabled : .disabled(.notConnected)
         case .showTransfers:
             return CommandState(isChecked: bottomPanel.tab == .transfers)
         case .back:
@@ -184,7 +215,8 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancel ? .enabled : .disabled(.nothingToCancel)
+            return tab.canCancel || isConnecting || inspector?.isCalculating == true || !pasteboard.cut.isEmpty
+                ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
             return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
@@ -195,7 +227,7 @@ extension WindowModel {
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
-        case .copyToOtherPane, .moveToOtherPane:
+        case .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane:
             // Copies to and from servers are M3.
             let areLocal = [tab, pane(activePane.other).currentTab].allSatisfy { $0.location.fileSystem == .local }
             return areLocal ? stateForItems() : .disabled(.notAvailableYet)
@@ -204,7 +236,18 @@ extension WindowModel {
         case .rename:
             let state = tab.showsResults ? stateForFolder() : stateForItems()
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
+        case .batchRename:
+            // Results come from several folders, and a batch renames in one.
+            if tab.showsResults { return .disabled(.resultsAreShown) }
+            let state = stateForItems()
+            return state.isEnabled && tab.selection.names.count < 2 ? .disabled(.oneSelected) : state
         case .newFolder, .newFile: return stateForFolder()
+        case .connectToServer, .connect, .disconnect, .reconnect: return stateOnServer(command)
+        case .copy, .cut, .paste, .moveItemHere, .copyPath: return stateForPasteboard(command)
+        case .startPreparedTransfers: return stateForPrepared
+        case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
+        case .undo: return stateForUndo(.undo)
+        case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
         case .resumeAllTransfers: return stateForTransfers(\.pausedCount)
         case .clearCompletedTransfers: return stateForTransfers(\.finishedCount)
@@ -215,14 +258,37 @@ extension WindowModel {
 
     /// Of a command that changes the selected items.
     private func stateForItems() -> CommandState {
-        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        if let reason = reasonAgainstChanges ?? reasonOfServer { return .disabled(reason) }
         return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
     }
 
     /// Of a command that puts an item into the folder.
     private func stateForFolder() -> CommandState {
-        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        if let reason = reasonAgainstChanges ?? reasonOfServer { return .disabled(reason) }
         return tab.showsResults ? .disabled(.resultsAreShown) : .enabled
+    }
+
+    private func stateForPasteboard(_ command: Command) -> CommandState {
+        // To change files on servers is M3.
+        guard pasteboard.pasteboard != nil,
+            [.copy, .copyPath].contains(command) || tab.location.fileSystem == .local
+        else {
+            return .disabled(.notAvailableYet)
+        }
+        switch command {
+        case .copy, .copyPath: return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+        case .cut: return stateForItems()
+        default:
+            let state = stateForFolder()
+            return state.isEnabled && !pasteboard.canPaste ? .disabled(.nothingToPaste) : state
+        }
+    }
+
+    private func stateForUndo(_ direction: UndoDirection) -> CommandState {
+        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        guard let offer = undo.offer(direction) else { return .disabled(.nothingToUndo) }
+        if undo.isUnderWay { return .disabled(.undoIsUnderWay) }
+        return CommandState(disabledReason: offer.obstacle.map(CommandState.DisabledReason.cannotUndo))
     }
 
     private var reasonAgainstChanges: CommandState.DisabledReason? {

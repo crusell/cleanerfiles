@@ -55,6 +55,21 @@ struct Unit_Transfer_SchedulerReadyItems {
         #expect(copy != delete)
     }
 
+    @Test func onlyFilesThatAreCopiedWithinAConnectionHaveALaneOfTheirOwn() {
+        #expect(Lane(item(1, from: server, to: server)).copiesWithin)
+        #expect(!Lane(item(1, from: .local, to: server)).copiesWithin)
+        #expect(!Lane(item(1, from: server, to: other)).copiesWithin)
+        #expect(!Lane(item(1, from: .local, to: .local)).copiesWithin)
+        for action in [JobItem.Action.moveByRename, .rename, .delete] {
+            #expect(!Lane(item(1, action: action, from: server, to: server)).copiesWithin)
+        }
+        for kind in [JobItem.Kind.directory, .symlink] {
+            #expect(!Lane(item(1, kind: kind, from: server, to: server)).copiesWithin)
+        }
+        let archive = FileSystemID.archive(container: Location(fileSystem: server, path: .root))
+        #expect(!Lane(item(1, from: archive, to: archive)).copiesWithin)
+    }
+
     @Test func onlySingleEntriesUseTheBrowseSession() {
         let all: [JobItem.Action] = [
             .copy, .moveByRename, .removeSource, .delete, .trash, .rename, .makeDirectory, .createFile, .createSymlink,

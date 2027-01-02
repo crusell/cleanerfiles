@@ -30,6 +30,12 @@ package struct SyncPerformer: ItemPerformer {
         try await base.discard(item, on: destination)
     }
 
+    package func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack {
+        try await base.takeBack(item, cycle, on: fileSystem)
+    }
+
     package func exclusions(of sync: SyncSpec) -> EntryFilter? {
         let exclusions = Exclusions(patterns: sync.exclude, includeHidden: sync.includeHidden)
         return { entry, directory in
@@ -249,6 +255,7 @@ extension ItemWork {
             isBeingFilled: isBeingFilled, isMadeByOther: isMadeByOther, willReplaceFolder: willReplaceFolder,
             isWrittenByOther: isWrittenByOther, hasSkippedChildren: hasSkippedChildren,
             hasFailedChildren: hasFailedChildren, quarantinesDownloads: quarantinesDownloads,
-            resumesAutomatically: resumesAutomatically, sync: sync, counterpart: counterpart)
+            resumesAutomatically: resumesAutomatically, hasTwoSessions: hasTwoSessions, sync: sync,
+            counterpart: counterpart)
     }
 }

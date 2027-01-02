@@ -117,6 +117,7 @@ package actor TransferQueue: ExpansionOwner {
 
         lastPosition = last + 1
         let record = ActiveJob(job, expansion: planned == nil || sync != nil ? makeExpansion(of: job) : nil)
+        if case .renameBatch = spec.operation { record.renames = RenamePlan(items) }
         active[id] = record
         takeOver(job, items, by: record)
         // Ends a job without items.
@@ -136,8 +137,16 @@ package actor TransferQueue: ExpansionOwner {
             fileSystem: { [sessions] in try await sessions.browseSession($0) })
     }
 
-    /// For a job of the journal that is not in memory.
-    func makeRecord(of job: TransferJob) -> ActiveJob {
+    /// For a job of the journal that is not in memory. With `owing` it had ended, and only these items are cleaned up.
+    func makeRecord(of job: TransferJob, owing items: [TransferItem]? = nil) throws -> ActiveJob {
+        let record = items.map { ActiveJob(job, owing: $0) } ?? makeUnfinishedRecord(of: job)
+        if case .renameBatch = job.job.spec.operation {
+            record.renames = RenamePlan(try journal.items(of: job.job.id))
+        }
+        return record
+    }
+
+    private func makeUnfinishedRecord(of job: TransferJob) -> ActiveJob {
         let isExpanded = !Expansion.fileSystems(of: job).isEmpty
         // A lister that came to its end has left no marker, and that of a sync makes none.
         let markerMayRemain =
@@ -206,7 +215,7 @@ package actor TransferQueue: ExpansionOwner {
         }
         let before = record.job.job.state
         for directory in change.discovered { record.reopen(directory.itemID) }
-        for item in change.formerFailures { record.tally.remove(item) }
+        for item in change.formerItems { record.tally.remove(item) }
         if let error = change.expansionError { record.tally.addExpansionError(error) }
         for (id, attempt) in change.failedAttempts {
             record.deadlines[id] = attempt.deadline
@@ -258,6 +267,8 @@ package actor TransferQueue: ExpansionOwner {
             if item.item.state == .needsDecision { record.openConflict(of: item) }
             if item.item.state == .awaitingChildren { record.noteFolder(of: item) }
             affected.append(id)
+            record.renames?.note(item)
+            affected += record.renames?.waiters(of: id) ?? []
             if item.item.state == .awaitingChildren { affected += record.children[id] ?? [] }
             if item.item.state.isTerminal {
                 record.noteOutcome(of: item)
@@ -476,6 +487,8 @@ final class ActiveJob {
     /// The directories that the journal has as still to list.
     var unlisted: Set<JobItemID> = []
     var order = DirectoryOrder()
+    /// Only of a batch rename.
+    var renames: RenamePlan?
     /// When each item that waits for another attempt may start. Without an entry it need not wait.
     var deadlines: [JobItemID: Duration] = [:]
     /// The furthest byte that the failed attempts of an item got to, until it ends.
@@ -569,6 +582,7 @@ final class ActiveJob {
     /// Whether `item`, which is pending, has to wait for no other item.
     func mayStart(_ item: TransferItem) -> Bool {
         item.mayStart(under: liveParent(of: item)) && (mayDelete || !item.isSyncDeletion)
+            && renames?.mayStart(item, among: items) != false
     }
 
     /// Counts an item that is new in `items`, or that comes back.
@@ -698,8 +712,8 @@ struct JobChange {
     private(set) var reopensExpansion = false
     /// When the items that wait for another attempt may start, and how far they got.
     private(set) var failedAttempts: [JobItemID: (deadline: Duration?, reached: UInt64)] = [:]
-    /// The failed items that it brings back or removes, as they were.
-    private(set) var formerFailures: [JobItem] = []
+    /// The items that had ended and that it brings back, removes or corrects, as they were.
+    private(set) var formerItems: [JobItem] = []
     private(set) var removed: [JobItemID] = []
     /// The questions for the user. `remaining` is still to be counted.
     var raised: [Conflict] = []
@@ -799,7 +813,7 @@ struct JobChange {
         var item = failed
         try job.retry(&item)
         items[item.item.id] = item
-        formerFailures.append(failed.item)
+        formerItems.append(failed.item)
         ended -= 1
         guard item.isExpanded, let source = item.item.source else { return }
         reopenExpansion()
@@ -807,10 +821,18 @@ struct JobChange {
         discovered.append(PendingDirectory(itemID: item.item.id, source: source, depth: depth))
     }
 
+    /// See `takeBackCycles`. `done` has ended before, or in this change.
+    mutating func takeBackDone(_ done: TransferItem) {
+        var item = done
+        job.correct(&item, to: .cancelled)
+        // What ended in this change is not in the tally yet.
+        if items.updateValue(item, forKey: item.item.id) == nil { formerItems.append(done.item) }
+    }
+
     /// The lister looks at the source of a failed top-level item again and makes a new item of it.
     mutating func lookAgain(at failed: TransferItem) {
         job.remove(failed)
-        formerFailures.append(failed.item)
+        formerItems.append(failed.item)
         removed.append(failed.item.id)
         reopenExpansion()
     }
@@ -840,7 +862,7 @@ struct JobChange {
     /// `ActiveJob.tally` as it is after this change.
     var tally: OutcomeTally {
         var tally = record.tally
-        for item in formerFailures { tally.remove(item) }
+        for item in formerItems { tally.remove(item) }
         for item in sortedItems { tally.add(item.item) }
         if let expansionError { tally.addExpansionError(expansionError) }
         return tally

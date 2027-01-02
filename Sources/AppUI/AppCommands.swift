@@ -6,10 +6,19 @@ import SwiftUI
 /// shortcuts of their own (ui.md section 3.2).
 struct AppCommands: Commands {
     let help: HelpModel
+    let windows: MainWindows
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
+    /// Only SwiftUI can open a window, and the app delegate has no environment.
+    private func connectNewWindow() {
+        windows.onNewWindow = { [openWindow, weak windows] in
+            if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
+        }
+    }
+
     var body: some Commands {
+        let _ = connectNewWindow()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.
@@ -40,6 +49,7 @@ struct AppCommands: Commands {
         case .help, .keyboardShortcuts:
             help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
             openWindow(id: HelpWindow.sceneID)
+        case .connections: openWindow(id: ConnectionsWindow.sceneID)
         // Another window, such as the About panel, has no model.
         case .closeTab where window == nil, .closeWindow where window == nil:
             NSApplication.shared.keyWindow?.performClose(nil)
@@ -67,7 +77,7 @@ struct MenuItems: View {
                 switch item {
                 case .command(let command): button(command)
                 case .submenu(let id, let commands):
-                    submenu(id, commands.isEmpty ? window?.commands(inSubmenu: id) ?? [] : commands)
+                    submenu(id, window?.commands(inSubmenu: id, or: commands) ?? commands)
                 }
             }
         }
@@ -91,34 +101,40 @@ struct MenuItems: View {
         )
         .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
-        .help(help(for: command))
+        .help(help(for: command, state))
     }
 
     /// File must not say Move to Trash where the command deletes for good.
     private func title(of command: Command) -> String {
+        // A favourite server is named by its connection.
+        if case .connect(let id) = command, let connection = window?.remote?.connection(id) {
+            return VisibleName.isolated(connection.name)
+        }
         guard command == .trashOrDelete else { return command.title }
         let tab = window.map { $0.pane($0.activePane).currentTab }
         return Command.title(for: command.id, hasTrash: tab?.movesToTrash != false)
     }
 
     /// Tells folders of the same name apart.
-    private func help(for command: Command) -> String {
-        if case .go(let location) = command { location.path.typed } else { "" }
+    private func help(for command: Command, _ state: CommandState) -> String {
+        if case .go(let location) = command { return location.path.typed }
+        return state.disabledReason.flatMap(TransferListTexts.reason) ?? ""
     }
 
     private func state(of command: Command) -> CommandState {
         if let window { return window.menuState(of: command) }
         return switch command {
-        case .newWindow, .closeTab, .closeWindow, .help, .keyboardShortcuts: .enabled
+        case .newWindow, .closeTab, .closeWindow, .connections, .help, .keyboardShortcuts: .enabled
         default: .disabled(.notAvailableYet)
         }
     }
 }
 
 extension Command {
-    /// A folder to go to is named by itself.
+    /// A folder to go to and a saved list are named by themselves.
     var title: String {
         if case .go(let location) = self { return location.path.name }
+        if case .openTransferList(let name) = self { return VisibleName.isolated(name) }
         return Self.title(for: id)
     }
 

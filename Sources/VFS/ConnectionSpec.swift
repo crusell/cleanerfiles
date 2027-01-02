@@ -3,6 +3,8 @@ import Foundation
 /// A saved or ad-hoc connection (protocols.md section 2.1). It has no field for a secret: passwords, passphrases
 /// and keys belong to the Keychain.
 public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
+    package static let transferSessionRange = 1...8
+
     public private(set) var id: ConnectionID
     public var name: String
     public var `protocol`: ConnectionProtocol
@@ -37,11 +39,25 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         syncWithICloud = false
     }
 
+    /// Everything travels in clear text (security.md 7.4).
+    public var isUnencrypted: Bool { `protocol` == .ftp }
+
+    /// The same, and a password too: false for an anonymous login.
+    public var sendsPasswordUnencrypted: Bool { isUnencrypted && options.ftp?.anonymous != true }
+
     /// A copy with another identity, every other field equal.
     public func withID(_ id: ConnectionID) -> ConnectionSpec {
         var copy = self
         copy.id = id
         return copy
+    }
+
+    /// The folder of `initialPath`, or the root if there is none.
+    package var initialFolder: VFSPath {
+        get throws {
+            let names = (initialPath ?? "").utf8.split(separator: UInt8(ascii: "/"))
+            return try VFSPath(components: names.map { FileName(raw: Data($0)) })
+        }
     }
 
     /// `localFolder`, `ssh.privateKeyPath` and `ssh.agentSocketPath` in `~` form when inside `home`.
@@ -64,7 +80,7 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             sftp.ssh = abbreviate(sftp.ssh)
             copy.options = .sftp(sftp)
         case .scp(let ssh): copy.options = .scp(abbreviate(ssh))
-        case .smb, .none: break
+        case .smb, .ftp, .none: break
         }
         return copy
     }
@@ -96,7 +112,9 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             options = .scp(try container.decodeIfPresent(SSHOptions.self, forKey: .options) ?? SSHOptions())
         case .smb:
             options = .smb(try container.decodeIfPresent(SMBOptions.self, forKey: .options) ?? SMBOptions())
-        case .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav:
+        case .ftp, .ftpsExplicit, .ftpsImplicit:
+            options = .ftp(try container.decodeIfPresent(FTPOptions.self, forKey: .options) ?? FTPOptions())
+        case .s3, .webdav:
             break
         }
         groupID = try container.decodeIfPresent(UUID.self, forKey: .groupID)
@@ -121,6 +139,7 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         case .sftp(let sftp): try container.encode(sftp, forKey: .options)
         case .scp(let ssh): try container.encode(ssh, forKey: .options)
         case .smb(let smb): try container.encode(smb, forKey: .options)
+        case .ftp(let ftp): try container.encode(ftp, forKey: .options)
         case .none: break
         }
         try container.encodeIfPresent(groupID, forKey: .groupID)

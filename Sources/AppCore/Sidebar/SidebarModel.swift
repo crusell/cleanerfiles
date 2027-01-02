@@ -10,20 +10,20 @@ public struct SidebarItem: Identifiable, Equatable, Sendable {
         case favourite(UUID)
         case volume(VFSPath)
         case tag(Int)
+        case server(ConnectionID)
     }
 
     public let id: ID
     public let name: String
-    /// nil for a tag.
+    /// nil for a tag and a server.
     public var location: Location?
     /// The folder of a favourite was not found when it was last opened.
     public var isMissing = false
     public var canEject = false
 }
 
-/// The Servers section is M3-T20.
 public struct SidebarSection: Equatable, Sendable {
-    public enum Kind: Sendable { case favourites, locations, tags }
+    public enum Kind: Sendable { case favourites, locations, servers, tags }
 
     public let kind: Kind
     public let items: [SidebarItem]
@@ -34,6 +34,8 @@ public struct SidebarSection: Equatable, Sendable {
 public final class SidebarModel {
     private var favourites: [FavouriteFolder] = []
     private var missing: Set<UUID> = []
+    /// The favourite ones.
+    private(set) var servers: [ConnectionSpec] = []
     /// False until the stored favourites have been read, and when they cannot be.
     private var canStore = false
     private var volumes: [VFSPath: MountedVolume] = [:]
@@ -41,7 +43,7 @@ public final class SidebarModel {
     @ObservationIgnored private let services: FolderServices
     @ObservationIgnored private let log = Log(.appCore)
     /// nil when the stored favourites cannot be read. They are then left as they are.
-    @ObservationIgnored private let library: Task<ConnectionLibrary?, Never>
+    @ObservationIgnored let library: Task<ConnectionLibrary?, Never>
     @ObservationIgnored private var following: [Task<Void, Never>] = []
 
     /// `tags`: the names of the system's labels, in their order.
@@ -61,6 +63,7 @@ public final class SidebarModel {
                 guard let changes = await library.value?.changes() else { return }
                 for await contents in changes {
                     self?.favourites = contents.sortedFavourites
+                    self?.servers = Self.favouriteServers(in: contents)
                     self?.canStore = true
                 }
             },
@@ -83,6 +86,7 @@ public final class SidebarModel {
                         id: .favourite($0.id), name: $0.name, location: $0.location, isMissing: missing.contains($0.id))
                 }),
             SidebarSection(kind: .locations, items: volumeItems),
+            SidebarSection(kind: .servers, items: serverItems),
             SidebarSection(
                 kind: .tags, items: tags.enumerated().map { SidebarItem(id: .tag($0.offset), name: $0.element) }),
         ]
@@ -102,9 +106,9 @@ public final class SidebarModel {
         }
     }
 
-    /// The first item that stands for this folder.
+    /// The first item that stands for this folder, else the server that it is on.
     public func item(at location: Location) -> SidebarItem.ID? {
-        sections.lazy.flatMap(\.items).first { $0.location == location }?.id
+        sections.lazy.flatMap(\.items).first { $0.location == location }?.id ?? serverItem(for: location.fileSystem)
     }
 
     /// The name of the system's label at this place among the tags.
@@ -165,8 +169,12 @@ public final class SidebarModel {
 
     /// Throws when the library could not be read.
     func savedConnections() async throws -> Set<ConnectionID> {
+        Set(try await openLibrary().contents.connections.map(\.id))
+    }
+
+    private func openLibrary() async throws -> ConnectionLibrary {
         guard let library = await library.value else { throw CocoaError(.fileReadUnknown) }
-        return Set(await library.contents.connections.map(\.id))
+        return library
     }
 
     // MARK: - Opening
@@ -175,7 +183,7 @@ public final class SidebarModel {
     /// folder, and the item then says so.
     func locate(_ id: SidebarItem.ID) async -> Location? {
         switch id {
-        case .tag: return nil
+        case .tag, .server: return nil
         case .volume(let path): return Location(fileSystem: .local, path: path)
         case .favourite(let id):
             guard let favourite = favourites.first(where: { $0.id == id }) else { return nil }
@@ -200,6 +208,32 @@ public final class SidebarModel {
         }
     }
 
+}
+
+/// The pins are in the one library that the app has open. Each call waits until that has been read.
+extension SidebarModel: CertificatePinStore {
+    public func storeCertificatePin(_ sha256: Data, acceptedFor spec: ConnectionSpec) async throws {
+        try await openLibrary().storeCertificatePin(sha256, acceptedFor: spec)
+    }
+
+    public func deleteCertificatePin(_ sha256: Data, for id: ConnectionID) async throws {
+        try await openLibrary().deleteCertificatePin(sha256, for: id)
+    }
+
+    public func certificatePin(for id: ConnectionID) async -> Data? {
+        await library.value?.certificatePin(for: id)
+    }
+}
+
+/// As for the pins.
+extension SidebarModel: UnencryptedAcknowledgementStore {
+    public func hasAcknowledgedUnencrypted(_ spec: ConnectionSpec) async -> Bool {
+        await library.value?.hasAcknowledgedUnencrypted(spec) ?? false
+    }
+
+    public func acknowledgeUnencrypted(acceptedFor spec: ConnectionSpec) async throws {
+        try await openLibrary().acknowledgeUnencrypted(acceptedFor: spec)
+    }
 }
 
 extension FolderServices {

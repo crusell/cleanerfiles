@@ -8,6 +8,8 @@ struct BackendContext: Sendable {
     var certificatePin: Data?
     /// Nil when the engine has no runtime directory or no `hello` yet.
     var ssh: SSHTransportSettings?
+    /// `EngineSettings.keepAliveSeconds`, as it is when the link is made. ssh has an interval of its own.
+    var keepAlive = Duration.seconds(30)
 }
 
 /// Makes the link of one connection. Does no I/O. One is registered per protocol.

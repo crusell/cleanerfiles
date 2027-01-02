@@ -7,7 +7,9 @@ import VFS
 
 /// First contact, changed keys and the sources of trust against `sshd-main` (security.md sections 6.1 to 6.3). It
 /// switches no proxy, so a plain `swift test` changes nothing on the servers; `Fault_SSH_HostKey` does that.
-@Suite(.serialized, .tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(2)), .serverEvidence("sshd-main"))
+@Suite(
+    .serialized, .tags(.ssh), .requires(.sshMain), .requiresPasswordLogin, .timeLimit(.minutes(2)),
+    .serverEvidence("sshd-main"))
 struct Integration_SSH_HostKey {
     /// A source of the user's config that would make `ssh` trust the key of the server without a question.
     enum SilentSource: CaseIterable, Sendable {

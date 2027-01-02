@@ -321,6 +321,12 @@ package final class Journal {
         }
     }
 
+    /// Only for what Retry changes in it.
+    package func replaceSpec(of job: Job) throws {
+        let spec = try encode(job.spec)
+        try write { try database.run("UPDATE job_specs SET spec = ? WHERE job_id = ?", [spec, Value(job.id)]) }
+    }
+
     /// Records where each of `jobs` stands in the queue, and nothing else of them, in one transaction.
     package func reposition(_ jobs: [TransferJob]) throws {
         try write {
@@ -419,6 +425,7 @@ package final class Journal {
 
     /// The jobs beyond the 1,000 that ended last. The caller deletes the partial data of their failed items, which
     /// only the journal knows, and then calls `remove`.
+    /// Without those with a renamed file that still has its temporary name: only its row knows the others.
     package func jobsOverLimit() throws -> [JobID] {
         try select(
             ["id"],
@@ -426,7 +433,9 @@ package final class Journal {
             FROM jobs WHERE state IN (\(Self.terminalStates))
             ORDER BY finished_at DESC, rowid DESC LIMIT -1 OFFSET \(Self.keptTerminalJobs)
             """
-        ) { try $0.uuid("id") }
+        ) { try $0.uuid("id") }.filter {
+            try !items(of: $0, in: [.failed, .cancelled]).contains(where: \.holdsTemporaryName)
+        }
     }
 
     /// The jobs in state `completed` that ended before `limit`.

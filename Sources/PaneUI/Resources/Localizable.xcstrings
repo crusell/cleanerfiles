@@ -78,6 +78,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
       }
     },
+    "pane.connection.accessibility" : {
+      "comment" : "VoiceOver label of the connection badge of a pane: the name of the server, then the state of the connection, such as Connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$@" } }
+      }
+    },
+    "pane.connection.connected" : {
+      "comment" : "Text of the connection badge of a pane while the server is connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
+      }
+    },
     "pane.date.today" : {
       "comment" : "A date in a list column: the current day, when the time of day is not known.",
       "extractionState" : "manual",
@@ -113,6 +127,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Filter in Pane" } }
       }
     },
+    "pane.item.cut" : {
+      "comment" : "Accessibility label of an item that Cut has put on the pasteboard. The argument is the name of the item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, cut" } }
+      }
+    },
     "pane.parentRow.accessibility" : {
       "comment" : "What VoiceOver reads for the row “..” at the top of a pane, which leads to the enclosing folder. %@ is the name of that folder, or / for the root of the disk or server.",
       "extractionState" : "manual",
@@ -132,6 +153,20 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
+      }
+    },
+    "pane.path.unencrypted" : {
+      "comment" : "Indicator in the path bar of a connection without encryption, and its accessibility label. Beside an open lock.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not encrypted" } }
+      }
+    },
+    "pane.path.unencrypted.help" : {
+      "comment" : "Help tag of the indicator in the path bar of a connection without encryption.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passwords and files of this connection travel unencrypted." } }
       }
     },
     "pane.preview.created" : {
@@ -174,6 +209,102 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnected" } }
+      }
+    },
+    "pane.status.drop.alreadyThere" : {
+      "comment" : "Status bar while items are dragged over a folder that does not take them: one or more of them are in it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Already in this folder" } }
+      }
+    },
+    "pane.status.drop.copy" : {
+      "comment" : "Status bar while items are dragged over a folder. The first argument is the number of items, the second the name of the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Copy %1$lld item to “%2$@”" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Copy %1$lld items to “%2$@”" } }
+            }
+          }
+        }
+      }
+    },
+    "pane.status.drop.intoItself" : {
+      "comment" : "Status bar while items are dragged over a folder that does not take them: the folder is one of them or is inside one.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A folder cannot be put into itself" } }
+      }
+    },
+    "pane.status.drop.link" : {
+      "comment" : "Status bar while items are dragged over a folder. The first argument is the number of items, the second the name of the folder. The drop makes symbolic links.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Make %1$lld link in “%2$@”" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Make %1$lld links in “%2$@”" } }
+            }
+          }
+        }
+      }
+    },
+    "pane.status.drop.move" : {
+      "comment" : "Status bar while items are dragged over a folder. The first argument is the number of items, the second the name of the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Move %1$lld item to “%2$@”" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Move %1$lld items to “%2$@”" } }
+            }
+          }
+        }
+      }
+    },
+    "pane.status.drop.moveNeedsOneVolume" : {
+      "comment" : "Status bar while items are dragged over a folder on another volume with the Command key down.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items can’t be moved to another volume yet"
+          }
+        }
+      }
+    },
+    "pane.status.drop.notAllowedBySource" : {
+      "comment" : "Status bar while items are dragged over a folder that does not take them: the other app allows neither a copy nor what the modifier keys ask for.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The app that the items come from does not allow this" } }
+      }
+    },
+    "pane.status.drop.notAvailable" : {
+      "comment" : "Status bar while items are dragged over a folder that does not take them: nothing among them can be used, or nothing can be copied now.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "These items cannot be dropped here" } }
+      }
+    },
+    "pane.status.drop.notConnected" : {
+      "comment" : "Status bar while items are dragged over a folder that does not take them: its server is not connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server of this folder is not connected" } }
+      }
+    },
+    "pane.status.drop.readOnly" : {
+      "comment" : "Status bar while items are dragged over a folder that does not take them: it is read-only.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This folder is read-only" } }
       }
     },
     "pane.status.error.alreadyExists" : {
@@ -517,6 +648,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
+      }
+    },
+    "redo.title" : {
+      "comment" : "Item in the Edit menu when there is nothing to redo.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Redo" } }
+      }
+    },
+    "redo.title.move %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "redo.title.rename %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Redo Rename" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Redo Rename of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "redo.title.trash %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Item to Trash" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Items to Trash" } }
+            }
+          }
+        }
       }
     },
     "rename.busy" : {
@@ -1037,6 +1217,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder still has contents." } }
       }
     },
+    "transfer.reason.engine.blockedByEarlierFailure" : {
+      "comment" : "Transfer panel: why a transfer failed (blockedByEarlierFailure).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Blocked by an earlier failure: the item that has the new name could not be renamed." } }
+      }
+    },
     "transfer.reason.engine.copyDiffers" : {
       "comment" : "Transfer panel: why a transfer failed (copyDiffers).",
       "extractionState" : "manual",
@@ -1077,6 +1264,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The target of the symbolic link could not be read." } }
+      }
+    },
+    "transfer.reason.engine.newNamesCollide" : {
+      "comment" : "Transfer panel: why a transfer failed (newNamesCollide).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Two of the new names differ only in case, which this location does not allow." } }
       }
     },
     "transfer.reason.engine.replacedHoldsSource" : {
@@ -1380,6 +1574,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the dates do not show which file is newer." } }
       }
     },
+    "transfer.warning.keptTemporaryName" : {
+      "comment" : "Transfer panel: warning of an item (keptTemporaryName).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Look for the item in its folder under a temporary name that begins with .cfm-rename-." } }
+      }
+    },
     "transfer.warning.replacedFileNotRemoved" : {
       "comment" : "Transfer panel: warning of an item (replacedFileNotRemoved).",
       "extractionState" : "manual",
@@ -1406,6 +1607,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the destination has no symbolic links." } }
+      }
+    },
+    "undo.title" : {
+      "comment" : "Item in the Edit menu when there is nothing to undo.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Undo" } }
+      }
+    },
+    "undo.title.move %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "undo.title.rename %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Undo Rename" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Undo Rename of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "undo.title.trash %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Item to Trash" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Items to Trash" } }
+            }
+          }
+        }
       }
     }
   },

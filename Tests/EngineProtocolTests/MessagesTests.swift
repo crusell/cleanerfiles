@@ -195,6 +195,16 @@ struct Unit_Engine_Messages {
 
     // MARK: Unknown events
 
+    /// In a journal from before `destinationIsHeld` was there.
+    @Test func anOlderJobSpecDecodes() throws {
+        let spec = JobSpec(operation: .trash(targets: []), destinationIsHeld: true)
+        var fields = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec)) as? [String: Any])
+        #expect(fields.removeValue(forKey: "destinationIsHeld") != nil)
+        let old = try JSONDecoder().decode(JobSpec.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(old == JobSpec(operation: .trash(targets: [])))
+    }
+
     @Test func anUnknownEventNameDecodesToUnknown() throws {
         let message = Message(FutureEngineMessage.event(["brandNew": 1]))
         for (encoder, result) in try wireResults(of: message, as: Message<EngineMessage>.self) {

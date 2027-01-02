@@ -150,6 +150,15 @@ import VFS
     /// The window that submitted the job in this run of the app. Recorded when `submit` returns.
     public func origin(of job: JobID) -> WindowID? { origins[job] }
 
+    /// Whether the window has such a job that has not ended, or whose row is still to come.
+    func hasUnfinishedJob(of window: WindowID, where isMeant: (JobSpec.Operation) -> Bool) -> Bool {
+        origins.contains { id, origin in
+            guard origin == window else { return false }
+            guard let job = rows[id]?.job else { return true }
+            return !job.state.isTerminal && isMeant(job.spec.operation)
+        }
+    }
+
     /// A submit with a window is under way, so the origin of a job without one may still become known. Observers are
     /// told when it becomes false, also if the submit failed.
     public var isSubmitting: Bool { submits > 0 }
@@ -422,6 +431,9 @@ import VFS
     /// The same without a request of its own.
     func listed() async { await listing?.value }
 
+    /// Whether the last request for the queue was answered, so that a job without a row has left it.
+    @ObservationIgnored private(set) var isListRead = false
+
     private func ask(_ cause: Cause) {
         if cause == .event, isListBlocked { return }
         if listing == nil {
@@ -441,8 +453,12 @@ import VFS
                 guard case .jobs(let jobs) = try await engine.send(.listJobs) else { throw Self.wrongReply }
                 // A reply that a new session has overtaken may count its revisions like another process. `running` asks
                 // again, or has done so.
-                if session == self.session { take(jobs, from: request) }
+                if session == self.session {
+                    isListRead = true
+                    take(jobs, from: request)
+                }
             } catch {
+                isListRead = false
                 listFailed(Self.vfsError(error))
             }
         } while again != nil
@@ -516,6 +532,7 @@ import VFS
         for id in rows.keys where newRows[id] == nil { forget(id) }
         gone.formUnion(hidden.subtracting(newHidden))
         for id in unknown.keys where !hasEvent(of: id, since: request) { forget(id) }
+        for id in origins.keys where newRows[id] == nil && !hasEvent(of: id, since: request) { forget(id) }
         if !kept.isEmpty || !unknown.isEmpty { again = again ?? .event }
 
         let isMoved = newOrder != order
@@ -587,6 +604,9 @@ import VFS
         return items
     }
 
+    /// The item of the first source. The engine gives the items in the order in which it has found them.
+    func topItem(of job: JobID) async throws -> JobItem? { try await itemPage(0, of: job).items.first }
+
     private func itemPage(_ page: Int, of job: JobID) async throws -> JobItemPage {
         guard case .jobItems(let items) = try await engine.send(.jobItems(job, page: page)) else {
             throw Self.wrongReply
@@ -627,6 +647,9 @@ import VFS
 
     // MARK: - Commands
 
+    /// Running totals and, as the last element, the total. No job, and no row of the queue.
+    func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> { engine.measureTree(root) }
+
     /// The row comes with the first event of the job or with the next reply. After `cancelled` the engine may have
     /// accepted the job all the same.
     @discardableResult public func submit(_ spec: JobSpec, from window: WindowID? = nil) async throws -> JobID {
@@ -635,7 +658,11 @@ import VFS
             guard case .jobID(let id) = try await engine.send(.submit(spec)) else { throw Self.wrongReply }
             if rows[id] == nil, !hidden.contains(id), !gone.contains(id) { ask(.other) }
             if let window {
-                if !hidden.contains(id) { origins[id] = window }
+                if !hidden.contains(id), !gone.contains(id) {
+                    origins[id] = window
+                    // A reply to an earlier request need not have the job.
+                    eventMarks[id] = sentRequests
+                }
                 submitted([id])
             }
             return id

@@ -230,7 +230,7 @@ extension Conformance {
         if context.capabilities.readOnly { return }
 
         let path = try await context.directory().appending("now")
-        try await context.writer.writeFile(path, Data("now".utf8))
+        try await context.writer.writeSized(path, Data("now".utf8))
         let time = try modified(context, await context.fileSystem.stat(path, followSymlinks: false))
         // A time to the second has no tolerance of its own.
         let unit = time.precision.seconds

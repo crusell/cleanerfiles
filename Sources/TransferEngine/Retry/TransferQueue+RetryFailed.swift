@@ -8,14 +8,19 @@ extension TransferQueue {
     /// Throws `unsupported` for a sync that the performer does not know.
     package func retryFailed(_ id: JobID) throws {
         if let haltError { throw haltError }
-        guard let job = try journal.job(id) else { throw JournalError.unknownJob(id) }
+        guard var job = try journal.job(id) else { throw JournalError.unknownJob(id) }
         guard job.job.state == .failed || job.job.state == .completedWithErrors else { return }
         if let sync = job.sync, !knows(sync) { throw VFSError.syncUnknown }
+        if job.job.spec.destinationIsHeld == true {
+            job.releaseDestination()
+            try journal.replaceSpec(of: job.job)
+            active[id]?.job.releaseDestination()
+        }
 
         let ended = try journal.itemsOfSummary(of: id)
 
         // Its lister may not have returned yet. Then nothing of the job may be made twice.
-        let record = active[id] ?? makeRecord(of: job)
+        let record = try active[id] ?? makeRecord(of: job)
         active[id] = record
         record.tally = OutcomeTally(ended)
         // Also if there was nothing to do.

@@ -267,11 +267,19 @@ final class ConnectionPools: SessionProvider {
     }
 
     func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem, isSecond: false)
+    }
+
+    func openSecondTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem, isSecond: true)
+    }
+
+    private func openTransferSession(_ fileSystem: FileSystemID, isSecond: Bool) async throws -> TransferSession {
         if fileSystem == .local { return TransferSession(fileSystem: try localFileSystem(), close: {}) }
         guard case .connection(let id) = fileSystem, let pool = await registry.pools[id] else {
             throw VFSError.connectionLost
         }
-        return try await afterDisconnect { try await pool.openTransferSession() }
+        return try await afterDisconnect { try await pool.openTransferSession(isSecond: isSecond) }
     }
 
     /// A disconnect of the user is no `cancelled` for those who did not ask for it. To the queue that would be a failure

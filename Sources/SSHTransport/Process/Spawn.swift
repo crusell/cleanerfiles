@@ -13,6 +13,17 @@ import VFS
 func spawn(
     _ arguments: [String], environment: [String: String], input: Int32, output: Int32, error: Int32
 ) throws(VFSError) -> pid_t {
+    try spawn(arguments.map { Array($0.utf8) }, environment: environment, input: input, output: output, error: error)
+}
+
+/// As above, with arguments as bytes: a remote command can hold a path that is not UTF-8, and each byte reaches the
+/// program unchanged. An argument with a NUL, which would end it early, is refused.
+func spawn(
+    _ arguments: [[UInt8]], environment: [String: String], input: Int32, output: Int32, error: Int32
+) throws(VFSError) -> pid_t {
+    guard let program = arguments.first, !program.isEmpty, arguments.allSatisfy({ !$0.contains(0) }) else {
+        throw .nameInvalid("argument")
+    }
     #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
@@ -49,13 +60,21 @@ func spawn(
     posix_spawnattr_setsigdefault(&attributes, &defaults)
     posix_spawnattr_setflags(&attributes, Int16(flags))
 
-    let argv = arguments.map { strdup($0) } + [nil]
+    let argv = arguments.map(cString) + [nil]
     let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { for string in argv + envp { free(string) } }
     var pid = pid_t()
-    let code = posix_spawn(&pid, arguments[0], &actions, &attributes, argv, envp)
+    let code = posix_spawn(&pid, argv[0]!, &actions, &attributes, argv, envp)
     guard code == 0 else { throw .posix(code) }
     return pid
+}
+
+/// A copy of `bytes` with a NUL after it, for `free`.
+private func cString(_ bytes: [UInt8]) -> UnsafeMutablePointer<CChar>? {
+    guard let copy = malloc(bytes.count + 1)?.assumingMemoryBound(to: CChar.self) else { return nil }
+    bytes.withUnsafeBytes { UnsafeMutableRawPointer(copy).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+    copy[bytes.count] = 0
+    return copy
 }
 
 struct PipeDescriptors {

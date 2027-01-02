@@ -8,6 +8,9 @@
     "password_authentication": true,
     "keyboard_interactive_authentication": true
   },
+  "webdavd": {
+    "bindings": [{ "port": 10080, "address": "127.0.0.1" }]
+  },
   "data_provider": {
     "driver": "sqlite",
     "name": "sftpgo.db",

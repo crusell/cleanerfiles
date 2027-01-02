@@ -41,7 +41,12 @@ final class Engine: Sendable {
             clock: clock, localFileSystem: { try backends.fileSystem(.local) },
             makeLink: { [greeting] spec, certificatePin in
                 let ssh = runtimeDirectory.flatMap { Self.sshSettings(greeting, runtimeDirectory: $0) }
-                return try backends.makeLink(for: spec, BackendContext(certificatePin: certificatePin, ssh: ssh))
+                var context = BackendContext(certificatePin: certificatePin, ssh: ssh)
+                if let hello = greeting.hello.withLock({ $0 }) {
+                    // Zero would send without a pause.
+                    context.keepAlive = .seconds(max(1, hello.settings.keepAliveSeconds))
+                }
+                return try backends.makeLink(for: spec, context)
             })
         jobs = JobHost(
             sessions: pools, clock: clock, activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })
@@ -92,6 +97,16 @@ final class Engine: Sendable {
         return try backends.fileSystem(id)
     }
 
+    /// The host aliases of the user's `ssh` configuration (protocols.md section 3.4). `@concurrent`, because it reads
+    /// files.
+    @concurrent
+    func sshConfigHosts() async throws -> [String] {
+        guard let hello, let account = Self.account else {
+            throw VFSError.unsupported(operation: "listSSHConfigHosts")
+        }
+        return SSHConfigHosts.aliases(homeDirectory: Self.homeDirectory(for: hello, account: account.home))
+    }
+
     /// For the exit of the engine: the queue ends, and then the connections. Returns at once, and has the rules of
     /// `IdleExit`.
     func beginShutdown() -> Task<Void, Never> {
@@ -109,18 +124,24 @@ final class Engine: Sendable {
         guard let hello = greeting.hello.withLock({ $0 }), let knownHosts = greeting.knownHosts.withLock({ $0 }),
             let account
         else { return nil }
-        #if DEBUG
-            // For tests: the configuration of `ssh` then names no file of the user. This runs on the queue of the pools.
-            var isFolder: ObjCBool = false
-            let debugHome = "\(hello.supportDirectory)/debug-home"
-            let hasDebugHome = FileManager.default.fileExists(atPath: debugHome, isDirectory: &isFolder)
-            let home = hasDebugHome && isFolder.boolValue ? debugHome : account.home
-        #else
-            let home = account.home
-        #endif
+        // This runs on the queue of the pools.
+        let home = homeDirectory(for: hello, account: account.home)
         return SSHTransportSettings(
             runtimeDirectory: runtimeDirectory, knownHosts: knownHosts, homeDirectory: home,
             userName: account.name, authSocket: hello.sshAuthSock, askpassPath: askpassPath)
+    }
+
+    /// The home folder whose `.ssh` the engine reads: the one of the account. Checks a file in a debug engine.
+    private static func homeDirectory(for hello: Hello, account: String) -> String {
+        #if DEBUG
+            // For tests: the configuration of `ssh` then names no file of the user.
+            var isFolder: ObjCBool = false
+            let debugHome = "\(hello.supportDirectory)/debug-home"
+            let hasDebugHome = FileManager.default.fileExists(atPath: debugHome, isDirectory: &isFolder)
+            return hasDebugHome && isFolder.boolValue ? debugHome : account
+        #else
+            return account
+        #endif
     }
 
     /// From the password database and not from the environment.

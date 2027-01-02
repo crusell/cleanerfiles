@@ -199,6 +199,23 @@ struct Unit_SSH_ChildProcess {
         #expect(await child.close() == .init(status: 0, signal: nil))
     }
 
+    /// A remote command can hold a path that is not UTF-8: its bytes must reach `ssh` unchanged.
+    @Test func argumentBytesReachTheProgramUnchanged() async throws {
+        let name: [UInt8] = [0x61, 0xFF, 0xFE, 0x80, 0x27, 0x20, 0x24, 0x28, 0xC3, 0x28, 0x7E]
+        let child = try ChildProcess(
+            [Array("/bin/sh".utf8), Array("-c".utf8), Array(#"printf %s "$1" | od -An -v -tx1"#.utf8), [0x73], name],
+            environment: ["PATH": "/usr/bin:/bin"])
+        _ = try await end(of: child)
+        let hex = try await text(from: child).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        #expect(hex == name.map { String(format: "%02x", $0) }.joined(separator: " "))
+    }
+
+    @Test func anArgumentWithANulIsRefused() {
+        #expect(throws: VFSError.nameInvalid("argument")) {
+            try ChildProcess([Array("/bin/echo".utf8), [0x61, 0, 0x62]], environment: [:])
+        }
+    }
+
     @Test func outputIsReadToTheEndAfterTheChildHasEnded() async throws {
         let child = try shell("echo first; echo last")
         _ = try await end(of: child)

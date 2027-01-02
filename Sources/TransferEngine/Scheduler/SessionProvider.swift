@@ -10,15 +10,20 @@ package struct SessionStatus: Sendable, Equatable {
     /// The pool must fill it from `Capabilities.bulkRemove` of the file system and from nothing else: the queue then
     /// removes files with `removeMany`, which other file systems do not have.
     package var canRemoveMany: Bool
+    /// The pool must fill it from `Capabilities.maxConcurrentOperations` and from nothing else: a file is then copied
+    /// within the connection with two sessions, because one cannot read and write at the same time.
+    package var doesOneThingAtATime: Bool
 
     package init(
-        isConnected: Bool, transferSlots: Int?, canResumeRead: Bool, canResumeWrite: Bool, canRemoveMany: Bool
+        isConnected: Bool, transferSlots: Int?, canResumeRead: Bool, canResumeWrite: Bool, canRemoveMany: Bool,
+        doesOneThingAtATime: Bool = false
     ) {
         self.isConnected = isConnected
         self.transferSlots = transferSlots
         self.canResumeRead = canResumeRead
         self.canResumeWrite = canResumeWrite
         self.canRemoveMany = canRemoveMany
+        self.doesOneThingAtATime = doesOneThingAtATime
     }
 }
 
@@ -40,4 +45,12 @@ package protocol SessionProvider: Sendable {
     /// The session for listings and single entries. It is shared, and its user does not close it.
     func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem
     func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession
+    /// Another one for a run that has one already, also where the connection has only one transfer slot.
+    func openSecondTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession
+}
+
+extension SessionProvider {
+    package func openSecondTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem)
+    }
 }

@@ -8,6 +8,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ needs your attention" } }
       }
     },
+    "banner.engineRestarted" : {
+      "comment" : "Banner of a pane on a server after the background service has ended.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The background service was restarted. The listing shown may be out of date." } }
+      }
+    },
     "banner.hostKeyNotSaved %@ %@" : {
       "comment" : "Banner of a pane on a connection. The user chose Trust and Connect, but the key could not be written to the file. The arguments are the host and the port.",
       "extractionState" : "manual",
@@ -29,11 +36,263 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Message from the connection: “%@”" } }
       }
     },
+    "banner.offline.busy %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server is busy." } }
+      }
+    },
+    "banner.offline.hostNotFound %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server name could not be found." } }
+      }
+    },
+    "banner.offline.lost %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the connection was lost." } }
+      }
+    },
+    "banner.offline.refused %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server refused the connection." } }
+      }
+    },
+    "banner.offline.timedOut %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server did not answer in time." } }
+      }
+    },
+    "banner.reconnecting %@ %lld" : {
+      "comment" : "Banner of a pane on a server. The arguments are the host and the number of the attempt.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting to %1$@… Attempt %2$lld. Listing shown may be out of date." } }
+      }
+    },
+    "banner.retryNow" : {
+      "comment" : "Button of the banner while reconnecting.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry Now" } }
+      }
+    },
     "banner.review" : {
       "comment" : "Button of the banner. It shows the question that waits, or connects again.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Review" } }
+      }
+    },
+    "banner.stopped" : {
+      "comment" : "Banner of a pane on a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The background service has stopped." } }
+      }
+    },
+    "certificate.address %@ %@" : {
+      "comment" : "Certificate sheet: host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, port %2$@" } }
+      }
+    },
+    "certificate.body.hostNameMismatch" : {
+      "comment" : "Certificate sheet: reason",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server’s certificate is for another name than the address you connected to. You may have reached a different server." } }
+      }
+    },
+    "certificate.body.notValidNow" : {
+      "comment" : "Certificate sheet: reason",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server’s certificate has expired or is not valid yet. Check its dates, and the date and time on this Mac." } }
+      }
+    },
+    "certificate.body.untrustedIssuer" : {
+      "comment" : "Certificate sheet: reason",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This Mac doesn’t trust whoever issued the server’s certificate, or the server signed it itself. CleanerFiles can’t confirm that this is the server you mean." } }
+      }
+    },
+    "certificate.cancel" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "certificate.chain" : {
+      "comment" : "Certificate sheet: heading of the details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Certificates sent by the server" } }
+      }
+    },
+    "certificate.changed.body" : {
+      "comment" : "Changed certificate sheet: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles did not connect. This is not the certificate you accepted before. Either the server has a new certificate, or someone may be intercepting your connection. Don’t continue unless the administrator confirms the new certificate." } }
+      }
+    },
+    "certificate.changed.continue" : {
+      "comment" : "Changed certificate sheet: button that asks for confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Continue…" } }
+      }
+    },
+    "certificate.changed.title %@" : {
+      "comment" : "Changed certificate sheet: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Certificate for “%@” Has Changed" } }
+      }
+    },
+    "certificate.confirm.text" : {
+      "comment" : "Changed certificate sheet: text of the confirmation step",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The new certificate takes the place of the one you accepted before, for this connection only. Continue only if the administrator has confirmed it." } }
+      }
+    },
+    "certificate.confirm.title %@" : {
+      "comment" : "Changed certificate sheet: title of the confirmation step; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Accept the new certificate for “%@”?" } }
+      }
+    },
+    "certificate.continue" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Continue" } }
+      }
+    },
+    "certificate.hidden" : {
+      "comment" : "Certificate sheet: VoiceOver value of the button that opens the details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Details hidden" } }
+      }
+    },
+    "certificate.hide" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide Certificate" } }
+      }
+    },
+    "certificate.label.address" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Address" } }
+      }
+    },
+    "certificate.label.fingerprint" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SHA-256" } }
+      }
+    },
+    "certificate.label.issuer" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Issuer" } }
+      }
+    },
+    "certificate.label.name" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "certificate.label.notAfter" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Valid until" } }
+      }
+    },
+    "certificate.label.notBefore" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Valid from" } }
+      }
+    },
+    "certificate.leaf" : {
+      "comment" : "Certificate sheet: VoiceOver name of the group of fields",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server certificate" } }
+      }
+    },
+    "certificate.note" : {
+      "comment" : "Certificate sheet: what Continue covers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If you continue, CleanerFiles accepts this certificate for this connection only." } }
+      }
+    },
+    "certificate.position %lld %lld" : {
+      "comment" : "Certificate sheet: heading of one certificate; its number and how many there are",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Certificate %1$lld of %2$lld" } }
+      }
+    },
+    "certificate.quoted %@" : {
+      "comment" : "Certificate sheet: a name from a certificate",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@”" } }
+      }
+    },
+    "certificate.show" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Certificate" } }
+      }
+    },
+    "certificate.shown" : {
+      "comment" : "Certificate sheet: VoiceOver value of the button that opens the details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Details shown" } }
+      }
+    },
+    "certificate.title %@" : {
+      "comment" : "Certificate sheet: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Verify the Identity of “%@”" } }
+      }
+    },
+    "certificate.warning" : {
+      "comment" : "Certificate sheet: VoiceOver name of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
       }
     },
     "command.app.hide" : {
@@ -202,6 +461,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename Items…" } }
+      }
+    },
+    "command.file.calculateSize" : {
+      "comment" : "Title of a menu item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Calculate Size" } }
       }
     },
     "command.file.closeTab" : {
@@ -512,6 +778,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect" } }
       }
     },
+    "command.server.manageTransferLists" : {
+      "comment" : "Item of Server › Transfer Lists: opens the sheet with the saved lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Manage Lists…" } }
+      }
+    },
     "command.server.openTerminalHere" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
@@ -545,6 +818,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Sync Presets" } }
+      }
+    },
+    "command.server.saveTransferList" : {
+      "comment" : "Item of Server › Transfer Lists: saves the prepared copies under a name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save as List…" } }
       }
     },
     "command.server.startPreparedTransfers" : {
@@ -1191,6 +1471,1139 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume “%@”?" } }
       }
     },
+    "connections.add" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add" } }
+      }
+    },
+    "connections.cancel" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "connections.connect" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "connections.delete" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "connections.delete.confirm" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "connections.delete.message %lld" : {
+      "comment" : "Message of that alert. The argument is how many.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "The saved password of %lld connection is deleted too. You can’t undo this." } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "The saved passwords of %lld connections are deleted too. You can’t undo this." } }
+        } } }
+      }
+    },
+    "connections.delete.title %lld" : {
+      "comment" : "Title of the alert before connections are deleted. The argument is how many.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld connection?" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld connections?" } }
+        } } }
+      }
+    },
+    "connections.delete.titleNamed %@" : {
+      "comment" : "Title of the alert before one connection is deleted. The argument is its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete “%@”?" } }
+      }
+    },
+    "connections.duplicate" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Duplicate" } }
+      }
+    },
+    "connections.editor.authentication.agent" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent" } }
+      }
+    },
+    "connections.editor.authentication.askEachTime" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ask Each Time" } }
+      }
+    },
+    "connections.editor.authentication.key" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SSH Key" } }
+      }
+    },
+    "connections.editor.authentication.password" : {
+      "comment" : "Connection editor: authentication.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
+      }
+    },
+    "connections.editor.banner.notEditable" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The settings of this protocol cannot be edited yet." } }
+      }
+    },
+    "connections.editor.banner.notStored" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The last change could not be saved." } }
+      }
+    },
+    "connections.editor.banner.scp" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP can’t list folders on its own. Browsing uses the SSH shell; resume is unavailable." } }
+      }
+    },
+    "connections.editor.banner.unencrypted" : {
+      "comment" : "Warning banner at the top of the editor of a plain FTP connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Plain FTP sends passwords unencrypted." } }
+      }
+    },
+    "connections.editor.cancel" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "connections.editor.choose" : {
+      "comment" : "Connection editor: button that opens a file panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Choose…" } }
+      }
+    },
+    "connections.editor.chooseFor %@" : {
+      "comment" : "Connection editor: accessibility label of the button. The argument is the name of the field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Choose %@" } }
+      }
+    },
+    "connections.editor.connect" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "connections.editor.connect.noWindow" : {
+      "comment" : "Help of the disabled Connect button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open a main window to connect." } }
+      }
+    },
+    "connections.editor.connecting" : {
+      "comment" : "Accessibility label of the progress beside Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
+      }
+    },
+    "connections.editor.duplicate" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Duplicate" } }
+      }
+    },
+    "connections.editor.encrypted" : {
+      "comment" : "Connection editor: beside the protocol, with a lock.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encrypted" } }
+      }
+    },
+    "connections.editor.field.agentSocketPath" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket" } }
+      }
+    },
+    "connections.editor.field.anonymous" : {
+      "comment" : "A field of the connection editor: log in to FTP without a user name and password.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Anonymous" } }
+      }
+    },
+    "connections.editor.field.authentication" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
+      }
+    },
+    "connections.editor.field.encoding" : {
+      "comment" : "A field of the connection editor: the character encoding of file names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encoding" } }
+      }
+    },
+    "connections.editor.field.fallBackToSCP" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Use SCP when SFTP is not available" } }
+      }
+    },
+    "connections.editor.field.fsyncAfterUpload" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Write each upload to disk (fsync)" } }
+      }
+    },
+    "connections.editor.field.group" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Group" } }
+      }
+    },
+    "connections.editor.field.host" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "connections.editor.field.initialPath" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Initial Folder" } }
+      }
+    },
+    "connections.editor.field.jumpHost" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Jump host" } }
+      }
+    },
+    "connections.editor.field.keepAliveDuringTransfers" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep-alive during transfers" } }
+      }
+    },
+    "connections.editor.field.listCommand" : {
+      "comment" : "A field of the connection editor: the FTP command that lists a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "List command" } }
+      }
+    },
+    "connections.editor.field.localFolder" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Local Folder" } }
+      }
+    },
+    "connections.editor.field.maxTransferSessions" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer sessions" } }
+      }
+    },
+    "connections.editor.field.mode" : {
+      "comment" : "A field of the connection editor: how FTP opens its data connections.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Mode" } }
+      }
+    },
+    "connections.editor.field.name" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "connections.editor.field.passphrase" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passphrase" } }
+      }
+    },
+    "connections.editor.field.password" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Password" } }
+      }
+    },
+    "connections.editor.field.port" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Port" } }
+      }
+    },
+    "connections.editor.field.privateKeyPath" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key" } }
+      }
+    },
+    "connections.editor.field.protocol" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Protocol" } }
+      }
+    },
+    "connections.editor.field.reconnectAutomatically" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect automatically" } }
+      }
+    },
+    "connections.editor.field.serverTimeZone" : {
+      "comment" : "A field of the connection editor: the time zone of the times that the server lists.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone" } }
+      }
+    },
+    "connections.editor.field.useUserConfig" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Use ~/.ssh/config for this host" } }
+      }
+    },
+    "connections.editor.field.user" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "User" } }
+      }
+    },
+    "connections.editor.group.none" : {
+      "comment" : "Connection editor: no group.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "None" } }
+      }
+    },
+    "connections.editor.hostKey" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Host Key" } }
+      }
+    },
+    "connections.editor.hostKey.confirm.button" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget Host Key" } }
+      }
+    },
+    "connections.editor.hostKey.confirm.text" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "You will be asked whether to trust the server when you next connect." } }
+      }
+    },
+    "connections.editor.hostKey.confirm.title %@" : {
+      "comment" : "The argument is the host, with the port when it is not 22.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget the host key of %@?" } }
+      }
+    },
+    "connections.editor.hostKey.forget" : {
+      "comment" : "Connection editor: forgets a host key, after a question.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget" } }
+      }
+    },
+    "connections.editor.hostKey.none" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No key is saved for this address." } }
+      }
+    },
+    "connections.editor.hostKey.show" : {
+      "comment" : "Connection editor: shows the whole fingerprint.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show…" } }
+      }
+    },
+    "connections.editor.incomplete" : {
+      "comment" : "Help of the disabled Test Connection and Connect buttons, when a field is missing or not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fill in the missing fields and correct those that are marked." } }
+      }
+    },
+    "connections.editor.invalid.agentSocketPath" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.host" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server must be a host name or an IP address" } }
+      }
+    },
+    "connections.editor.invalid.initialPath" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Initial Folder must be a path that begins with “/”" } }
+      }
+    },
+    "connections.editor.invalid.jumpHost" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Jump host must have the form [user@]host[:port]" } }
+      }
+    },
+    "connections.editor.invalid.localFolder" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Local Folder must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.maxTransferSessions %@ %@" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer sessions must be between %1$@ and %2$@" } }
+      }
+    },
+    "connections.editor.invalid.name" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter a name" } }
+      }
+    },
+    "connections.editor.invalid.port %@ %@" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Port must be between %1$@ and %2$@" } }
+      }
+    },
+    "connections.editor.invalid.privateKeyPath" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key must be a path that begins with “/” or “~/”" } }
+      }
+    },
+    "connections.editor.invalid.serverTimeZone" : {
+      "comment" : "Below the field Server time zone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone must be the identifier of a time zone, such as Europe/Stockholm or UTC" } }
+      }
+    },
+    "connections.editor.invalid.user" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "User contains a character that is not allowed" } }
+      }
+    },
+    "connections.editor.invalid.value" : {
+      "comment" : "Connection editor: message below a field whose value is not valid.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This value is not allowed" } }
+      }
+    },
+    "connections.editor.listCommand.automatic" : {
+      "comment" : "List command: the app chooses.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
+      }
+    },
+    "connections.editor.mode.active" : {
+      "comment" : "FTP mode: the server opens the data connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Active" } }
+      }
+    },
+    "connections.editor.mode.passive" : {
+      "comment" : "FTP mode: the app opens the data connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passive" } }
+      }
+    },
+    "connections.editor.placeholder.agentSocketPath" : {
+      "comment" : "Connection editor: an empty Agent socket field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or SSH_AUTH_SOCK" } }
+      }
+    },
+    "connections.editor.placeholder.initialPath" : {
+      "comment" : "Connection editor: an empty Initial Folder field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Top folder of the server" } }
+      }
+    },
+    "connections.editor.placeholder.jumpHost" : {
+      "comment" : "Connection editor: an empty Jump host field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "None ([user@]host[:port])" } }
+      }
+    },
+    "connections.editor.placeholder.user" : {
+      "comment" : "Connection editor: an empty User field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or your user name" } }
+      }
+    },
+    "connections.editor.placeholder.userNeeded" : {
+      "comment" : "Placeholder of the empty field User of an FTP connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needed unless Anonymous is on" } }
+      }
+    },
+    "connections.editor.protocol.ftpsExplicit" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "FTPS (Explicit TLS)" } }
+      }
+    },
+    "connections.editor.protocol.ftpsImplicit" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "FTPS (Implicit TLS)" } }
+      }
+    },
+    "connections.editor.protocol.scp" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP (Secure Copy)" } }
+      }
+    },
+    "connections.editor.protocol.sftp" : {
+      "comment" : "Connection editor: protocol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SFTP (SSH File Transfer)" } }
+      }
+    },
+    "connections.editor.range %@ %@" : {
+      "comment" : "Connection editor: help of a numeric field. The arguments are the limits.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A number from %1$@ to %2$@." } }
+      }
+    },
+    "connections.editor.reason.hostNotFound" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server could not be found." } }
+      }
+    },
+    "connections.editor.reason.notADirectory" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The initial folder is not a folder." } }
+      }
+    },
+    "connections.editor.reason.notFound" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The initial folder does not exist." } }
+      }
+    },
+    "connections.editor.reason.permissionDenied" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The account may not open the initial folder." } }
+      }
+    },
+    "connections.editor.reason.portRefused" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server refused the connection on this port." } }
+      }
+    },
+    "connections.editor.reason.settingInvalid" : {
+      "comment" : "Connection editor: reason in the red banner after Test Connection or Connect.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A setting of the connection is not valid." } }
+      }
+    },
+    "connections.editor.result.details" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Details" } }
+      }
+    },
+    "connections.editor.result.dismiss" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Dismiss" } }
+      }
+    },
+    "connections.editor.result.failure" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection failed." } }
+      }
+    },
+    "connections.editor.result.success" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection succeeded." } }
+      }
+    },
+    "connections.editor.result.time %@" : {
+      "comment" : "The argument is the number of seconds, for example 0.4.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected in %@ s." } }
+      }
+    },
+    "connections.editor.secret.forgetPassphrase" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget Passphrase" } }
+      }
+    },
+    "connections.editor.secret.forgetPassword" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget Password" } }
+      }
+    },
+    "connections.editor.secret.notYet" : {
+      "comment" : "Connection editor: why a password field is disabled.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "It can be entered once the connection is saved." } }
+      }
+    },
+    "connections.editor.secret.passphraseNotSaved" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The passphrase could not be saved in the Keychain. The rest of the connection is saved, and you will be asked for the passphrase when you connect." } }
+      }
+    },
+    "connections.editor.secret.passwordNotSaved" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password could not be saved in the Keychain. The rest of the connection is saved, and you will be asked for the password when you connect." } }
+      }
+    },
+    "connections.editor.secret.stored" : {
+      "comment" : "Connection editor: beside a secret.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stored in Keychain" } }
+      }
+    },
+    "connections.editor.section.authentication" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
+      }
+    },
+    "connections.editor.section.folders" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folders" } }
+      }
+    },
+    "connections.editor.section.identity" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Identity" } }
+      }
+    },
+    "connections.editor.section.options" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Options" } }
+      }
+    },
+    "connections.editor.section.server" : {
+      "comment" : "Connection editor: section.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "connections.editor.test" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Test Connection" } }
+      }
+    },
+    "connections.editor.test.help" : {
+      "comment" : "Help of Test Connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A test asks for the password or passphrase again, because it does not use the Keychain." } }
+      }
+    },
+    "connections.editor.testing" : {
+      "comment" : "Connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Testing…" } }
+      }
+    },
+    "connections.editor.unencrypted" : {
+      "comment" : "Beside the protocol, for one whose traffic is not protected. An open lock stands before it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not encrypted" } }
+      }
+    },
+    "connections.empty.add" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add Connection" } }
+      }
+    },
+    "connections.empty.import" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import…" } }
+      }
+    },
+    "connections.empty.message" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add a server, or import hosts from ~/.ssh/config." } }
+      }
+    },
+    "connections.empty.title" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Connections" } }
+      }
+    },
+    "connections.export" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Export…" } }
+      }
+    },
+    "connections.export.filename" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections" } }
+      }
+    },
+    "connections.favourite.add" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add to Favourites" } }
+      }
+    },
+    "connections.favourite.remove" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove from Favourites" } }
+      }
+    },
+    "connections.group.create" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Create" } }
+      }
+    },
+    "connections.group.delete" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete Group" } }
+      }
+    },
+    "connections.group.moveDown" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Down" } }
+      }
+    },
+    "connections.group.moveUp" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Up" } }
+      }
+    },
+    "connections.group.name" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "connections.group.newTitle" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Group" } }
+      }
+    },
+    "connections.group.rename" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename…" } }
+      }
+    },
+    "connections.group.renameConfirm" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename" } }
+      }
+    },
+    "connections.group.renameTitle" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename Group" } }
+      }
+    },
+    "connections.import" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import…" } }
+      }
+    },
+    "connections.import.confirm" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import" } }
+      }
+    },
+    "connections.import.failure.hostsUnavailable" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The background service did not answer, so the hosts of ~/.ssh/config could not be read." } }
+      }
+    },
+    "connections.import.failure.newerVersion" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file comes from a newer version of CleanerFiles." } }
+      }
+    },
+    "connections.import.failure.noHosts" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No hosts were found in ~/.ssh/config." } }
+      }
+    },
+    "connections.import.failure.notAnExport" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file is not a list of connections exported by CleanerFiles." } }
+      }
+    },
+    "connections.import.failure.tooLarge" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file is too large to be a list of connections." } }
+      }
+    },
+    "connections.import.failure.unreadable" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file could not be read." } }
+      }
+    },
+    "connections.import.favourite" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Favourite" } }
+      }
+    },
+    "connections.import.field.options" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Options" } }
+      }
+    },
+    "connections.import.field.share" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Share" } }
+      }
+    },
+    "connections.import.localFolder %@" : {
+      "comment" : "In the import sheet. The argument is a folder path.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Local Folder: %@" } }
+      }
+    },
+    "connections.import.nothing" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No connections were found." } }
+      }
+    },
+    "connections.import.reason.invalid %@" : {
+      "comment" : "Why a record was skipped. The argument is the name of a field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not a valid value: %@" } }
+      }
+    },
+    "connections.import.reason.malformed" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The record cannot be read" } }
+      }
+    },
+    "connections.import.reason.unknownProtocol" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unknown protocol" } }
+      }
+    },
+    "connections.import.record %lld" : {
+      "comment" : "A skipped record without a name. The argument is its place in the file.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Record %lld" } }
+      }
+    },
+    "connections.import.skippedHeading" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not imported" } }
+      }
+    },
+    "connections.import.title" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import Connections" } }
+      }
+    },
+    "connections.importSSH" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Import from ~/.ssh/config…" } }
+      }
+    },
+    "connections.more" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "More" } }
+      }
+    },
+    "connections.newGroup" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Group…" } }
+      }
+    },
+    "connections.ok" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
+    "connections.problem.export" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The connections could not be exported." } }
+      }
+    },
+    "connections.problem.notStored" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The change could not be saved." } }
+      }
+    },
+    "connections.row.detail %@ %@" : {
+      "comment" : "Second line of a connection in the list, in the import sheet and in Connect to Server. The arguments are the protocol and the user or host, or the host and such a line.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@" } }
+      }
+    },
+    "connections.search" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search connections" } }
+      }
+    },
+    "connections.status.connected" : {
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
+      }
+    },
+    "connections.status.connecting" : {
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
+      }
+    },
+    "connections.status.failed" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection failed" } }
+      }
+    },
+    "connections.status.none" : {
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not connected" } }
+      }
+    },
+    "connections.status.reconnecting" : {
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting" } }
+      }
+    },
+    "connections.title" : {
+      "comment" : "Title of the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections" } }
+      }
+    },
+    "connections.unreadable" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved connections cannot be read." } }
+      }
+    },
     "credential.cancel" : {
       "comment" : "Credential sheet: button",
       "extractionState" : "manual",
@@ -1520,6 +2933,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t duplicate" } }
       }
     },
+    "fileCommand.failed.link" : {
+      "comment" : "Alert title. For symbolic links.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t make the link" } }
+      }
+    },
     "fileCommand.failed.move" : {
       "comment" : "Alert title.",
       "extractionState" : "manual",
@@ -1539,6 +2959,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t make a new folder" } }
+      }
+    },
+    "fileCommand.failed.redo" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t redo" } }
       }
     },
     "fileCommand.failed.rename" : {
@@ -1562,6 +2989,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t move to the Trash" } }
       }
     },
+    "fileCommand.failed.undo" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t undo" } }
+      }
+    },
     "fileCommand.move.text" : {
       "comment" : "Alert text.",
       "extractionState" : "manual",
@@ -1581,6 +3015,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
+    "fileCommand.undo.folderIsMissing" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder that the items would go to no longer exists. Nothing was changed." } }
+      }
+    },
+    "fileCommand.undo.itemsAreMissing" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items are no longer where they were. Nothing was changed." } }
+      }
+    },
+    "fileCommand.undo.needsOneVolume" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items would have to move to another volume, which CleanerFiles can’t do yet. Nothing was changed." } }
+      }
+    },
+    "fileCommand.promised.none.text" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The other app didn’t hand over the files. Nothing was changed." } }
+      }
+    },
+    "fileCommand.promised.none.title" : {
+      "comment" : "Alert title. After a drop from another app that writes the files itself.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The files didn’t arrive" } }
+      }
+    },
+    "fileCommand.promised.some.text" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The other app didn’t hand over all the files. Those that did arrive are being moved." } }
+      }
+    },
+    "fileCommand.promised.some.title" : {
+      "comment" : "Alert title. After a drop from another app that writes the files itself.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Some files didn’t arrive" } }
       }
     },
     "hostKey.address %@ %@" : {
@@ -1758,6 +3241,237 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
       }
     },
+    "inspector.access.none" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No access" } }
+      }
+    },
+    "inspector.access.readAndWrite" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Read & Write" } }
+      }
+    },
+    "inspector.access.readOnly" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Read only" } }
+      }
+    },
+    "inspector.access.writeOnly" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Write only" } }
+      }
+    },
+    "inspector.calculate" : {
+      "comment" : "Link that calculates the size of a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Calculate" } }
+      }
+    },
+    "inspector.changing" : {
+      "comment" : "Under a control while the change is made.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Changing…" } }
+      }
+    },
+    "inspector.created" : {
+      "comment" : "Label of the date in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Created" } }
+      }
+    },
+    "inspector.empty" : {
+      "comment" : "The inspector without anything to show.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Selection" } }
+      }
+    },
+    "inspector.everyone" : {
+      "comment" : "Label of a pop-up with permissions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Everyone" } }
+      }
+    },
+    "inspector.failed" : {
+      "comment" : "Under a control whose change failed without a known reason.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The change could not be made." } }
+      }
+    },
+    "inspector.general" : {
+      "comment" : "Heading in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "General" } }
+      }
+    },
+    "inspector.group" : {
+      "comment" : "Label of a pop-up with permissions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Group" } }
+      }
+    },
+    "inspector.group %@" : {
+      "comment" : "Label of a pop-up with permissions. The name of the group.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Group (%@)" } }
+      }
+    },
+    "inspector.kind" : {
+      "comment" : "Label in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Kind" } }
+      }
+    },
+    "inspector.locked" : {
+      "comment" : "Checkbox in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Locked" } }
+      }
+    },
+    "inspector.missing" : {
+      "comment" : "In place of a value that is not known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
+      }
+    },
+    "inspector.modified" : {
+      "comment" : "Label of the date in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Modified" } }
+      }
+    },
+    "inspector.octal" : {
+      "comment" : "Label of the permissions as a number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Octal" } }
+      }
+    },
+    "inspector.offline" : {
+      "comment" : "Footnote in the inspector without a connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline." } }
+      }
+    },
+    "inspector.offline %@" : {
+      "comment" : "Footnote in the inspector without a connection. The time of the last reading.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline. Showing details from %@." } }
+      }
+    },
+    "inspector.owner" : {
+      "comment" : "Label of a pop-up with permissions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Owner" } }
+      }
+    },
+    "inspector.owner %@" : {
+      "comment" : "Label of a pop-up with permissions. The name of the owner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Owner (%@)" } }
+      }
+    },
+    "inspector.permissions" : {
+      "comment" : "Heading in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Permissions" } }
+      }
+    },
+    "inspector.permissions.mixed" : {
+      "comment" : "In place of the permissions of several items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items have different permissions." } }
+      }
+    },
+    "inspector.several %lld" : {
+      "comment" : "Heading for several selected items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "inspector.size" : {
+      "comment" : "Label in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Size" } }
+      }
+    },
+    "inspector.size.atLeast %@" : {
+      "comment" : "The size of a folder of which a part could not be read.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "At least %@" } }
+      }
+    },
+    "inspector.size.items %@ %lld" : {
+      "comment" : "The size of a folder and the number of items in it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "inspector.tags" : {
+      "comment" : "Label of a text field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
+      }
+    },
+    "inspector.tags.help" : {
+      "comment" : "Tooltip of the text field for tags.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Separate tags with commas and press Return." } }
+      }
+    },
+    "inspector.where" : {
+      "comment" : "Label of the folder that the item is in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Where" } }
+      }
+    },
     "key.escape" : {
       "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
       "extractionState" : "manual",
@@ -1777,6 +3491,167 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Space" } }
+      }
+    },
+    "lists.cancel" : {
+      "comment" : "Button of the sheets for saved transfer lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "lists.delete" : {
+      "comment" : "Button: deletes the selected saved transfer list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "lists.delete.text" : {
+      "comment" : "Question before a saved transfer list is deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The files in the list are not touched. You can’t undo this." } }
+      }
+    },
+    "lists.delete.title %@" : {
+      "comment" : "Question before a saved transfer list is deleted. The argument is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete the list “%@”?" } }
+      }
+    },
+    "lists.done" : {
+      "comment" : "Button that closes the sheet with the saved transfer lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }
+      }
+    },
+    "lists.manage.title" : {
+      "comment" : "Title of the sheet with the saved transfer lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer Lists" } }
+      }
+    },
+    "lists.menu" : {
+      "comment" : "Menu in the Prepared section: save as a list, open a saved list, manage the lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Lists" } }
+      }
+    },
+    "lists.name" : {
+      "comment" : "Label of the field for the name of a saved transfer list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "lists.reason.move" : {
+      "comment" : "Why Save as List is disabled: the prepared items include a move",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A list holds copies only. Change the moves to copies first." } }
+      }
+    },
+    "lists.reason.none" : {
+      "comment" : "Why Manage Lists is disabled",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "There are no saved lists." } }
+      }
+    },
+    "lists.reason.notRead" : {
+      "comment" : "Why Save as List is disabled: the file with the lists could not be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved lists can’t be read, so a new one would be lost." } }
+      }
+    },
+    "lists.reason.nothing" : {
+      "comment" : "Why the prepared items cannot be saved as a list, or a list cannot be opened",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing is prepared, or the transfers are being started." } }
+      }
+    },
+    "lists.reason.taken" : {
+      "comment" : "Why a saved transfer list cannot get this name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another list has this name." } }
+      }
+    },
+    "lists.rename" : {
+      "comment" : "Button: gives the selected saved transfer list the name in the field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename" } }
+      }
+    },
+    "lists.replace.confirm" : {
+      "comment" : "Button: replaces the saved transfer list that has the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "lists.replace.text" : {
+      "comment" : "Question before a saved transfer list is replaced",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A list with this name exists. Its items are replaced by what is prepared now." } }
+      }
+    },
+    "lists.replace.title %@" : {
+      "comment" : "Question before a saved transfer list is replaced. The argument is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace the list “%@”?" } }
+      }
+    },
+    "lists.save.confirm" : {
+      "comment" : "Button: saves the prepared copies as a list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save" } }
+      }
+    },
+    "lists.save.title" : {
+      "comment" : "Title of the sheet that saves the prepared copies as a list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save as List" } }
+      }
+    },
+    "lists.save.text %lld" : {
+      "comment" : "Sheet that saves the prepared copies as a list. The argument is how many items it gets",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "The list keeps where %lld item is and goes to, not the file itself." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "The list keeps where %lld items are and go to, not the files themselves." } }
+            }
+          }
+        }
+      }
+    },
+    "lists.summary %lld %@" : {
+      "comment" : "A saved transfer list: how many items it has, and what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item · %@" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items · %@" } }
+            }
+          }
+        }
       }
     },
     "menu.app" : {
@@ -1854,6 +3729,279 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "untitled folder" } }
+      }
+    },
+    "prepared.changeDestination" : {
+      "comment" : "Prepared section: button that lets the user choose another folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Change Destination…" } }
+      }
+    },
+    "prepared.count %lld" : {
+      "comment" : "Transfers popover: how many items are prepared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld prepared" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld prepared" } }
+            }
+          }
+        }
+      }
+    },
+    "prepared.go" : {
+      "comment" : "Prepared section and transfers popover: button that starts what is prepared",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go" } }
+      }
+    },
+    "prepared.operation" : {
+      "comment" : "Prepared section: accessibility label of the pop-up with Copy and Move",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Operation" } }
+      }
+    },
+    "prepared.operation.copy" : {
+      "comment" : "Prepared section: pop-up before “to /folder”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
+      }
+    },
+    "prepared.operation.move" : {
+      "comment" : "Prepared section: pop-up before “to /folder”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move" } }
+      }
+    },
+    "prepared.policy" : {
+      "comment" : "Prepared section: label of the pop-up with what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If a file exists:" } }
+      }
+    },
+    "prepared.policy.ask" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Ask" } }
+      }
+    },
+    "prepared.policy.keepBoth" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep Both" } }
+      }
+    },
+    "prepared.policy.replace" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "prepared.policy.replaceIfNewer" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace if Newer" } }
+      }
+    },
+    "prepared.policy.skip" : {
+      "comment" : "Prepared section: what happens to a file that exists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skip" } }
+      }
+    },
+    "prepared.problem.damaged.detail %@" : {
+      "comment" : "Banner in the transfer panel, details; the name of a file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The old file is now “%@” in ~/Library/Application Support/org.crusell.cleanerfiles/Store." } }
+      }
+    },
+    "prepared.problem.damaged.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Their file is damaged. It has been set aside, and the list starts empty." } }
+      }
+    },
+    "prepared.problem.damaged.title" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The prepared transfers could not be read" } }
+      }
+    },
+    "prepared.problem.file" : {
+      "comment" : "Banner in the transfer panel, details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file is transfer-lists.json in ~/Library/Application Support/org.crusell.cleanerfiles/Store." } }
+      }
+    },
+    "prepared.problem.newer.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A newer version of CleanerFiles has saved them. What you prepare now is not kept when you quit." } }
+      }
+    },
+    "prepared.problem.notRead.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Their file cannot be opened. What you prepare now is not kept when you quit." } }
+      }
+    },
+    "prepared.problem.notRead.title" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved prepared transfers are not available" } }
+      }
+    },
+    "prepared.problem.notSaved.text" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The latest changes are lost if you quit now." } }
+      }
+    },
+    "prepared.problem.notSaved.title" : {
+      "comment" : "Banner in the transfer panel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The prepared transfers could not be saved" } }
+      }
+    },
+    "prepared.reason.connection" : {
+      "comment" : "Prepared section: why an item was not started",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection was deleted" } }
+      }
+    },
+    "prepared.reason.destination" : {
+      "comment" : "Prepared section: why an item was not started; the folder it goes to is missing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Destination not found" } }
+      }
+    },
+    "prepared.reason.name" : {
+      "comment" : "Prepared section: why an item was not started; the policy is to replace, and two items for the folder have one name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another item here has this name" } }
+      }
+    },
+    "prepared.reason.notAccepted" : {
+      "comment" : "Prepared section: why an item was not started, when nothing more is known",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Could not be started" } }
+      }
+    },
+    "prepared.reason.source" : {
+      "comment" : "Prepared section: why an item was not started; it is missing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not found" } }
+      }
+    },
+    "prepared.reason.waits" : {
+      "comment" : "Prepared section: why an item was not started; it would take or replace what another item of the list needs, and can start after that one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waits for another item here" } }
+      }
+    },
+    "prepared.title" : {
+      "comment" : "Prepared section: heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Prepared" } }
+      }
+    },
+    "prepared.to %@" : {
+      "comment" : "Prepared section: follows the pop-up with Copy or Move; the path of the destination folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "to %@" } }
+      }
+    },
+    "quickConnect.cancel" : {
+      "comment" : "Button of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "quickConnect.connect" : {
+      "comment" : "Default button of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "quickConnect.field" : {
+      "comment" : "VoiceOver label of the field of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server or address" } }
+      }
+    },
+    "quickConnect.invalidURL" : {
+      "comment" : "Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This address is not complete or not valid." } }
+      }
+    },
+    "quickConnect.list" : {
+      "comment" : "VoiceOver label of the list of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Saved connections" } }
+      }
+    },
+    "quickConnect.placeholder" : {
+      "comment" : "Placeholder of the field of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search connections or type sftp://user@host" } }
+      }
+    },
+    "quickConnect.save" : {
+      "comment" : "Check box of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save to Connections" } }
+      }
+    },
+    "quickConnect.title" : {
+      "comment" : "Title of a sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect to Server" } }
+      }
+    },
+    "quickConnect.unsupportedScheme" : {
+      "comment" : "Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This kind of address is not supported." } }
       }
     },
     "quit.cancel" : {
@@ -1982,6 +4130,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add “%@” to Favourites" } }
       }
     },
+    "sidebar.connect" : {
+      "comment" : "Item of the context menu of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "sidebar.disconnect" : {
+      "comment" : "Item of the context menu of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect" } }
+      }
+    },
     "sidebar.eject" : {
       "comment" : "Item of the context menu of a volume in the sidebar.",
       "extractionState" : "manual",
@@ -2031,6 +4193,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove from Favourites" } }
       }
     },
+    "sidebar.servers" : {
+      "comment" : "Title of the sidebar section with the favourite servers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Servers" } }
+      }
+    },
+    "sidebar.status.disconnected" : {
+      "comment" : "State of a server in the sidebar, after a disconnect. Tooltip and VoiceOver value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnected" } }
+      }
+    },
+    "sidebar.status.offline" : {
+      "comment" : "State of a server in the sidebar whose connection has failed or is lost. Tooltip and VoiceOver value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } }
+      }
+    },
     "sidebar.tags" : {
       "comment" : "Title of the sidebar section with the tags of Finder.",
       "extractionState" : "manual",
@@ -2059,6 +4242,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles Needs Access to “%@”" } }
       }
     },
+    "state.connecting.cancel" : {
+      "comment" : "Button of a pane that is connecting.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "state.connecting.title" : {
+      "comment" : "Pane that is connecting to a server without a name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting…" } }
+      }
+    },
+    "state.connecting.titleNamed %@" : {
+      "comment" : "Pane that is connecting. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting to %@…" } }
+      }
+    },
     "state.empty.title" : {
       "comment" : "Shown in place of the file list when the folder has no items to show.",
       "extractionState" : "manual",
@@ -2066,11 +4270,32 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder Is Empty" } }
       }
     },
+    "state.error.authentication" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server did not accept the sign-in. Check the user name and the password or key." } }
+      }
+    },
+    "state.error.certificate" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The certificate of the server was not accepted, so CleanerFiles did not connect." } }
+      }
+    },
     "state.error.goBack" : {
       "comment" : "Button that returns to the previous folder.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go Back" } }
+      }
+    },
+    "state.error.hostKey" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The key of the server was not accepted, so CleanerFiles did not connect." } }
       }
     },
     "state.error.notFound" : {
@@ -2108,6 +4333,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
       }
     },
+    "state.error.unsupported" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles cannot open this kind of connection yet." } }
+      }
+    },
     "state.noResults.searchSubfolders" : {
       "comment" : "Button in a pane where nothing matches.",
       "extractionState" : "manual",
@@ -2127,6 +4359,69 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Results for “%@”" } }
+      }
+    },
+    "state.notConnected.cancelled %@" : {
+      "comment" : "Pane of a server. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting to %@ was cancelled." } }
+      }
+    },
+    "state.notConnected.connect" : {
+      "comment" : "Default button of a pane of a server that is not connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "state.notConnected.hint %@" : {
+      "comment" : "Pane of a server that is not connected. The argument is a keyboard shortcut.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Press %@ to choose another server." } }
+      }
+    },
+    "state.notConnected.idle %@" : {
+      "comment" : "Pane of a server. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ was disconnected after being idle." } }
+      }
+    },
+    "state.notConnected.requested %@" : {
+      "comment" : "Pane of a server. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "You disconnected from %@." } }
+      }
+    },
+    "state.notConnected.restored %@" : {
+      "comment" : "Pane of a server, for instance of a restored tab. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles is not connected to %@." } }
+      }
+    },
+    "state.notConnected.title" : {
+      "comment" : "Title of a pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not Connected" } }
+      }
+    },
+    "state.notConnected.unnamed" : {
+      "comment" : "Pane of a server whose connection is not known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles is not connected to this server." } }
+      }
+    },
+    "state.notConnected.unsaved" : {
+      "comment" : "Pane of a server whose connection is not in Connections.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This connection is not saved, so it cannot be connected again." } }
       }
     },
     "toolbar.connect" : {
@@ -2245,7 +4540,7 @@
       "comment" : "Empty transfers panel.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5, or drag them across." } }
       }
     },
     "transfers.empty.title" : {
@@ -2563,11 +4858,592 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "there is a problem with the transfer queue" } }
       }
     },
+    "unencrypted.address %@ %@" : {
+      "comment" : "Warning before an unencrypted password: host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, port %2$@" } }
+      }
+    },
+    "unencrypted.body" : {
+      "comment" : "Warning before an unencrypted password: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password and all files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them." } }
+      }
+    },
+    "unencrypted.cancel" : {
+      "comment" : "Warning before an unencrypted password: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "unencrypted.connect" : {
+      "comment" : "Warning before an unencrypted password: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect Anyway" } }
+      }
+    },
+    "unencrypted.label.address" : {
+      "comment" : "Warning before an unencrypted password: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Address" } }
+      }
+    },
+    "unencrypted.note" : {
+      "comment" : "Warning before an unencrypted password: what Connect Anyway does for a saved connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If you connect anyway, CleanerFiles won’t ask again on this Mac for this server." } }
+      }
+    },
+    "unencrypted.title %@" : {
+      "comment" : "Warning before an unencrypted password: title; the name of the connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect to “%@” Without Encryption?" } }
+      }
+    },
+    "unencrypted.warning" : {
+      "comment" : "Warning before an unencrypted password: VoiceOver name of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
+      }
+    },
     "window.subtitle %@ %@" : {
       "comment" : "Subtitle of a window. The first argument is the name of the volume, the second the free space on it, such as “120 GB”.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ — %2$@ available" } }
+      }
+    },
+    "batchRename.title %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Title. The argument is how many items are selected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Rename %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Rename %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.subtitle %@" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Subtitle. The argument is the folder, as its last two folder names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "in %@" } }
+      }
+    },
+    "batchRename.preview" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Heading above the table of current and new names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preview" } }
+      }
+    },
+    "batchRename.rule.type" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Label of the pop-up that chooses the type of a rule, for accessibility.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rule type" } }
+      }
+    },
+    "batchRename.rule.move" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Accessibility label of the handle that moves a rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move rule" } }
+      }
+    },
+    "batchRename.rule.add" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Accessibility label of the button that adds a rule after this one.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add Rule" } }
+      }
+    },
+    "batchRename.rule.remove" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Accessibility label of the button that removes a rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove Rule" } }
+      }
+    },
+    "batchRename.rule.options" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Accessibility label of the menu with the options of a Replace Text rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rule Options" } }
+      }
+    },
+    "batchRename.kind.replaceText" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Type of rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace Text" } }
+      }
+    },
+    "batchRename.kind.addText" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Type of rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add Text" } }
+      }
+    },
+    "batchRename.kind.number" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Type of rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Number" } }
+      }
+    },
+    "batchRename.kind.changeCase" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Type of rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Change Case" } }
+      }
+    },
+    "batchRename.kind.date" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Type of rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date" } }
+      }
+    },
+    "batchRename.kind.removeCharacters" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Type of rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove Characters" } }
+      }
+    },
+    "batchRename.field.find" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Replace Text: the text to find.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Find" } }
+      }
+    },
+    "batchRename.field.replacement" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Replace Text: the text that replaces it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace with" } }
+      }
+    },
+    "batchRename.field.regex" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Checkbox of Replace Text: the find text is a regular expression.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Regex" } }
+      }
+    },
+    "batchRename.field.caseSensitive" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Menu item of Replace Text: upper and lower case must match.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Case-Sensitive" } }
+      }
+    },
+    "batchRename.field.text" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Add Text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Text" } }
+      }
+    },
+    "batchRename.field.start" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Number: the first number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Start at" } }
+      }
+    },
+    "batchRename.field.digits" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Number: how many digits, padded with zeros.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Digits" } }
+      }
+    },
+    "batchRename.field.separator" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Number: text between the number and the name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Separator" } }
+      }
+    },
+    "batchRename.field.format" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Date: the date format, such as yyyy-MM-dd.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Format" } }
+      }
+    },
+    "batchRename.field.count" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Field of Remove Characters: how many characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Count" } }
+      }
+    },
+    "batchRename.position.before" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Where text, a number or a date goes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Before name" } }
+      }
+    },
+    "batchRename.position.after" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Where text, a number or a date goes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "After name" } }
+      }
+    },
+    "batchRename.position.replace" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). A number or a date replaces the name; the extension stays.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace name" } }
+      }
+    },
+    "batchRename.case.lower" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Style of Change Case.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "lowercase" } }
+      }
+    },
+    "batchRename.case.upper" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Style of Change Case.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "UPPERCASE" } }
+      }
+    },
+    "batchRename.case.title" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Style of Change Case.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Title Case" } }
+      }
+    },
+    "batchRename.part.name" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). What Change Case applies to.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Apply to name" } }
+      }
+    },
+    "batchRename.part.extension" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). What Change Case applies to.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Apply to extension" } }
+      }
+    },
+    "batchRename.part.both" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). What Change Case applies to.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name and extension" } }
+      }
+    },
+    "batchRename.source.modified" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Which date the Date rule inserts.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date modified" } }
+      }
+    },
+    "batchRename.source.created" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Which date the Date rule inserts.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date created" } }
+      }
+    },
+    "batchRename.remove.start" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Side of Remove Characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From start" } }
+      }
+    },
+    "batchRename.remove.end" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Side of Remove Characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From end" } }
+      }
+    },
+    "batchRename.rule.unmatchedParenthesis" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Under the Find field when the regular expression has a bracket without its partner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unmatched parenthesis" } }
+      }
+    },
+    "batchRename.rule.invalidRegularExpression" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Under the Find field when the regular expression cannot be used.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not a valid regular expression" } }
+      }
+    },
+    "batchRename.column.current" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Column of the preview.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Current Name" } }
+      }
+    },
+    "batchRename.column.new" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Column of the preview.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Name" } }
+      }
+    },
+    "batchRename.column.note" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Column of the preview with what is wrong or what happened.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Note" } }
+      }
+    },
+    "batchRename.note.noMatch %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row whose name a Replace Text rule did not find. The argument is the number of the rule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No match for rule %lld" } }
+      }
+    },
+    "batchRename.problem.duplicate" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: another item would get the same name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Duplicate name" } }
+      }
+    },
+    "batchRename.problem.existsInFolder" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: an item of the folder has that name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name already exists in folder" } }
+      }
+    },
+    "batchRename.problem.empty" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: the new name is empty.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name is empty" } }
+      }
+    },
+    "batchRename.problem.reserved" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: the new name is . or ..",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name not allowed" } }
+      }
+    },
+    "batchRename.problem.invalidCharacter %@" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: the new name has a character that names cannot have. The argument is the character, or NUL.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Invalid character ‘%@’" } }
+      }
+    },
+    "batchRename.problem.tooLong" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: the new name is longer than 255 bytes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name too long" } }
+      }
+    },
+    "batchRename.problem.unreadable" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row: the new name is longer than 255 bytes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name has unreadable characters" } }
+      }
+    },
+    "batchRename.outcome.renamed" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row after the rename stopped or failed: this item has its new name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Renamed" } }
+      }
+    },
+    "batchRename.outcome.cancelled" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row after the rename was stopped: this item kept its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not renamed" } }
+      }
+    },
+    "batchRename.outcome.failed" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Note of a row whose rename failed for a reason the app has no text for.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Could not be renamed" } }
+      }
+    },
+    "batchRename.footer.ready" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer when Rename can be chosen, on a server (no undo).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No name conflicts" } }
+      }
+    },
+    "batchRename.footer.ready.undoable" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer when Rename can be chosen, in a local folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No name conflicts · ⌘Z undoes the rename" } }
+      }
+    },
+    "batchRename.footer.duplicate %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer. The argument is how many items clash.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item would get the same name as another. Add a Number rule." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items would get the same name. Add a Number rule." } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.footer.existsInFolder %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer. The argument is how many new names are taken.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld new name already exists in the folder. Change the rules." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld new names already exist in the folder. Change the rules." } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.footer.invalid %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer. The argument is how many new names are not allowed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld new name is not allowed. Change the rules." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld new names are not allowed. Change the rules." } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.footer.rule %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer. The argument is the number of the rule whose regular expression cannot be used.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fix the regular expression of rule %lld." } }
+      }
+    },
+    "batchRename.footer.failed %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer after a rename with failures. The argument is how many items were not renamed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item could not be renamed." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items could not be renamed." } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.footer.notStarted %@" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer when the rename could not start. The argument is the reason.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The rename did not start. %@" } }
+      }
+    },
+    "batchRename.hint" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Footer while no rule changes a name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add a rule to change names" } }
+      }
+    },
+    "batchRename.cancel" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "batchRename.close" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Button after the rename stopped or failed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close" } }
+      }
+    },
+    "batchRename.stop" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Button while the rename runs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } }
+      }
+    },
+    "batchRename.apply %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Default button. The argument is how many items get a new name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Rename %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Rename %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.retry %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Button after failures. The argument is how many failed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Retry %lld Failed" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Retry %lld Failed" } }
+            }
+          }
+        }
+      }
+    },
+    "batchRename.renaming %lld %lld" : {
+      "comment" : "Rename Items… sheet (design-spec.md section 14). Progress while the rename runs. The arguments are the items done and all items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Renaming %1$lld of %2$lld…" } }
       }
     }
   },

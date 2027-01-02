@@ -38,6 +38,8 @@ struct WindowSnapshot: Codable, Equatable {
     var showsTabBar: Bool
     var showsHiddenFiles: Bool
     var sidebarVisible: Bool
+    /// nil in a snapshot of a version that had no inspector.
+    var inspectorVisible: Bool?
     /// nil in a snapshot of a version that had no bottom panel.
     var bottomPanel: BottomPanelState?
     var first: Pane
@@ -62,6 +64,7 @@ struct WindowSnapshot: Codable, Equatable {
         showsTabBar = window.showsTabBar
         showsHiddenFiles = window.showsHiddenFiles
         sidebarVisible = window.sidebarVisible
+        inspectorVisible = window.inspectorVisible
         bottomPanel = window.bottomPanel
         first = Pane(window.panes.first)
         second = Pane(window.panes.second)
@@ -104,11 +107,13 @@ extension WindowSnapshot.Tab {
 extension WindowModel {
     convenience init(
         _ snapshot: WindowSnapshot, id: WindowID, homeFolder: VFSPath, recentFolders: RecentFolders,
-        settings: SettingsModel, transfers: TransferQueueModel? = nil
+        settings: SettingsModel, transfers: TransferQueueModel? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil, springLoading: SpringLoading = SpringLoading()
     ) {
         self.init(
             id: id, first: PaneModel(snapshot.first), second: PaneModel(snapshot.second), homeFolder: homeFolder,
-            recentFolders: recentFolders, settings: settings, transfers: transfers)
+            recentFolders: recentFolders, settings: settings, transfers: transfers, pasteboard: pasteboard,
+            staging: staging, springLoading: springLoading)
         frame = snapshot.frame
         layout = snapshot.layout
         activePane = snapshot.activePane
@@ -119,6 +124,7 @@ extension WindowModel {
         showsTabBar = snapshot.showsTabBar
         showsHiddenFiles = snapshot.showsHiddenFiles
         sidebarVisible = snapshot.sidebarVisible
+        if let isVisible = snapshot.inspectorVisible { inspectorVisible = isVisible }
         if let panel = snapshot.bottomPanel { bottomPanel = panel }
     }
 }

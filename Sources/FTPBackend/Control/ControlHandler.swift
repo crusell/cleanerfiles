@@ -25,6 +25,8 @@ final class ControlHandler: ChannelInboundHandler {
     private var context: ChannelHandlerContext?
     /// Set when TLS starts.
     private var tlsSession: TLSSession?
+    /// Set when TLS starts with a verifier.
+    private var certificate: (check: CertificateCheck, accepted: EventLoopPromise<Void>, shown: EventLoopPromise<Void>)?
 
     private var input = ByteBuffer()
     private var parser = ReplyParser()
@@ -74,7 +76,8 @@ final class ControlHandler: ChannelInboundHandler {
     }
 
     /// Fails with `protocolViolation` if the server has sent anything in clear text that was not asked for: it must
-    /// not count as a part of the TLS session. What is sent from now on waits for the end of the handshake.
+    /// not count as a part of the TLS session. What is sent from now on waits for the end of the handshake. With a
+    /// verifier this succeeds when the certificate has come: send nothing before `certificateAccepted` has succeeded.
     func startTLS(_ session: TLSSession) -> EventLoopFuture<Void> {
         if let error { return loop.makeFailedFuture(error) }
         guard let context, unread == nil, input.readableBytes == 0, !parser.isInsideReply else {
@@ -82,11 +85,27 @@ final class ControlHandler: ChannelInboundHandler {
         }
         do {
             tlsSession = session
-            try context.pipeline.syncOperations.addHandler(session.controlHandler(), position: .first)
-            return loop.makeSucceededVoidFuture()
+            guard session.hasVerifier else {
+                try context.pipeline.syncOperations.addHandler(session.controlHandler(), position: .first)
+                return loop.makeSucceededVoidFuture()
+            }
+            let shown = loop.makePromise(of: Void.self)
+            let accepted = loop.makePromise(of: Void.self)
+            let check = CertificateCheck(shown: shown, accepted: accepted)
+            certificate = (check, accepted, shown)
+            try context.pipeline.syncOperations.addHandler(session.controlHandler(check), position: .first)
+            return shown.futureResult
         } catch {
             return failed(sessionError(error))
         }
+    }
+
+    /// Runs the verifier, if there is one, and succeeds when it has accepted. If it refuses, the connection ends.
+    func certificateAccepted() -> EventLoopFuture<Void> {
+        // Not the error of the connection: the server can have said before why it refuses the client.
+        guard let certificate else { return loop.makeSucceededVoidFuture() }
+        certificate.check.start()
+        return certificate.accepted.futureResult
     }
 
     /// Sends one line, end included, and waits for the reply to it.
@@ -140,7 +159,12 @@ final class ControlHandler: ChannelInboundHandler {
     /// Closes the socket at once. With `politely`, TLS is closed first, which can take the server some seconds.
     func end(_ error: VFSError, politely: Bool = false) {
         guard self.error == nil else { return }
+        // A refusal says more than the failed handshake that it leads to, or than what comes in between.
+        let error = certificate?.check.refusal ?? error
         self.error = error
+        certificate?.check.end()
+        certificate?.shown.fail(error)
+        certificate?.accepted.fail(error)
         opening?.fail(error)
         opening = nil
         waiter?.fail(error)

@@ -13,6 +13,55 @@
         private let disk = DiskFileSystem()
         private static let queueLabel = "org.crusell.cleanerfiles.localfs"
 
+        // MARK: - An access that somebody else holds for us
+
+        @Test func whereTheAccessIsHeldNoneIsAskedFor() async throws {
+            let directory = try await folder("folder", text: "original")
+            let held = try directory.appending("held")
+            let coordinator = CoordinatorDouble()
+            let files = coordinator.fileSystem().withAccessHeld(at: held)
+            try await files.rename(directory.appending("file"), to: held, overwrite: false)
+            try await files.setAttributes(held, AttributeChanges(permissions: 0o600))
+            try await files.remove(held)
+            try await files.createDirectory(held)
+            try await files.openWrite(held.appending("inside"), options: WriteOptions(mode: .truncate)).finish()
+            try await files.rename(held.appending("inside"), to: held.appending("renamed"), overwrite: false)
+            #expect(coordinator.events.values.isEmpty)
+        }
+
+        @Test func besideAHeldPlaceTheAccessIsAskedFor() async throws {
+            let directory = try await folder("folder", text: "original")
+            let (file, other) = (try directory.appending("file"), try directory.appending("held2"))
+            let coordinator = CoordinatorDouble()
+            let files = coordinator.fileSystem().withAccessHeld(at: try directory.appending("held"))
+            try await files.rename(file, to: other, overwrite: false)
+            await coordinator.waitForTheEnd()
+            #expect(coordinator.events.values == [.granted(.move(file, to: other)), .ended(openDescriptors: 0)])
+        }
+
+        /// As when a file is promised to another app: that one holds the access until the file is there.
+        @Test(.timeLimit(.minutes(1)))
+        func aFileArrivesWhileItsReceiverHoldsTheAccess() async throws {
+            let directory = try await folder("folder", text: "original")
+            let held = try directory.appending("held")
+            let (holding, isHeld) = AsyncStream<Void>.makeStream()
+            let release = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                NSFileCoordinator().coordinate(
+                    writingItemAt: URL(filePath: DiskFileSystem.filePath(held)), error: nil
+                ) { _ in
+                    isHeld.finish()
+                    _ = release.wait(timeout: .now() + 5)
+                }
+            }
+            for await _ in holding {}
+            let start = ContinuousClock.now
+            try await system.withAccessHeld(at: held).rename(directory.appending("file"), to: held, overwrite: false)
+            #expect(ContinuousClock.now - start < .seconds(4))
+            release.signal()
+            #expect(try contents(of: directory) == ["held": "original"])
+        }
+
         // MARK: - One access per operation
 
         @Test(arguments: Operation.allCases)

@@ -58,6 +58,9 @@ package enum SCPFailure {
             // Also in `Disk quota exceeded`.
             ("quota exceeded", .quotaExceeded),
             ("read-only file system", .readOnly),
+            // A loop of links leads nowhere, as the SFTP server of OpenSSH says of one.
+            ("symbolic link loop", .notFound(path)),
+            ("too many levels of symbolic links", .notFound(path)),
         ]
     }
 }

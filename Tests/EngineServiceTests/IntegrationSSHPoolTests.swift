@@ -12,7 +12,8 @@ import VFS
 /// The pool over the system `ssh`, the built `cfm-askpass` and `sshd-main` of testing.md section 6. Serialised, because
 /// it measures times.
 @Suite(
-    .serialized, .tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(2)), .serverEvidence("sshd-main"))
+    .serialized, .tags(.ssh), .requires(.sshMain), .requiresPasswordLogin, .timeLimit(.minutes(2)),
+    .serverEvidence("sshd-main"))
 struct Integration_SSH_Pool {
     @Test func fourTransferSessionsShareOneControlMaster() async throws {
         try await withSSHPool(harness()) { test in

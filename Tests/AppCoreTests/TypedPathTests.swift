@@ -1,7 +1,9 @@
-import AppCore
+import Foundation
 import TestSupport
 import Testing
 import VFS
+
+@testable import AppCore
 
 @Suite(.tags(.unit, .app))
 struct Unit_App_TypedPath {
@@ -21,6 +23,17 @@ struct Unit_App_TypedPath {
         try expect("/a/b", .root, ["a", "b"])
         try expect("a", .folder, ["a"])
         try expect("a/b", .folder, ["a", "b"])
+    }
+
+    @Test("Only a text from the root or the home folder is a path by itself")
+    func absolute() throws {
+        let home = try VFSPath(components: ["Users", "me"].map { FileName(raw: Data($0.utf8)) })
+        for (text, path) in [
+            ("/a/../b", "/b"), ("/", "/"), ("~", "/Users/me"), ("~/x", "/Users/me/x"), ("x", nil), ("/..", nil),
+            ("~/..", nil), ("", nil),
+        ] {
+            #expect(TypedPath.absolute(text, homeFolder: home)?.typed == path, "\(text)")
+        }
     }
 
     @Test("~ is the home folder, and ~x is a name")

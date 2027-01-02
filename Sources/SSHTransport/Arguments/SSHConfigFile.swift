@@ -17,8 +17,11 @@ public struct SSHConfigFile: Sendable {
     public let contents: String
 
     /// The paths must have passed `String.isAbsoluteSSHPath`. With a scratch file, `ssh` adds a new key to it and not
-    /// to `knownHostsFile`.
-    init(knownHostsFile: String, scratchKnownHostsFile: String?, homeDirectory: String, useUserConfig: Bool) {
+    /// to `knownHostsFile`. `keepAliveInterval` is in whole seconds.
+    init(
+        knownHostsFile: String, scratchKnownHostsFile: String?, homeDirectory: String, useUserConfig: Bool,
+        keepAliveInterval: Duration
+    ) {
         // Never `~`: ssh takes it from the password database, not from HOME.
         let knownHosts = [scratchKnownHostsFile, knownHostsFile, Self.userKnownHostsFile(in: homeDirectory)]
             .compactMap { $0.map(SSHQuoting.optionValue) }.joined(separator: " ")
@@ -34,7 +37,7 @@ public struct SSHConfigFile: Sendable {
             "ConnectTimeout 20",
             // A question that comes again tells the app that the answer before it was wrong.
             "NumberOfPasswordPrompts 3",
-            "ServerAliveInterval 30",
+            "ServerAliveInterval \(keepAliveInterval.components.seconds)",
             "ServerAliveCountMax 3",
             "UserKnownHostsFile \(knownHosts)",
             "StrictHostKeyChecking ask",

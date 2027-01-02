@@ -227,6 +227,9 @@ struct Unit_App_FileCommands {
         for (command, _) in Self.all {
             #expect(journey.model.state(of: command) == .disabled(.nameIsBeingEdited), "\(command)")
         }
+        for command in [Command.undo, .redo] {
+            #expect(journey.model.state(of: command) == .disabled(.nameIsBeingEdited), "\(command)")
+        }
         journey.commands.cancelRename()
         for (command, _) in Self.all { #expect(journey.model.state(of: command) == .enabled, "\(command)") }
         try await journey.expectSubmits(0)
@@ -910,8 +913,9 @@ struct Unit_App_FileCommands {
         #expect(
             commands(.items(isLocal: true)) == [
                 ["file.open", "file.openWith", "file.quickLook"], ["file.copyToOtherPane", "file.moveToOtherPane"],
-                ["file.rename", "file.extractHere", "file.duplicate"], ["edit.copy", "edit.copyPath"],
-                ["file.getInfo"], ["file.share"], ["file.trashOrDelete"],
+                ["file.rename", "file.batchRename", "file.extractHere", "file.duplicate"],
+                ["edit.copy", "edit.copyPath"],
+                ["file.getInfo", "file.calculateSize"], ["file.share"], ["file.trashOrDelete"],
             ])
         let remote = commands(.items(isLocal: false))
         #expect(remote[0] == ["file.open", "file.openWith", "file.editInExternalEditor", "file.quickLook"])

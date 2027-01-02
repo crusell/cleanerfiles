@@ -7,7 +7,7 @@ import VFS
 @testable import FTPBackend
 
 /// The certificate of a data connection that does not resume the TLS session (security.md section 7.2). The client
-/// trusts every certificate here.
+/// trusts every certificate here, with the roots of its configuration or with a verifier that accepts everything.
 @Suite(.tags(.ftp), .timeLimit(.minutes(2)))
 struct Unit_FTP_DataCertificate {
     private static let rejected = VFSError.certificateRejected(reason: "the data connection has another certificate")
@@ -16,15 +16,18 @@ struct Unit_FTP_DataCertificate {
         ("150 Go on", "522 Session reuse required"), (nil, "425 No session"), (nil, "522 Session reuse required"),
     ]
 
-    @Test(arguments: SecureWay.all)
-    func anotherCertificateFailsTheTransferWhateverTheServerSays(way: SecureWay) async throws {
+    @Test(arguments: SecureWay.all, [false, true])
+    func anotherCertificateFailsTheTransferWhateverTheServerSays(way: SecureWay, verifies: Bool) async throws {
+        let uses = Recorder<CertificateUse>()
         let content = transferPattern(1 << 20)
         let server = try FTPSTransferServer(version: way.version) { _, transfer in
             let (first, last) = Self.replies[transfer]
             return .init(first: first, usesOtherCertificate: true, content: content, last: last)
         }
         try await server.run { server in
-            try await withSecureSession(server, mode: way.mode) { session in
+            try await withSecureSession(
+                server, mode: way.mode, verifyCertificate: verifies ? acceptingVerifier(uses) : nil
+            ) { session in
                 for (first, last) in Self.replies {
                     await #expect(throws: Self.rejected, "\(first ?? "") \(last)") {
                         try await way.transfer(session, content)
@@ -38,16 +41,21 @@ struct Unit_FTP_DataCertificate {
             #expect(server.commands[0].count { $0 == way.command } == Self.replies.count)
             #expect(server.uploads.allSatisfy { $0.bytes.isEmpty && !$0.endedInOrder })
         }
+        // Not asked about the other one.
+        #expect(uses.values == (verifies ? [.control] : []))
     }
 
     /// 421 also ends the control connection.
-    @Test(arguments: SecureWay.all, ["150 Go on", nil])
-    func a421DoesNotHideTheCertificate(way: SecureWay, first: String?) async throws {
+    @Test(arguments: SecureWay.all.flatMap { [($0, false), ($0, true)] }, ["150 Go on", nil])
+    func a421DoesNotHideTheCertificate(way: (SecureWay, verifies: Bool), first: String?) async throws {
+        let (way, verifies) = way
         let server = try FTPSTransferServer(version: way.version) { _, _ in
             .init(first: first, usesOtherCertificate: true, last: "421 Bye", endsControl: true)
         }
         try await server.run { server in
-            try await withSecureSession(server, mode: way.mode) { session in
+            try await withSecureSession(
+                server, mode: way.mode, verifyCertificate: verifies ? acceptingVerifier() : nil
+            ) { session in
                 await #expect(throws: Self.rejected) { try await way.transfer(session, [1]) }
             }
             #expect(server.commands.count == 1)
@@ -89,14 +97,19 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// The client's loop stands still until both have come, so it finds them in one turn, in either order.
-    @Test(arguments: SecureWay.all, ["425 No session", "550 No"])
-    func aReplyThatComesTogetherWithTheCertificateDoesNotHideIt(way: SecureWay, last: String) async throws {
+    @Test(arguments: SecureWay.all.flatMap { [($0, false), ($0, true)] }, ["425 No session", "550 No"])
+    func aReplyThatComesTogetherWithTheCertificateDoesNotHideIt(
+        way: (SecureWay, verifies: Bool), last: String
+    ) async throws {
+        let (way, verifies) = way
         let sendsCertificate = Flag()
         let server = try FTPSTransferServer(version: way.version) { _, _ in
             .init(usesOtherCertificate: true, answersWithCertificate: sendsCertificate, last: last)
         }
         try await server.run { server in
-            try await withSecureSession(server, mode: way.mode) { session in
+            try await withSecureSession(
+                server, mode: way.mode, verifyCertificate: verifies ? acceptingVerifier() : nil
+            ) { session in
                 let transfer = Task { try await way.transfer(session, [1]) }
                 try await waitUntil { server.stoppedHandshakes == 1 }
                 // The client has read `150` by then.
@@ -292,6 +305,145 @@ struct Unit_FTP_DataCertificate {
             #expect(server.commands.count == 1)
             #expect(server.uploads == (way.isUpload ? [.init(bytes: content, endedInOrder: true)] : []))
         }
+    }
+
+    // MARK: - Exceptions
+
+    /// The verifier accepts a certificate that nothing else trusts. It is asked again only if the session is not resumed.
+    @Test(arguments: SecureWay.all, [true, false])
+    func anExceptionCoversTheDataConnections(way: SecureWay, resumes: Bool) async throws {
+        let content = transferPattern(1 << 20)
+        let asked = Recorder<(chain: [[UInt8]], use: CertificateUse)>()
+        let server = try FTPSTransferServer(version: way.version) { _, _ in .init(content: content) }
+        try await server.run { server in
+            try await withSecureSession(
+                server, mode: way.mode, reusesTLSSession: resumes,
+                verifyCertificate: { asked.append(($0, $1)) }
+            ) { session in
+                for _ in 1...2 {
+                    let received = try await way.transfer(session, content)
+                    #expect(received == (way.isUpload ? [] : content))
+                }
+                try await expectInStep(session)
+                #expect(await session.tls?.resumedConnections == (resumes ? 2 : 0))
+            }
+            #expect(server.commands.count == 1)
+            #expect(server.uploads.map(\.bytes) == (way.isUpload ? [content, content] : []))
+        }
+        #expect(asked.values.map(\.use) == (resumes ? [.control] : [.control, .data, .data]))
+        #expect(asked.values.allSatisfy { $0.chain == asked.values[0].chain })
+    }
+
+    /// The reply comes while the verifier runs, and its error is not one that a rejected certificate usually has.
+    @Test(
+        arguments: SecureWay.all.flatMap { [($0, "150 Go on"), ($0, nil)] },
+        ["425 No session", "426 Aborted", "522 Session reuse required", "550 No", "421 Bye"])
+    func aReplyDuringTheQuestionDoesNotHideTheRefusal(
+        way: (SecureWay, first: String?), last: String
+    ) async throws {
+        let (way, first) = way
+        let refusal = VFSError.other(domain: "test", code: 1, message: "refused")
+        let isAsked = Flag()
+        let mayAnswer = Flag()
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(first: first, answersWhen: isAsked, last: last, endsControl: last.hasPrefix("421"))
+        }
+        try await server.run { server in
+            try await withSecureSession(
+                server, mode: way.mode, reusesTLSSession: false,
+                verifyCertificate: { _, use in
+                    guard use == .data else { return }
+                    isAsked.set()
+                    while !mayAnswer.isSet { try await Task.sleep(for: .milliseconds(1)) }
+                    throw refusal
+                }
+            ) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                try await waitUntil { await session.hasRefusalAfterHandshake() }
+                mayAnswer.set()
+                await #expect(throws: refusal) { try await transfer.value }
+                if !last.hasPrefix("421") { try await expectInStep(session) }
+            }
+            #expect(server.commands.count == 1)
+            #expect(server.uploads.allSatisfy { $0.bytes.isEmpty })
+        }
+    }
+
+    /// The question has no time of its own on a data connection.
+    @Test(arguments: SecureWay.all)
+    func aQuestionOnADataConnectionHasTheLimitOfAConnection(way: SecureWay) async throws {
+        let clock = ManualClock()
+        let isAsked = Flag()
+        let isCancelled = Flag()
+        let server = try FTPSTransferServer(version: way.version) { _, _ in .init() }
+        try await server.run { server in
+            try await withSecureSession(
+                server, mode: way.mode, reusesTLSSession: false,
+                verifyCertificate: { _, use in
+                    guard use == .data else { return }
+                    isAsked.set()
+                    try await waitForCancellation(isCancelled)
+                }, clock: clock
+            ) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                try await waitUntil { isAsked.isSet && clock.sleeps.contains(.seconds(20)) }
+                clock.advance(by: .seconds(20))
+                await #expect(throws: VFSError.timedOut) { try await transfer.value }
+                try await waitUntil { isCancelled.isSet }
+            }
+            #expect(server.uploads.allSatisfy { $0.bytes.isEmpty })
+        }
+    }
+
+    @Test(arguments: SecureWay.all)
+    func disconnectEndsTheQuestionOfADataConnection(way: SecureWay) async throws {
+        let isAsked = Flag()
+        let isCancelled = Flag()
+        let server = try FTPSTransferServer(version: way.version) { _, _ in .init() }
+        try await server.run { server in
+            try await withSecureSession(
+                server, mode: way.mode, reusesTLSSession: false,
+                verifyCertificate: { _, use in
+                    guard use == .data else { return }
+                    isAsked.set()
+                    try await waitForCancellation(isCancelled)
+                }
+            ) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                try await waitUntil { isAsked.isSet }
+                await session.disconnect()
+                await #expect(throws: VFSError.connectionLost) { try await transfer.value }
+                try await waitUntil { isCancelled.isSet }
+            }
+        }
+    }
+
+    /// The server refuses the session of the first data connection, and the transfer is repeated on a new control
+    /// connection.
+    @Test(arguments: SecureWay.downloads)
+    func aRepeatedTransferLogsInWithoutAQuestion(way: SecureWay) async throws {
+        let uses = Recorder<CertificateUse>()
+        let server = try FTPSTransferServer(version: way.version) { control, _ in
+            control == 0 ? .init(handshake: .alert, last: "522 Session reuse required") : .init(content: [1])
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode, verifyCertificate: acceptingVerifier(uses)) { session in
+                let received = try await way.transfer(session, [])
+                #expect(received == [1])
+            }
+            #expect(server.commands.count == 2)
+        }
+        #expect(uses.values == [.control, .reconnection])
+    }
+}
+
+/// Returns never by itself. Sets `isCancelled` when its task is cancelled.
+func waitForCancellation(_ isCancelled: Flag) async throws {
+    do {
+        try await Task.sleep(for: .seconds(3600))
+    } catch {
+        isCancelled.set()
+        throw error
     }
 }
 

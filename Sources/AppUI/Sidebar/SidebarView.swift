@@ -10,6 +10,7 @@ struct SidebarView: View {
     /// Follows the active pane, except while the user moves it with the arrow keys.
     @State private var selection: SidebarItem.ID?
     @State private var collapsed: Set<SidebarSection.Kind> = []
+    @State private var drops = SidebarDrops()
     @FocusState private var hasFocus: Bool
 
     private var sidebar: SidebarModel { window.sidebar }
@@ -23,8 +24,14 @@ struct SidebarView: View {
         List(selection: $selection) {
             ForEach(sidebar.sections, id: \.kind) { section in
                 Section(isExpanded: isExpanded(section.kind)) {
-                    ForEach(section.items) { item in row(item) }
-                        .onMove(perform: section.kind == .favourites ? { move(section.items, $0, $1) } : nil)
+                    if section.kind == .favourites {
+                        ForEach(section.items) { item in row(item) }
+                            .onMove { move(section.items, $0, $1) }
+                            // A folder from elsewhere, which is put last.
+                            .dropDestination(for: URL.self) { urls, _ in drops.add(urls, to: sidebar) }
+                    } else {
+                        ForEach(section.items) { item in row(item) }
+                    }
                 } header: {
                     Text(section.kind.title)
                 }
@@ -86,6 +93,24 @@ struct SidebarView: View {
                     .help(Text("sidebar.remove", bundle: .module))
                 }
             }
+            .background { if drops.target == item.id { dropHighlight } }
+            .dropDestination(for: URL.self) { _, session in
+                drops.perform(session: session.id, on: item, mask: session.fileOperations, in: window)
+            }
+            .dropConfiguration { session in
+                let operation = drops.update(
+                    session: session.id, over: item, mask: session.fileOperations, in: window)
+                return DropConfiguration(operation: operation?.dropOperation ?? .forbidden)
+            }
+            .onDropSessionUpdated { session in
+                switch session.phase {
+                case .entering, .active:
+                    _ = drops.update(session: session.id, over: item, mask: session.fileOperations, in: window)
+                case .exiting: drops.leave(item.id, in: window)
+                case .ended: drops.ended(in: window)
+                default: break
+                }
+            }
             .contextMenu {
                 moveButton(id, by: -1, Text("sidebar.moveUp", bundle: .module))
                 moveButton(id, by: 1, Text("sidebar.moveDown", bundle: .module))
@@ -113,6 +138,36 @@ struct SidebarView: View {
             link(item) {
                 Image(systemName: "circle.fill").foregroundStyle(Self.tagColor(index))
             }
+        case .server(let id):
+            serverRow(item, id)
+        }
+    }
+
+    private func serverRow(_ item: SidebarItem, _ id: ConnectionID) -> some View {
+        let status = ServerStatusMark.Status(window.remote?.state(of: id))
+        return HStack {
+            // A name can come from an imported file.
+            link(item, title: VisibleName.isolated(item.name)) { Image(systemName: "server.rack") }
+                .accessibilityValue(status.text)
+            ServerStatusMark(status: status)
+        }
+        .contextMenu {
+            if let remote = window.remote {
+                if remote.isOpen(id) {
+                    Button {
+                        remote.disconnect(id)
+                    } label: {
+                        Text("sidebar.disconnect", bundle: .module)
+                    }
+                } else {
+                    Button {
+                        remote.reconnect(id, in: model.id)
+                    } label: {
+                        Text("sidebar.connect", bundle: .module)
+                    }
+                }
+            }
+            addButton
         }
     }
 
@@ -120,9 +175,9 @@ struct SidebarView: View {
         link(item) { Image(systemName: symbol) }
     }
 
-    private func link(_ item: SidebarItem, @ViewBuilder icon: () -> some View) -> some View {
+    private func link(_ item: SidebarItem, title: String? = nil, @ViewBuilder icon: () -> some View) -> some View {
         Label {
-            Text(item.name)
+            Text(title ?? item.name)
         } icon: {
             icon()
         }
@@ -136,6 +191,13 @@ struct SidebarView: View {
             }
         )
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// As the rows of a file view (design-spec.md section 8.3).
+    private var dropHighlight: some View {
+        RoundedRectangle(cornerRadius: 5)
+            .fill(Color.accentColor.opacity(0.14))
+            .strokeBorder(Color.accentColor, lineWidth: 2)
     }
 
     private static func tagColor(_ index: Int) -> Color {
@@ -194,11 +256,32 @@ struct SidebarView: View {
     }
 }
 
+extension DropSession {
+    fileprivate var fileOperations: Set<FileOperation> {
+        var operations: Set<FileOperation> = []
+        if suggestedOperations.contains(.copy) { operations.insert(.copy) }
+        if suggestedOperations.contains(.move) { operations.insert(.move) }
+        if suggestedOperations.contains(.alias) { operations.insert(.link) }
+        return operations
+    }
+}
+
+extension FileOperation {
+    fileprivate var dropOperation: DropOperation {
+        switch self {
+        case .copy: .copy
+        case .move: .move
+        case .link: .alias
+        }
+    }
+}
+
 extension SidebarSection.Kind {
     fileprivate var title: String {
         switch self {
         case .favourites: String(localized: "sidebar.favourites", bundle: .module)
         case .locations: String(localized: "sidebar.locations", bundle: .module)
+        case .servers: String(localized: "sidebar.servers", bundle: .module)
         case .tags: String(localized: "sidebar.tags", bundle: .module)
         }
     }

@@ -143,6 +143,9 @@ package struct TransferJob: Sendable, Equatable {
         self.sync = sync
     }
 
+    /// The other app was told of the end, and holds the destination no more.
+    package mutating func releaseDestination() { job.spec.destinationIsHeld = nil }
+
     /// A job as the journal recorded it, with the counters of its items.
     package init(
         journalled job: Job, rememberedChoices: [ConflictKind: ConflictDecision],
@@ -218,6 +221,14 @@ package struct TransferJob: Sendable, Equatable {
         guard item.item.state == .failed else { throw .item(from: item.item.state, to: .pending) }
         try update(&item) { $0.state = .pending }
         item.attempts = 0
+    }
+
+    /// For a renamed item whose job was cancelled: whether it keeps its new name is known only after the job has ended. No
+    /// transition leads from one of these states to the other.
+    package mutating func correct(_ item: inout TransferItem, to state: JobItem.State) {
+        count(item.item, by: -1)
+        item.item.state = state
+        count(item.item, by: 1)
     }
 
     package mutating func finishExpansion() {

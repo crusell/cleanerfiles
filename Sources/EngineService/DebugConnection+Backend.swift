@@ -42,7 +42,7 @@
             let writable = fileSystem.view(capabilities: .inMemoryDefault)
             for index in 0..<setup.fileCount {
                 let path = try VFSPath.root.appending(DebugConnection.fileName(index))
-                try await writable.openWrite(path, options: WriteOptions(mode: .create)).finish()
+                try await writable.openWrite(path, options: WriteOptions(mode: .create, expectedSize: 0)).finish()
             }
             try await add(setup.tree, to: .root, of: writable)
             return DebugFileSystem(fileSystem, batchDelay: .milliseconds(setup.batchDelayMilliseconds))
@@ -83,7 +83,8 @@
                 switch node {
                 case .file(let name, let size):
                     let path = try directory.appending(name)
-                    let sink = try await fileSystem.openWrite(path, options: WriteOptions(mode: .create))
+                    let sink = try await fileSystem.openWrite(
+                        path, options: WriteOptions(mode: .create, expectedSize: UInt64(size)))
                     try await sink.write(Data(count: size))
                     try await sink.finish()
                 case .directory(let name, let children):

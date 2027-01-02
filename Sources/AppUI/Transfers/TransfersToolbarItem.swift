@@ -56,8 +56,21 @@ struct TransfersToolbarItem: View {
     func content(of transfers: TransferQueueModel) -> TransfersToolbarContent {
         TransfersToolbarContent(
             totals: transfers.coarseTotals, failed: transfers.count(.failed),
-            needsDecision: transfers.needsDecision, hasProblem: !transfers.problems.isEmpty,
+            needsDecision: transfers.needsDecision,
+            hasProblem: !transfers.problems.isEmpty || window.prepared?.problem != nil,
             connectionNeedsAttention: coordinator?.needsAttention ?? false)
+    }
+
+    /// The connections whose question waits, by their host.
+    var attention: [TransfersPopover.Attention] {
+        guard let coordinator else { return [] }
+        return coordinator.connections.states.keys.filter(coordinator.needsAttention)
+            .map { TransfersPopover.Attention(id: $0, host: coordinator.connection($0)?.host ?? "") }
+            .sorted { $0.host < $1.host }
+    }
+
+    func review(_ id: ConnectionID) {
+        window.remote?.reconnect(id, in: window.id)
     }
 
     private func button(_ transfers: TransferQueueModel) -> some View {
@@ -75,7 +88,13 @@ struct TransfersToolbarItem: View {
         .accessibilityLabel(Command.showTransfers.title)
         .accessibilityValue(content.value)
         .popover(isPresented: $showsSummary, arrowEdge: .bottom) {
-            TransfersPopover(transfers: transfers) {
+            TransfersPopover(
+                transfers: transfers, prepared: window.prepared, start: window.startPrepared, attention: attention,
+                review: { id in
+                    showsSummary = false
+                    review(id)
+                }
+            ) {
                 showsSummary = false
                 window.bottomPanel.tab = .transfers
                 window.bottomPanelHasFocus = true
@@ -116,7 +135,16 @@ struct TransfersPopover: View {
         let detail: String
     }
 
+    struct Attention: Identifiable, Equatable {
+        let id: ConnectionID
+        let host: String
+    }
+
     let transfers: TransferQueueModel
+    var prepared: PreparedTransfersModel?
+    var start: () -> Void = {}
+    var attention: [Attention] = []
+    var review: (ConnectionID) -> Void = { _ in }
     let showAll: () -> Void
 
     static func rows(of transfers: TransferQueueModel) -> [Row] {
@@ -126,7 +154,10 @@ struct TransfersPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let rows = Self.rows(of: transfers)
-            let problems = transfers.problems.map { TransfersBanner($0).title }
+            let problems =
+                (prepared?.problem.map { [TransfersBanner($0).title] } ?? [])
+                + transfers.problems.map { TransfersBanner($0).title }
+            if let prepared { PreparedSummary(prepared: prepared, start: start) }
             // The panel says more and has the buttons.
             ForEach(problems, id: \.self) { title in
                 Label {
@@ -135,7 +166,18 @@ struct TransfersPopover: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             }
-            if rows.isEmpty, problems.isEmpty {
+            ForEach(attention) { connection in
+                HStack {
+                    Label {
+                        Text("banner.attention \(VisibleName.isolated(connection.host))", bundle: .module)
+                    } icon: {
+                        Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange)
+                    }
+                    Spacer(minLength: 8)
+                    Button(String(localized: "banner.review", bundle: .module)) { review(connection.id) }
+                }
+            }
+            if rows.isEmpty, problems.isEmpty, attention.isEmpty {
                 Text(TransfersEmptyState.title).foregroundStyle(.secondary)
             }
             ForEach(rows) { row in

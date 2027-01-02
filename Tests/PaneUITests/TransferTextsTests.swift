@@ -37,9 +37,9 @@ import VFS
     }
 
     @Test func theErrorsOfTheEngineHaveTextsOfTheirOwn() {
-        let texts = (1...10).compactMap { other("TransferEngine", $0).transferReason }
-        #expect(texts.count == 10)
-        #expect(Set(texts).count == 10)
+        let texts = (1...12).compactMap { other("TransferEngine", $0).transferReason }
+        #expect(texts.count == 12)
+        #expect(Set(texts).count == 12)
         #expect(!texts.contains(general ?? ""))
     }
 
@@ -74,7 +74,7 @@ import VFS
     @Test func everyKnownWarningHasAText() {
         let codes = [
             "sourceNotRemoved", "replacedFileNotRemoved", "dateUnclear", "sameFile", "symlinkSkipped",
-            "attributesDropped",
+            "attributesDropped", "keptTemporaryName",
         ]
         let texts = codes.compactMap { TransferWarningText.text(for: $0) }
         #expect(texts.count == codes.count)

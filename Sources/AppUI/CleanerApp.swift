@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import PaneUI
 import SwiftUI
 
 public struct CleanerApp: App {
@@ -18,7 +19,7 @@ public struct CleanerApp: App {
         .windowResizability(.contentMinSize)
         // SwiftUI brings windows back without their identifiers, so `MainWindows` opens them again itself.
         .restorationBehavior(.disabled)
-        .commands { AppCommands(help: help) }
+        .commands { AppCommands(help: help, windows: delegate.windows) }
 
         Window(Text("command.help.help", bundle: .module), id: HelpWindow.sceneID) {
             HelpWindow(model: help)
@@ -27,6 +28,15 @@ public struct CleanerApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         // It has its items in the Help menu.
+        .commandsRemoved()
+
+        Window(Text("connections.title", bundle: .module), id: ConnectionsWindow.sceneID) {
+            ConnectionsWindow(windows: delegate.windows)
+        }
+        .defaultSize(width: 900, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        // It has its item in the Server menu.
         .commandsRemoved()
     }
 }
@@ -40,14 +50,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) })
     private(set) lazy var windows: MainWindows = MainWindows(
         arguments: CommandLine.arguments,
+        services: .system.reaching { [engine] in engine.fileSystem(of: $0) },
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
         defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,
-        coordinator: engine.coordinator
+        coordinator: engine.coordinator, pasteboard: pasteboard, staging: .system
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
+    /// Lazy, so that a test that only names this class does not look at the pasteboard of the user.
+    private lazy var pasteboard = PasteboardModel(SystemPasteboard(.general))
     private lazy var quitGate: QuitGate = QuitGate(transfers: engine.transfers, engine: engine.jobs)
     private var quitPrompt: QuitPrompt?
     private var dockProgress: DockProgress?
@@ -62,10 +75,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [pasteboard] event in
             if event.canBeMenuKey {
                 // AppKit calls the monitor on the main thread.
-                MainActor.assumeIsolated { NSApplication.shared.mainMenu?.refresh() }
+                MainActor.assumeIsolated {
+                    // Before the menus, whose Paste depends on it.
+                    pasteboard.refresh()
+                    NSApplication.shared.mainMenu?.refresh()
+                }
             }
             return event
         }
@@ -78,13 +95,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitGate.onHideWindows = { [weak self] in self?.hideWindows() }
         quitGate.onBringForward = { [weak self] in self?.showWindows() }
         quitGate.onEnding = { [prompts = engine.prompts] in prompts.cancelAll() }
+        NSApplication.shared.servicesProvider = self
         promptAttention = PromptAttention(conflicts: engine.conflicts)
         quitPrompt = QuitPrompt(gate: quitGate)
         dockProgress = DockProgress(transfers: engine.transfers)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(menuDidBeginTracking), name: NSMenu.didBeginTrackingNotification, object: nil)
         engine.start()
+        Task { await DropStaging.system.removeAbandoned() }
         Task { [engine, windows] in
             await engine.prepareCredentials(defaults: .standard) { try await windows.savedConnections() }
         }
+    }
+
+    /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter.
+    func applicationDidBecomeActive(_ notification: Notification) { pasteboard.refresh() }
+
+    @objc private func menuDidBeginTracking(_ notification: Notification) { pasteboard.refresh() }
+
+    /// "Open in CleanerFiles" in the Services menu, which Finder has in its context menu too. `NSServices` in
+    /// `scripts/Info.plist` has the name of this method.
+    @objc func openInCleanerFiles(
+        _ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        let items = Self.files(on: pasteboard)
+        showWindows()
+        NSApplication.shared.activate()
+        Task { await windows.open(items) }
+    }
+
+    static func files(on pasteboard: NSPasteboard) -> [URL] {
+        pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 
     /// After `.terminateLater` AppKit runs the run loop in the mode of a modal panel. That mode is one of the common

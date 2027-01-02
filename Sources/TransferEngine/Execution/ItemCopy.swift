@@ -61,7 +61,7 @@ package struct ItemCopy: Sendable {
                 try await destination.removeIfPresent(publication.old, isDirectory: false)
             }
         }
-        if let tempName = item.tempName {
+        if let tempName = item.tempName, try await publication.ownsTemporary(ItemDetails(item)) {
             try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
         }
     }
@@ -118,6 +118,11 @@ private struct Attempt {
 
     mutating func run() async throws {
         let wasCopied = details.step == .copied
+        // Then it is asked about like any other.
+        if details.tempName != nil, try await !publication.ownsTemporary(details) {
+            details.tempName = nil
+            try await work.save(details)
+        }
         if try await !isPublished() {
             try await copyOrRaiseConflict()
         } else {
@@ -459,7 +464,13 @@ private struct Attempt {
             }
             let destination = self.destination
             try await create(isTemporary, check) {
-                try await destination.createSymlink(at: target, target: text)
+                do {
+                    try await destination.createSymlink(at: target, target: text)
+                } catch VFSError.unsupported(operation: "createSymlink") {
+                    // Only the request shows it: SFTP has links, but SFTPGo makes none. Another operation in the error
+                    // means that nothing can be made there, which is a failure.
+                    throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped)
+                }
             }
             if removesSource {
                 try await verifyLink(target, isTemporary, text)
@@ -663,8 +674,8 @@ private struct Attempt {
                 details.wasServerSide = false
             }
         }
-        // The run has one session for both sides, and a file cannot be read and written on it at the same time.
-        if source.id == destination.id, capabilities.maxConcurrentOperations < 2 {
+        // With one session for both sides a file cannot be read and written at the same time.
+        if source.id == destination.id, capabilities.doesOneThingAtATime, !work.hasTwoSessions {
             throw VFSError.unsupported(operation: "copy within one connection")
         }
         if let offset {
@@ -830,7 +841,7 @@ private struct Attempt {
 
     /// Runs the call that creates the file. The journal has the temporary name before the file exists, and forgets it
     /// if the file was not made: then one with that name belongs to somebody else. The same for an upload whose parts
-    /// are kept.
+    /// are kept. If only the answer is missing, the file can be there, and it is empty.
     private mutating func create<Created: Sendable>(
         _ isTemporary: Bool, _ check: ConflictCheck, keepsUpload: Bool = false,
         _ call: @Sendable () async throws -> Created
@@ -854,6 +865,12 @@ private struct Attempt {
         try await work.save(details)
         do {
             return try await call()
+        } catch let error as VFSError
+            where isTemporary && !isLink && [.connectionLost, .timedOut, .cancelled].contains(error)
+        {
+            details.sourceSnapshot = .unwritten
+            try? await work.save(details)
+            throw error
         } catch {
             if isTemporary || details.isDirectPartial {
                 details.tempName = nil
@@ -872,7 +889,10 @@ private struct Attempt {
     /// Removes the temporary file that this item has made, in this run or an earlier one.
     private mutating func removeOwnTemporary() async throws {
         guard let tempName = details.tempName else { return }
-        try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
+        // Asked again: another Mac can have begun to write to an empty one meanwhile.
+        if try await publication.ownsTemporary(details) {
+            try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
+        }
         details.tempName = nil
         details.distrustsPartialData = false
         try await work.save(details)

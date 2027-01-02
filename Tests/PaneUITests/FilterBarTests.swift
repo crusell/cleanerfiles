@@ -14,6 +14,7 @@ import VFS
     private(set) var states: [PaneState] = []
     private(set) var searchBars: [NSViewController] = []
 
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { false }
     func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
 
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {

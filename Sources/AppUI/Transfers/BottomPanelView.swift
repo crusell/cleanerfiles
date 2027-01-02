@@ -50,6 +50,12 @@ struct BottomPanelView: View {
             TransfersHeader(model: model)
             Divider()
             TransfersBanners(model: model)
+            if let prepared = model.window.model.prepared {
+                let window = model.window.model
+                PreparedSection(prepared: prepared, start: window.startPrepared, window: window) {
+                    window.preparedListHasFocus = $0
+                }
+            }
             TransfersContent(model: model)
         }
         .modifier(CancelConfirmation(model: model))
@@ -217,6 +223,9 @@ private struct TransfersBanners: View {
     let model: TransfersPanelModel
 
     var body: some View {
+        if let prepared = model.window.model.prepared, let problem = prepared.problem {
+            TransfersBannerView(banner: TransfersBanner(problem)) { _ in prepared.dismissProblem() }
+        }
         ForEach(model.transfers.problems.indices, id: \.self) { index in
             // The list can have become shorter meanwhile.
             if model.transfers.problems.indices.contains(index) {
@@ -271,7 +280,6 @@ struct TransfersBannerView: View {
 
 struct TransfersEmptyState: View {
     static var title: String { String(localized: "transfers.empty.title", bundle: .module) }
-    /// Dragging comes with M2-T23.
     static var text: String { String(localized: "transfers.empty.text", bundle: .module) }
 
     var body: some View {

@@ -25,8 +25,16 @@ package final class SFTPFileSystem: FileSystem {
     package static func open(
         id: FileSystemID, on provider: any SSHChannelProvider, options: SFTPOptions, gaps: SFTPGapRecord
     ) async throws -> SFTPFileSystem {
+        try await open(id: id, on: provider, options: options, gaps: gaps, timeLimits: SFTPTimeLimits())
+    }
+
+    /// For tests, which do not wait for the limits of the app.
+    static func open(
+        id: FileSystemID, on provider: any SSHChannelProvider, options: SFTPOptions, gaps: SFTPGapRecord,
+        timeLimits: SFTPTimeLimits
+    ) async throws -> SFTPFileSystem {
         // The session closes the channel when it cannot start.
-        let session = try await SFTPSession.open(on: provider.openSubsystem("sftp"))
+        let session = try await SFTPSession.open(on: provider.openSubsystem("sftp"), timeLimits: timeLimits)
         do {
             return SFTPFileSystem(
                 id: id, session: session, takesBackslashForSlash: try await takesBackslashForSlash(session.pipeline),
@@ -254,8 +262,13 @@ package final class SFTPFileSystem: FileSystem {
         try refuseSplitNames(path)
         guard try await existing(path) == nil else { throw VFSError.alreadyExists(path) }
         let (link, extensions) = (path.sftpBytes, session.extensions)
-        try await pipeline.change(path, "SYMLINK") {
-            extensions.symlinkRequest(id: $0, target: Array(target.utf8), link: link)
+        do {
+            try await pipeline.change(path, "SYMLINK") {
+                extensions.symlinkRequest(id: $0, target: Array(target.utf8), link: link)
+            }
+        } catch VFSError.unsupported {
+            // The transfer engine looks for this name: it then skips the link.
+            throw VFSError.unsupported(operation: "createSymlink")
         }
     }
 
@@ -312,12 +325,21 @@ package final class SFTPFileSystem: FileSystem {
             await startClose()
             try await pipeline.checkStatus(try await close.value(), path: to, operation: "CLOSE")
         } catch {
+            var error = error
+            // Before the removal, which frees space.
+            if (error as? VFSError)?.isFailure == true, (try? await freeSpace(at: to)) == 0 {
+                error = VFSError.insufficientSpace
+            }
             // Both are on their way when the caller hears of the error, so they cannot meet a later file of this name.
             await startClose()
             let (removal, bytes) = (SFTPPendingReply(), to.sftpBytes)
             await pipeline.start(removal) { .remove(id: $0, path: bytes) }
             // At once if the caller is cancelled.
             _ = try? await removal.value()
+            if Task.isCancelled {
+                // The pool closes the session of a cancelled item, and then the server would not get to it.
+                _ = await pipeline.endsInTime(Task { _ = try? await removal.value() })
+            }
             throw error
         }
     }

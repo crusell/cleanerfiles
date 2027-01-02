@@ -34,7 +34,7 @@ struct ShellOperand {
 
     /// The bytes 0x80 to 0x9F are not refused: they are no control characters to a shell, and most letters outside
     /// ASCII have them in UTF-8.
-    private static func check(_ bytes: some Sequence<UInt8>, name: String) throws {
+    static func check(_ bytes: some Sequence<UInt8>, name: String) throws {
         if bytes.contains(where: { $0 < 0x20 || $0 == 0x7F }) { throw VFSError.nameInvalid(name) }
     }
 }

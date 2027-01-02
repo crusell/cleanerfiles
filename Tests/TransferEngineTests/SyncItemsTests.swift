@@ -47,6 +47,10 @@ private struct CopyingPerformer: ItemPerformer {
     func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
         try await DataPath().discard(item, on: destination)
     }
+
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack { try await DataPath().takeBack(item, cycle, on: fileSystem) }
 }
 
 /// How the queue carries the items of a sync (transfers.md section 18.6). Whether an item may be carried out is for its

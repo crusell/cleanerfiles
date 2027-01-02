@@ -3,6 +3,7 @@ import Foundation
 public enum ConnectionField: String, CaseIterable, Sendable {
     case name, host, port, user, initialPath, maxTransferSessions, options, localFolder
     case authentication, privateKeyPath, agentSocketPath, jumpHost, share
+    case serverTimeZone
 }
 
 extension ConnectionSpec {
@@ -33,23 +34,23 @@ extension ConnectionSpec {
                 // Names of Windows accounts can have spaces inside.
                 let user =
                     `protocol` == .smb && user.first != " " && user.last != " " ? user.filter { $0 != " " } : user
-                return user.isUser(ssh: `protocol` == .sftp || `protocol` == .scp)
+                return user.isUser(ssh: `protocol`.runsOverSSH)
             } ?? true
         case .initialPath:
             initialPath.map(\.isRemotePath) ?? true
         case .maxTransferSessions:
-            (1...8).contains(maxTransferSessions)
+            Self.transferSessionRange.contains(maxTransferSessions)
         case .options:
             switch (`protocol`, options) {
             case (.sftp, .sftp), (.scp, .scp), (.smb, .smb): true
-            case (.sftp, _), (.scp, _), (.smb, _): false
-            case (_, .none): true
+            case (.ftp, .ftp), (.ftpsExplicit, .ftp), (.ftpsImplicit, .ftp): true
+            case (.s3, .none), (.webdav, .none): true
             default: false
             }
         case .localFolder:
             localFolder.map { $0 == "~" || $0.isAbsoluteOrHomePath } ?? true
         case .authentication:
-            !(`protocol` == .scp && options.ssh?.authentication == .askEachTime)
+            options.ssh.map { `protocol`.allows($0.authentication) } ?? true
         case .privateKeyPath:
             options.ssh?.privateKeyPath.map(\.isSSHFilePath) ?? true
         case .agentSocketPath:
@@ -58,6 +59,8 @@ extension ConnectionSpec {
             options.ssh.map { $0.jumpHost.isEmpty || $0.jumpHost.isJumpHost } ?? true
         case .share:
             if case .smb(let smb) = options { smb.share.isEmpty || smb.share.isShareName } else { true }
+        case .serverTimeZone:
+            options.ftp.map { TimeZone(identifier: $0.serverTimeZone) != nil } ?? true
         }
     }
 }

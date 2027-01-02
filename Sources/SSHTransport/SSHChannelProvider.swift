@@ -8,10 +8,18 @@ public protocol SSHChannelProvider: Sendable {
     func connect(_ spec: ConnectionSpec, prompts: any SSHPromptHandler) async throws
     /// "sftp".
     func openSubsystem(_ name: String) async throws -> any SSHChannel
-    func openExec(_ command: String) async throws -> any SSHChannel
+    /// `command` goes to the server byte for byte, so a path in it need not be UTF-8.
+    func openExec(_ command: [UInt8]) async throws -> any SSHChannel
     /// The argument list for the terminal.
     func terminalInvocation() async throws -> [String]
     func disconnect() async
+}
+
+extension SSHChannelProvider {
+    /// For a command that is text.
+    public func openExec(_ command: String) async throws -> any SSHChannel {
+        try await openExec(Array(command.utf8))
+    }
 }
 
 /// Standard input, output and error of one channel.

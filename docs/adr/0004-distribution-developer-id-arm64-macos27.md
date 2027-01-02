@@ -90,6 +90,7 @@ Method, pass criteria and consequences of failure for each are in [security.md](
 
 - **S1, 2026-12-28: passed with changes.** With the hardened runtime and a development signature the engine starts `/usr/bin/ssh` and the askpass tool, and the peer check on the askpass socket accepts only our helper. No Developer ID identity was on the test Mac, so a Developer ID or notarised build is **untested**. Details in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md).
 - **S5, 2026-12-28: open for its manual steps.** The engine and its children are attributed to the app, and Full Disk Access is detected correctly as "not granted" without a prompt. No grant was tried. This ADR's "no sandbox" decision is unaffected. Details in [ADR 0018](0018-local-file-operations.md).
+- **S6, 2027-01-01: the development round passed.** macOS accepted the script-assembled app with its profile at `Contents/embedded.provisionprofile`, and CloudKit, push and the data protection keychain worked with it. A Developer ID or notarised build is **untested**. Details in [ADR 0012](0012-credentials-keychain-icloud-sync.md).
 
 ## Sources
 
