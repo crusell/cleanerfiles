@@ -50,7 +50,7 @@ private func status(of file: URL) throws -> stat {
 }
 
 /// The archive as the engine gives it to the queue, and the real disk.
-private struct Sessions: SessionProvider {
+struct ArchiveSessions: SessionProvider {
     let archive: ArchiveFS
     let disk = LocalFS()
 
@@ -77,7 +77,7 @@ private struct Sessions: SessionProvider {
 }
 
 /// A job in a queue of its own.
-private struct CopyJob: Sendable {
+struct CopyJob: Sendable {
     struct UnexpectedConflict: Error, CustomStringConvertible {
         let description: String
     }
@@ -225,7 +225,7 @@ private enum Change: CaseIterable { case fileToFile, fileToFolder, linkToFile, l
         let conflicts = Recorder<Conflict>()
         let queue = try await TransferQueue.open(
             directory: work.appending(path: "journal-\(UUID().uuidString)"), engineBuild: "1",
-            systemBootedAt: .distantPast, sessions: Sessions(archive: session), settings: EngineSettings(),
+            systemBootedAt: .distantPast, sessions: ArchiveSessions(archive: session), settings: EngineSettings(),
             clock: .system, performer: DataPath(), onJobChange: changes.append, onConflict: conflicts.append)
         let id = try await queue.submit(
             JobSpec(
