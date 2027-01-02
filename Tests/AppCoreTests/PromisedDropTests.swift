@@ -98,6 +98,14 @@ private func isItem(_ url: URL) -> Bool {
 extension Unit_App_PromiseStaging {
     // MARK: - From the folder to one job
 
+    @Test("A file that exists is asked about whatever the setting says, because a skipped one would stay in the cache")
+    func alwaysAsks() async throws {
+        let fixture = try await PromisedDrop()
+        fixture.window?.settings.whenFileExists = .skip
+        _ = try await fixture.dropTaken(try fixture.write("a"))
+        #expect(fixture.specs.map(\.conflictPolicy) == [.ask])
+    }
+
     @Test("What was received is one move, and the folder has its mark before the engine hears of it")
     func oneMove() async throws {
         let fixture = try await PromisedDrop()

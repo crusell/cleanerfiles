@@ -126,18 +126,21 @@ struct Unit_App_ConnectionEditor {
         ] {
             #expect(field.control == .popUp && field.section == section, "\(field)")
         }
-        // Those of FTP are in ConnectionEditorFTPTests.
-        #expect(texts.count + toggles.count + 3 + Self.ftpFields.count == Field.allCases.count)
+        // Those of FTP, S3 and WebDAV are in ConnectionEditorFTPTests and ConnectionEditorHTTPTests.
+        #expect(
+            texts.count + toggles.count + 3 + Self.ftpFields.count + Self.httpFields.count == Field.allCases.count)
         #expect(model.draft.protocol == .sftp && model.draft.groupID == nil && model.ssh?.authentication == .agent)
         #expect(model.invalid.isEmpty)
     }
 
-    @Test("Every stored value of an SFTP or FTP connection has a field, apart from identity, place, star and sync")
+    @Test("Every stored value of a connection has a field, apart from identity, place, star and sync")
     func everyOption() throws {
-        var ftp = ConnectionSpec.populated()
+        var (ftp, s3, webDAV) = (ConnectionSpec.populated(), ConnectionSpec.populated(), ConnectionSpec.populated())
         (ftp.protocol, ftp.options) = (.ftp, .ftp(FTPOptions()))
-        var names: Set<String> = []
-        for spec in [ConnectionSpec.populated(), ftp] {
+        (s3.protocol, s3.options) = (.s3, .s3(S3Options()))
+        (webDAV.protocol, webDAV.options) = (.webdav, .webdav(WebDAVOptions()))
+        var names: Set<String> = ["httpAuthentication"]
+        for spec in [ConnectionSpec.populated(), ftp, s3, webDAV] {
             let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec))
             var keys = Set(try #require(encoded as? [String: Any]).keys)
             keys.formUnion(try #require((encoded as? [String: Any])?["options"] as? [String: Any]).keys)
@@ -164,9 +167,7 @@ struct Unit_App_ConnectionEditor {
             spec.options = .scp(options.ssh)
             #expect(Field.fields(of: spec) == common + [.authentication] + extra + folders + ssh)
         }
-        for other in [ConnectionProtocol.s3, .webdav, .smb] {
-            #expect(Field.fields(of: ConnectionSpec(protocol: other, host: "h")) == common + folders, "\(other)")
-        }
+        #expect(Field.fields(of: ConnectionSpec(protocol: .smb, host: "h")) == common + folders)
     }
 
     // MARK: - Editing

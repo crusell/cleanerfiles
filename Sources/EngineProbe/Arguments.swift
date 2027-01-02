@@ -21,6 +21,7 @@ struct Arguments {
         case cancelMeasure
         case listJobs(jobs: Int, sources: Int)
         case syncPlan
+        case keychain(account: UUID)
     }
 
     /// Two folders. The copy goes into `destination`.
@@ -48,6 +49,7 @@ struct Arguments {
           cancel-measure
           list-jobs [--jobs <n, 1 to 1000>] [--sources <n, 1 to 1000000>]
           sync-plan
+          keychain --account <UUID>    (looks for the item of a keychain check of the app)
 
         """
 
@@ -139,6 +141,11 @@ struct Arguments {
             else { return nil }
             scenario = .listJobs(jobs: jobs, sources: sources)
         case "sync-plan": scenario = .syncPlan
+        case "keychain":
+            guard let account = options.removeValue(forKey: "--account").flatMap({ UUID(uuidString: $0) }) else {
+                return nil
+            }
+            scenario = .keychain(account: account)
         default: return nil
         }
         // What is left does not belong to the scenario.

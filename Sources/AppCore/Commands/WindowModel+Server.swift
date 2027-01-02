@@ -9,7 +9,7 @@ extension WindowModel {
     func performOnServer(_ command: Command) {
         guard let remote else { return }
         switch command {
-        case .connectToServer: connectSheet = QuickConnectModel { remote.saved }
+        case .connectToServer: connectSheet = QuickConnectModel(settings: settings) { remote.saved }
         case .connect(let id): onConnect?(id)
         case .disconnect: if let connection { remote.disconnect(connection) }
         case .reconnect: if let connection { remote.reconnect(connection, in: id) }

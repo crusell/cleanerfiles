@@ -13,21 +13,23 @@ import VFS
 @MainActor private final class Fixture {
     private(set) var panel: NSPanel!
     private(set) var submitted: [(secret: String, remember: Bool)] = []
+    private(set) var tokens: [String?] = []
     private(set) var cancelled = 0
 
     init(_ question: CredentialQuestion) {
         panel = .neverShown(
             CredentialSheet(
                 content: CredentialSheetContent(question),
-                submit: { [unowned self] secret, remember in
+                submit: { [unowned self] secret, token, remember in
                     submitted.append((secret.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }, remember))
+                    tokens.append(token?.withUnsafeBytes { String(decoding: $0, as: UTF8.self) })
                 }, cancel: { [unowned self] in cancelled += 1 }))
     }
 
     var isVisible: Bool { panel.isVisible || panel.isKeyWindow }
 
     var field: NSSecureTextField? { panel.secureField }
-    func type(_ text: String) throws { try panel.type(text) }
+    func type(_ text: String, field: Int = 0) throws { try panel.type(text, field: field) }
     func pressReturn() { panel.pressReturn() }
     func pressEscape() { panel.pressEscape() }
 
@@ -83,8 +85,8 @@ struct Unit_App_CredentialSheet {
     }
 
     @Test(
-        "A code is never remembered, whatever the flag says, and so is any other kind",
-        arguments: [CredentialKind.oneTimeCode, .s3SecretKey, .s3SessionToken, .archivePassword])
+        "A code is never remembered, whatever the flag says, and neither is the password of an archive",
+        arguments: [CredentialKind.oneTimeCode, .archivePassword])
     func code(kind: CredentialKind) {
         let content = content(question(kind, offersRemember: true))
         #expect(content.title == "Verification Code")
@@ -131,6 +133,52 @@ struct Unit_App_CredentialSheet {
         try await fixture.settle()
         #expect(fixture.submitted.count == 1 && fixture.cancelled == 0)
         #expect(!fixture.isVisible)
+    }
+
+    private func keys(_ kind: CredentialKind, sessionToken: Bool) -> CredentialQuestion {
+        var spec = ConnectionSpec(name: "Garage", protocol: .s3, host: "ignored")
+        spec.user = "GKEXAMPLEKEYID"
+        var s3 = S3Options()
+        s3.provider = .generic
+        s3.endpoint = "http://127.0.0.1:9001"
+        s3.useSessionToken = sessionToken
+        spec.options = .s3(s3)
+        return CredentialQuestion(
+            request: CredentialRequest(kind: kind, fileSystem: .connection(spec.id), prompt: "GKEXAMPLEKEYID"),
+            connection: spec, offersRemember: true, note: .rejected)
+    }
+
+    @Test("S3 keys: the access key ID, the secret key, a token field when the connection uses one, and Remember")
+    func s3Keys() {
+        let plain = content(keys(.s3SecretKey, sessionToken: false))
+        #expect(plain.title == "Enter the Access Keys for “\u{2068}Garage\u{2069}”")
+        #expect(plain.subtitle == "\u{2068}127.0.0.1\u{2069} · S3")
+        #expect(plain.userLabel == "Access Key ID" && plain.user == "\u{2068}GKEXAMPLEKEYID\u{2069}")
+        #expect(plain.fieldLabel == "Secret Key" && plain.tokenLabel == nil)
+        #expect(plain.rememberTitle == "Remember in Keychain" && plain.submitTitle == "Connect")
+        #expect(plain.quote == nil && plain.message == "Those keys weren’t accepted.")
+        #expect(content(keys(.s3SecretKey, sessionToken: true)).tokenLabel == "Session Token")
+
+        let token = content(keys(.s3SessionToken, sessionToken: true))
+        #expect(token.title == "Enter the Session Token" && token.fieldLabel == "Session Token")
+        #expect(token.rememberTitle == nil && token.quote == nil && token.submitTitle == "Connect")
+        #expect(token.tokenLabel == nil)
+    }
+
+    @Test("With a token field both fields must be filled, and both are submitted")
+    func submittingKeys() async throws {
+        let fixture = Fixture(keys(.s3SecretKey, sessionToken: true))
+        try await fixture.settle()
+        try fixture.type("secret")
+        try await fixture.settle()
+        fixture.pressReturn()
+        try await fixture.settle()
+        #expect(fixture.submitted.isEmpty, "The token is missing")
+        try fixture.type("token", field: 1)
+        try await fixture.settle()
+        fixture.pressReturn()
+        try await fixture.settle()
+        #expect(fixture.submitted.first?.secret == "secret" && fixture.tokens == ["token"])
     }
 
     @Test("A code is submitted without Remember")

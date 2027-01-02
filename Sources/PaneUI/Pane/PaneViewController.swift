@@ -402,7 +402,10 @@ public final class PaneViewController: NSViewController {
             updateQuickLook()
         }
         // Both panes see every change, and both come to the same answer.
-        folder.window.keyFocus = responder is any FileContentView ? .fileView : responder is NSText ? .text : .elsewhere
+        // A terminal is no NSText, but takes text input.
+        folder.window.keyFocus =
+            responder is any FileContentView
+            ? .fileView : responder is NSText || responder is any NSTextInputClient ? .text : .elsewhere
     }
 
     /// The keyboard follows the active pane from file view to file view, and stays where it is when it is elsewhere.
@@ -425,6 +428,10 @@ public final class PaneViewController: NSViewController {
     /// ⌃↩.
     func openContextMenu() {
         _ = fileViewController?.openContextMenu()
+    }
+
+    func share() {
+        fileViewController?.share()
     }
 
     func focusFileView() {

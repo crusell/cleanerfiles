@@ -4,12 +4,12 @@ When CleanerFiles logs in to a server, it may ask you for a secret, or ask wheth
 
 ## Before a password goes unencrypted
 
-Plain FTP sends your password as it is. Before the first time, before CleanerFiles reads it from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
+Plain FTP, and WebDAV with a URL that begins with `http://`, send your password as it is. S3 with an `http://` endpoint sends no secret key, but your files and requests travel unencrypted. Before the first time, before CleanerFiles reads the password or secret key from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
 
 - **Cancel** does not connect. **Return** and **Esc** choose it.
 - **Connect Anyway** goes on with the login.
 
-For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about.
+For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, or the URL or endpoint, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about. You can turn this warning off in **CleanerFiles › Settings…**.
 
 ## Passwords and key passphrases
 
@@ -17,9 +17,17 @@ Type the password of your account, or the passphrase that protects your key file
 
 The server may also ask a question of its own, for example for a one-time code. The sheet shows the server's words in quotation marks. Type the answer and choose **Continue**. A code is never kept: you type it each time.
 
+## S3 keys
+
+An S3 connection asks for its **Secret Key**. The sheet shows the **Access Key ID** that it belongs to. With **Ask for a session token** on, it also asks for the **Session Token** of temporary keys. The secret key can be remembered in the Keychain, the session token never: it is asked for each time you connect. When temporary keys expire while you work, the connection ends, and the next connect asks for new keys.
+
+## WebDAV servers that ask later
+
+Some WebDAV servers let everybody read, and ask for a password only when you change something. CleanerFiles then asks once, when you first make a change, unless the Keychain has the password. The question waits for **Review**, and it offers no **Remember in Keychain**, because a password is remembered only when it has led to a connection. If the server refuses the password, connect again to be asked once more.
+
 ## Remember in Keychain
 
-Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. If the Keychain cannot be used, you are simply asked again next time.
+Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. CleanerFiles can use a saved password while the screen is locked, so that a transfer can reconnect; after a restart only once you have logged in. If the Keychain cannot be used, you are simply asked again next time.
 
 The box is not shown for a connection that is not saved, for a connection whose authentication is **Ask Each Time**, or after two wrong tries in a row. It is also not shown during **Test Connection**. A passphrase is also not saved if the same login then asks for a password or another passphrase.
 
@@ -36,6 +44,8 @@ The first time you connect, the sheet shows the server's address, the type of th
 - **Trust and Connect** saves the key and connects. If the key changes later, you are warned.
 - **Connect Once** connects without saving the key, so you are asked again next time.
 - **Cancel** does not connect.
+
+To see the keys that you trust, or to forget one, choose **Manage Known Hosts…** in **CleanerFiles › Settings…**.
 
 The buttons of these sheets are dimmed for a moment when the sheet appears, so that a key you were already pressing does not answer it.
 

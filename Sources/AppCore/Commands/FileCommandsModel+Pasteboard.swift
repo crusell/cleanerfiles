@@ -2,7 +2,7 @@ import EngineProtocol
 import Foundation
 import VFS
 
-/// Drops and the commands of the pasteboard (ui.md sections 4.4 and 4.6).
+/// Drops, the commands of the pasteboard, and copies and moves to the other pane (ui.md sections 4.4 and 4.6).
 extension FileCommandsModel {
     // MARK: - While a drag hovers
 
@@ -144,9 +144,21 @@ extension FileCommandsModel {
             }
             job = submit(.move(sources: refs, destinationDirectory: folder), origin: origin, for: .move)
         case .success(.copy):
-            job = submit(
-                .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : .ask,
-                origin: origin, for: .copy)
+            let there = refs.filter { $0.location.isDirectly(in: folder) }
+            let others = refs.filter { !$0.location.isDirectly(in: folder) }
+            func names(_ refs: [SourceRef]) -> Set<String> {
+                Set(refs.map { $0.location.path.name.folding(options: .caseInsensitive, locale: nil) })
+            }
+            // What is in the folder already gets another name. Nobody is asked for that, but for the others it counts.
+            // The jobs run at the same time, so an item that could replace one of those goes with them.
+            let parts: [([SourceRef], ConflictPolicy?)] =
+                names(there).isDisjoint(with: names(others))
+                ? [(others, nil), (there, .keepBoth)] : [(refs, .keepBoth)]
+            let copies = parts.filter { !$0.0.isEmpty }
+                .map { submit(.copy(sources: $0, destinationDirectory: folder), $1, origin: origin, for: .copy) }
+            var isTaken = false
+            for copy in copies { if case .success = await copy.value { isTaken = true } }
+            return isTaken
         case .success(.link):
             do {
                 let links = try items.map { try SymlinkSpec(to: $0, in: folder) }
@@ -218,8 +230,9 @@ extension FileCommandsModel {
                 show(.move, TransferQueueModel.vfsError(error))
                 return await staging.notSubmitted(staged)
             }
+            // Asks whatever the setting says: a skipped file would stay in the staging folder, where nobody sees it.
             let job = await submit(
-                .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
+                .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder), .ask,
                 origin: .dragAndDrop, for: .move,
                 onEnd: { _ in
                     // Keeps this model until the job ends, also when the window closes, so that the folder is removed.
@@ -244,6 +257,15 @@ extension FileCommandsModel {
     /// On these items of a window.
     func copy(_ items: [Location], from window: WindowModel, isCut: Bool) {
         window.pasteboard.write(items.map { DraggedLocation(location: $0, window: window.id) }, isCut: isCut)
+    }
+
+    /// To the other pane, as a paste there would do.
+    func put(_ items: [Location], choice: OperationChoice, in folder: Location) {
+        // The job belongs to this window and follows its settings, also if it is closed before the folder has answered.
+        Task { [window] in
+            await put(items.map(DropSource.location), choice: choice, in: folder, origin: .user)
+            withExtendedLifetime(window) {}
+        }
     }
 
     /// Moves what has been cut, and everything if `moves`.

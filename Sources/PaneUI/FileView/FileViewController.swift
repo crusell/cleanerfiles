@@ -17,6 +17,8 @@ package protocol FileView: NSViewController {
     var drops: DropController? { get set }
     /// For ⌃↩.
     func openContextMenu() -> Bool
+    /// Opens the share picker of macOS for the selected files.
+    func share()
     /// For a click on empty space.
     func emptySpaceMenu() -> NSMenu?
     /// To be called before the view goes: an open rename ends and nothing is submitted.
@@ -84,6 +86,10 @@ public class FileViewController: NSViewController, FileView {
     /// Replaced by tests, which must not open a menu.
     var popUpMenu: @MainActor (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
         menu.popUp(positioning: nil, at: point, in: view)
+    }
+    /// Replaced by tests, which must not open the picker.
+    var showShare: @MainActor ([URL], NSRect, NSView) -> Void = { files, frame, view in
+        NSSharingServicePicker(items: files).show(relativeTo: frame, of: view, preferredEdge: .maxY)
     }
     /// The row to scroll to as soon as it has arrived.
     private var pendingAnchor: FileName?

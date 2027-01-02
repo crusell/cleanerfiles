@@ -3,9 +3,15 @@ import Foundation
 import Synchronization
 import VFS
 
-/// The password of an archive, kept as long as its file system.
+/// The password of an archive, kept as long as its file system and shared by its sessions.
 final class ArchivePassword: Sendable {
-    private let known = Mutex<Secret?>(nil)
+    private struct State {
+        var known: Secret?
+        /// Who waits for the answer to a question of another. nil when no question is open.
+        var waiting: [AsyncStream<Void>.Continuation]?
+    }
+
+    private let state = Mutex(State())
     private let request: CredentialRequest
     private let ask: ArchiveFS.NeedCredential
 
@@ -18,35 +24,67 @@ final class ArchivePassword: Sendable {
     func find<T>(for read: (Secret?) async throws -> T) async throws -> (T, Secret?) {
         var questions = 0
         while true {
-            let password = known.withLock { $0 }
+            let password = state.withLock { $0.known }
             do {
                 return (try await read(password), password)
             } catch is WrongPassword {
-                let isKnown = forget(password)
+                forget(password)
                 guard questions < 3 else { throw Self.failure }
-                // Another read may have asked meanwhile.
-                if !isKnown { continue }
-                questions += 1
-                let answer = try await ask(request)
-                known.withLock { $0 = answer }
+                if try await askUnlessKnown() { questions += 1 }
             }
         }
     }
 
-    /// False when there is another one by now.
-    @discardableResult
-    func forget(_ password: Secret?) -> Bool {
-        known.withLock { known in
-            guard known === password else { return false }
-            known = nil
-            return true
+    /// Asks, or waits for the answer when another read has asked. False without a new answer: there is a password by
+    /// now, or the other was cancelled.
+    private func askUnlessKnown() async throws -> Bool {
+        let (answers, continuation) = AsyncStream<Void>.makeStream()
+        let isAsking = state.withLock { state in
+            if state.known != nil {
+                continuation.finish()
+            } else if state.waiting != nil {
+                state.waiting?.append(continuation)
+            } else {
+                state.waiting = []
+                return true
+            }
+            return false
         }
+        guard isAsking else {
+            var isAnswered = false
+            for await _ in answers { isAnswered = true }
+            if Task.isCancelled { throw VFSError.cancelled }
+            return isAnswered
+        }
+        do {
+            endQuestion(with: try await ask(request))
+            return true
+        } catch {
+            endQuestion(with: nil)
+            throw error
+        }
+    }
+
+    private func endQuestion(with answer: Secret?) {
+        state.withLock { state in
+            state.known = answer
+            for waiter in state.waiting ?? [] {
+                if answer != nil { waiter.yield() }
+                waiter.finish()
+            }
+            state.waiting = nil
+        }
+    }
+
+    /// Unless there is another one by now.
+    func forget(_ password: Secret?) {
+        state.withLock { if $0.known === password { $0.known = nil } }
     }
 
     static let failure = VFSError.authenticationFailed(reason: "Wrong password for the archive")
 }
 
-/// The content of an entry. It is only a place in the archive, whose one reader serves all sources.
+/// The content of an entry. It is only a place in the archive, whose reader serves all sources of a session.
 final class ArchiveSource: ByteSource {
     private struct State {
         var offset: UInt64
@@ -56,12 +94,17 @@ final class ArchiveSource: ByteSource {
     }
 
     private let archive: OpenArchive
+    private let role: OpenArchive.Role
     private let place: EntryReader.Place
     private let passwords: ArchivePassword
     private let state: Mutex<State>
 
-    init(archive: OpenArchive, place: EntryReader.Place, offset: UInt64, passwords: ArchivePassword) {
+    init(
+        archive: OpenArchive, role: OpenArchive.Role, place: EntryReader.Place, offset: UInt64,
+        passwords: ArchivePassword
+    ) {
         self.archive = archive
+        self.role = role
         self.place = place
         self.passwords = passwords
         state = Mutex(State(offset: offset))
@@ -74,7 +117,7 @@ final class ArchiveSource: ByteSource {
         if now.hasDelivered {
             password = now.password
             do {
-                data = try await archive.read(place, at: now.offset, upTo: count, password: password)
+                data = try await archive.read(place, as: role, at: now.offset, upTo: count, password: password)
             } catch is WrongPassword {
                 // What it decrypted to cannot be taken back.
                 passwords.forget(password)
@@ -82,7 +125,7 @@ final class ArchiveSource: ByteSource {
             }
         } else {
             (data, password) = try await passwords.find {
-                try await archive.read(place, at: now.offset, upTo: count, password: $0)
+                try await archive.read(place, as: role, at: now.offset, upTo: count, password: $0)
             }
         }
         guard !data.isEmpty else { return nil }

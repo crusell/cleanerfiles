@@ -34,7 +34,7 @@ final class Unit_App_RemoteEditViews {
         edits = RemoteEditRegistry(
             engine: jobs, transfers: transfers, connections: ConnectionStates(),
             system: RemoteEditSystem(
-                open: { _ in EditorApp(bundleID: "test.editor", name: "Editor") }, isRunning: { _ in true },
+                open: { _, _ in EditorApp(bundleID: "test.editor", name: "Editor") }, isRunning: { _ in true },
                 reveal: { _ in }, watch: { _ in AsyncStream { _ in } }),
             stat: { file, _ in
                 Entry(
@@ -164,5 +164,40 @@ final class Unit_App_RemoteEditViews {
         try Data("echo".utf8).write(to: file)
         let app = try #require(RemoteEditSystem.editor(for: file))
         #expect(Bundle(url: app)?.bundleIdentifier != "com.apple.Terminal")
+    }
+
+    @Test("The chosen app opens every kind of file, and the default one when it is gone or is Terminal")
+    func chosenEditor() throws {
+        func chosen(_ name: String, _ bundleID: String) -> URL? {
+            RemoteEditSystem.editor(
+                for: root.appending(path: name), chosen: EditorApp(bundleID: bundleID, name: "Chosen"))
+        }
+        for name in ["a.png", "a.command", "a"] {
+            try Data("echo".utf8).write(to: root.appending(path: name))
+            let app = try #require(chosen(name, "com.apple.TextEdit"))
+            #expect(EditorApp(applicationAt: app) == EditorApp(bundleID: "com.apple.TextEdit", name: "TextEdit"))
+            let standard = RemoteEditSystem.editor(for: root.appending(path: name))
+            #expect(chosen(name, "test.no-such-app") == standard && chosen(name, "com.apple.Terminal") == standard)
+        }
+        let terminal = try #require(NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal"))
+        #expect(EditorApp(applicationAt: terminal) == nil && EditorApp(applicationAt: root) == nil)
+    }
+
+    @Test("An app that runs files cannot be the editor, whoever made it")
+    func otherTerminal() throws {
+        func app(_ role: String) throws -> URL {
+            let app = root.appending(path: "\(role).app")
+            try FileManager.default.createDirectory(
+                at: app.appending(path: "Contents"), withIntermediateDirectories: true)
+            let info: [String: Any] = [
+                "CFBundleIdentifier": "test.\(role)",
+                "CFBundleDocumentTypes": [["CFBundleTypeRole": "Editor"], ["CFBundleTypeRole": role]],
+            ]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: app.appending(path: "Contents/Info.plist"))
+            return app
+        }
+        #expect(try EditorApp(applicationAt: app("Shell")) == nil)
+        #expect(try EditorApp(applicationAt: app("Viewer")) == EditorApp(bundleID: "test.Viewer", name: "Viewer"))
     }
 }

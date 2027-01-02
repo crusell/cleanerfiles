@@ -21,7 +21,10 @@ struct Unit_App_MenuItems {
 
     /// The menu as AppKit gets it from SwiftUI.
     private func items(_ menu: MenuBar.Menu, of window: WindowModel?) -> [NSMenuItem] {
-        let hosting = NSHostingMenu(rootView: MenuItems(menu: menu, window: window) { [window] in window?.perform($0) })
+        let hosting = NSHostingMenu(
+            rootView: MenuItems(menu: menu, window: window, settings: window?.settings ?? SettingsModel()) { [window] in
+                window?.perform($0)
+            })
         hosting.update()
         return hosting.items.filter { !$0.isSeparatorItem }
     }
@@ -114,7 +117,9 @@ struct Unit_App_MenuItems {
     func choosing() async throws {
         // It delivers the action of a menu item.
         _ = NSApplication.shared
-        let menu = NSHostingMenu(rootView: MenuItems(menu: .view, window: window) { [window] in window.perform($0) })
+        let menu = NSHostingMenu(
+            rootView: MenuItems(menu: .view, window: window, settings: window.settings) { [window] in window.perform($0)
+            })
         menu.update()
         let index = try #require(menu.items.firstIndex { $0.title == Command.showHiddenFiles.title })
         #expect(menu.items[index].state == .off)
@@ -128,10 +133,12 @@ struct Unit_App_MenuItems {
         #expect(menu.items[index].state == .on)
     }
 
-    @Test("Without a main window only New Window, the two that close a window, Connections and Help are enabled")
+    @Test(
+        "Without a main window only Settings, New Window, the two that close a window, Connections and Help are enabled"
+    )
     func noWindow() {
         let enabled = MenuBar.Menu.allCases.flatMap { items($0, of: nil) }.filter { $0.isEnabled && $0.submenu == nil }
-        let expected = [Command.newWindow, .closeTab, .closeWindow, .connections, .help, .keyboardShortcuts]
+        let expected = [Command.settings, .newWindow, .closeTab, .closeWindow, .connections, .help, .keyboardShortcuts]
         #expect(enabled.map(\.title) == expected.map(\.title))
     }
 
@@ -148,13 +155,15 @@ struct Unit_App_MenuItems {
         }
         #expect(event(down, [.function, .command]).canBeMenuKey)
         #expect(!event(down, [.function, .numericPad]).canBeMenuKey)
+        #expect(event("\u{1B}", .shift).canBeMenuKey)
         #expect(!event("a").canBeMenuKey)
         #expect(!event("A", .shift).canBeMenuKey)
 
         let bar = NSMenu()
         let view = NSMenuItem()
         view.submenu = NSHostingMenu(
-            rootView: MenuItems(menu: .view, window: window) { [window] in window.perform($0) })
+            rootView: MenuItems(menu: .view, window: window, settings: window.settings) { [window] in window.perform($0)
+            })
         bar.addItem(view)
         bar.refresh()
         func single() -> NSMenuItem? {

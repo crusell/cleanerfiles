@@ -2,6 +2,7 @@ import AppKit
 import ConnectionStore
 import Credentials
 import SwiftUI
+import TerminalUI
 import TestSupport
 import Testing
 import VFS
@@ -12,7 +13,7 @@ import VFS
 @MainActor
 @Suite(.tags(.unit, .app))
 struct Unit_App_Help {
-    private let topics = HelpTopic.pages(bindings: .cleaner)
+    private let topics = HelpTopic.adding(.cleaner, to: HelpTopic.pages())
 
     private func topic(_ markdown: String) throws -> HelpTopic {
         try HelpTopic(id: "x", markdown: markdown)
@@ -35,8 +36,8 @@ struct Unit_App_Help {
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
                 "quick-look", "inspector", "sidebar", "connect-to-a-server", "transfers", "connections",
                 "file-commands", "edit-files-on-a-server",
-                "existing-items", "passwords-and-host-keys", "synchronise-folders", "hidden-files",
-                "full-disk-access",
+                "existing-items", "passwords-and-host-keys", "synchronise-folders", "terminal", "hidden-files",
+                "full-disk-access", "settings",
                 "keyboard-shortcuts",
             ])
     }
@@ -66,6 +67,9 @@ struct Unit_App_Help {
         // Without one the commands of the sync windows are not available.
         window.onSync = { _ in }
         var paths: Set<String> = []
+        window.terminals = TerminalSessionModel(remote: window.remote!) {
+            TerminalEmulator(settings: SettingsModel(), pasteboard: .withUniqueName()) { _, _, _ in }
+        }
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
             func add(_ command: Command, _ parents: [String]) {
@@ -80,7 +84,9 @@ struct Unit_App_Help {
                 case .submenu(let id, let commands):
                     let parents = [menuTitle, Command.title(for: id)]
                     // The app fills these itself.
-                    if ["go.location", "server.connect", "server.runSyncPreset"].contains(id) || !commands.isEmpty {
+                    if ["go.location", "server.connect", "server.runSyncPreset", "file.openWith"].contains(id)
+                        || !commands.isEmpty
+                    {
                         paths.insert(parents.joined(separator: " › "))
                     }
                     for command in commands { add(command, parents) }
@@ -88,7 +94,7 @@ struct Unit_App_Help {
             }
         }
         // SwiftUI's own items, which the file views answer.
-        for command in [Command.cut, .copy, .paste] {
+        for command in [Command.cut, .copy, .paste, .selectAll] {
             #expect(window.state(of: command) != .disabled(.notAvailableYet))
             paths.insert([MenuBar.title(for: "edit"), command.title].joined(separator: " › "))
         }

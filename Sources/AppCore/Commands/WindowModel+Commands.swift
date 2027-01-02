@@ -32,6 +32,7 @@ extension WindowModel {
         case .documents: goHome("Documents")
         case .downloads: goHome("Downloads")
         case .goToFolder: onGoToFolder?()
+        case .commandPalette: onCommandPalette?()
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
@@ -44,12 +45,29 @@ extension WindowModel {
             } else {
                 pasteboard.clearCut()
             }
+        case .openWith(let application): openSelection(with: application)
+        case .share: onShare?()
+        case .copyURL: copyURL()
+        case .invertSelection: invertSelection()
+        case .deselectAll: tab.selection = Selection()
+        case .selectByPattern: selectByPattern()
+        case .swapPanes: swapPanes()
+        case .equalisePanes: paneSplit = 0.5
+        case .showPreviousTab: showTab(by: -1)
+        case .showNextTab: showTab(by: 1)
+        case .moveTabToOtherPane: moveTabToOtherPane(at: pane(activePane).selectedTab, from: activePane)
+        case .moveTabToNewWindow: moveTabToNewWindow(at: pane(activePane).selectedTab, from: activePane)
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
         case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
+        case .toggleFocusRowAndMoveDown:
+            // The parent row cannot be selected.
+            if isAtParentRow(tab) { return moveFocusRow(.down) }
+            let names = tab.listing.rows.orderedNames
+            if tab.selection.toggleFocusRowOrFirst(in: names) { moveFocusRow(.down, inLine: true) }
         case .switchPane: switchPane()
-        case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
+        case .newTab: pane(activePane).addTab(settings.newTab(at: tab.location))
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
         case .closeWindow: onCloseRequest?()
         case .setViewMode(let mode): tab.viewMode = mode
@@ -65,7 +83,16 @@ extension WindowModel {
         case .calculateSize:
             inspectorVisible = true
             inspector?.calculateSize()
-        case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+        case .showTransfers:
+            bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+            // The panel that a key opens takes the focus (ui.md section 3.4).
+            bottomPanelHasFocus = bottomPanel.tab != nil
+        case .showTerminal: showTerminal()
+        case .openTerminalHere: openTerminal()
+        case .newWindow, .connections, .settings, .help, .keyboardShortcuts, .hide, .hideOthers, .quit, .minimise,
+            .zoom,
+            .enterFullScreen, .customiseToolbar:
+            onAppCommand?(command)
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
             .deleteImmediately, .copy, .cut, .paste, .moveItemHere, .copyPath:
             fileCommands.perform(command)
@@ -178,9 +205,13 @@ extension WindowModel {
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
-            .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
+            .moveFocusRowDown, .toggleFocusRow, .toggleFocusRowAndMoveDown, .home, .desktop, .documents, .downloads,
+            .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts, .bigger, .smaller, .connections, .openContextMenu:
+            .keyboardShortcuts, .bigger, .smaller, .connections, .settings, .openContextMenu,
+            .commandPalette, .invertSelection, .selectByPattern, .swapPanes,
+            // macOS carries these out.
+            .hide, .hideOthers, .quit, .minimise, .zoom, .enterFullScreen, .customiseToolbar:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(
@@ -211,6 +242,10 @@ extension WindowModel {
             return inspector.isConnected ? .enabled : .disabled(.notConnected)
         case .showTransfers:
             return CommandState(isChecked: bottomPanel.tab == .transfers)
+        case .showTerminal:
+            guard terminals != nil else { return .disabled(.notAvailableYet) }
+            return CommandState(isChecked: bottomPanel.tab == .terminal)
+        case .openTerminalHere: return stateForTerminal
         case .back:
             return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
         case .forward:
@@ -248,9 +283,15 @@ extension WindowModel {
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
         case .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane:
-            // Copies to and from servers are M3.
-            let areLocal = [tab, pane(activePane.other).currentTab].allSatisfy { $0.location.fileSystem == .local }
-            return areLocal ? stateForItems() : .disabled(.notAvailableYet)
+            let other = pane(activePane.other).currentTab
+            if tab.location.fileSystem.isArchive || other.location.fileSystem.isArchive {
+                return .disabled(.notAvailableYet)
+            }
+            let state = stateForItems()
+            guard state.isEnabled || state.disabledReason == .nothingSelected,
+                !other.location.fileSystem.isReachable(through: remote)
+            else { return state }
+            return .disabled(.notConnected)
         case .trashOrDelete, .deleteImmediately: return stateForItems()
         case .duplicate: return tab.showsResults ? stateForFolder() : stateForItems()
         case .rename:
@@ -267,6 +308,12 @@ extension WindowModel {
         case .synchroniseFolders, .runSyncPreset: return stateForSync(command)
         case .startPreparedTransfers: return stateForPrepared
         case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
+        case .openWith, .share: return stateForLocalItems
+        case .copyURL: return stateForCopyURL
+        case .deselectAll: return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+        case .equalisePanes: return layout == .single ? .disabled(.onePaneShows) : .enabled
+        case .showPreviousTab, .showNextTab, .moveTabToNewWindow: return stateForTabs
+        case .moveTabToOtherPane: return stateForMovingToOtherPane
         case .undo: return stateForUndo(.undo)
         case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
@@ -290,9 +337,8 @@ extension WindowModel {
     }
 
     private func stateForPasteboard(_ command: Command) -> CommandState {
-        // To change files on servers is M3.
         guard pasteboard.pasteboard != nil,
-            [.copy, .copyPath].contains(command) || tab.location.fileSystem == .local
+            [.copy, .copyPath].contains(command) || !tab.location.fileSystem.isArchive
         else {
             return .disabled(.notAvailableYet)
         }

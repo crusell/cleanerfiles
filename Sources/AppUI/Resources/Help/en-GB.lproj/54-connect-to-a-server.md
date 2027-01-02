@@ -12,13 +12,11 @@ A connection that has its star on is also in the sidebar and in **Server › Fav
 
 An address starts with a scheme, followed by the server. It can also name a user, a port and a folder, as in `sftp://user@host.example:2222/var/www`.
 
-Only SFTP, SCP, FTP and FTPS can be opened today. For the other kinds the pane says that it cannot be opened yet.
-
 - `sftp://` is SFTP.
 - `scp://` is SCP.
 - `ftp://` is FTP, and `ftpes://` or `ftps://` is FTPS. With port 990, `ftps://` is implicit FTPS. Without a user the login is anonymous.
-- `s3://` is S3.
-- `https://`, `http://`, `davs://` and `dav://` are WebDAV.
+- `s3://` is S3 on Amazon Web Services. The server part is the bucket, and the path a folder in it. Put your access key ID where the user goes, as in `s3://AKIAEXAMPLE@my-bucket/photos`: you are asked for the secret key. For another provider, or another region than `us-east-1`, add the connection in the Connections window.
+- `https://`, `http://`, `davs://` and `dav://` are WebDAV. The address is the server's WebDAV URL, with its path. `davs://` is the same as `https://`, and `dav://` as `http://`.
 
 Leave the password out of an address: you are asked for it when the server wants it. CleanerFiles removes a password from an address as you type, and never uses or saves it. It cannot recognise every password that holds a slash, so look at the address before you connect.
 
@@ -26,7 +24,7 @@ Leave the password out of an address: you are asked for it when the server wants
 
 ## The state of a connection
 
-The badge at the end of the path bar says how the connection is. Click it to choose Disconnect or Reconnect. **Server › Disconnect** and **Server › Reconnect** do the same.
+The badge at the end of the path bar says how the connection is. Click it to choose Disconnect or Reconnect. **Server › Disconnect** and **Server › Reconnect** do the same. **Copy URL** in that menu copies the address of the selected items, or of the folder.
 
 - **Not Connected**: there is no connection. **Connect** opens it. The pane says whether you disconnected, the server was idle, or the tab was restored.
 - **Connecting**: a spinner with **Cancel**, or press Esc. Questions about host keys and passwords appear as sheets.

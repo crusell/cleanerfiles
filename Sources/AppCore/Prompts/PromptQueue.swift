@@ -23,6 +23,8 @@ public enum PromptRequest: Sendable, Equatable {
 
 public enum PromptAnswer: Sendable {
     case credential(Secret, remember: Bool)
+    /// For a question that `asksSessionToken`.
+    case keys(Secret, sessionToken: Secret, remember: Bool)
     case hostKey(HostKeyDecision)
     case certificate(CertificateDecision)
     /// For `unencrypted`.

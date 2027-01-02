@@ -27,7 +27,8 @@ XPC carries control messages and small payloads only, so terminal bytes should n
 4. Because the session rides on the engine's ControlMaster, opening a terminal needs no second authentication and no host-key prompt.
 5. The terminal is available only for SSH connections (SFTP and legacy SCP). For other protocols the command is disabled.
 6. The engine cannot see the app's terminal processes. The app therefore sends `terminalOpened(ConnectionID)` and `terminalClosed(ConnectionID)`, and a connection is exempt from idle disconnect between the two, so the ControlMaster is not closed under a terminal ([protocols.md](../protocols.md) section 2.3).
-7. libghostty is rejected for now and will be reconsidered when the full library has versioned releases.
+7. The start command brings the shell integration for bash along in the environment, as a `PROMPT_COMMAND` that runs once after the login files ([ui.md](../ui.md) section 9.7). Nothing is written on the server.
+8. libghostty is rejected for now and will be reconsidered when the full library has versioned releases.
 
 ## Alternatives rejected
 
@@ -36,6 +37,9 @@ XPC carries control messages and small payloads only, so terminal bytes should n
 - **A terminal session opened by a library SSH implementation in the engine, with bytes sent over XPC**: this needs an SSH library (rejected in ADR 0005) and puts interactive keystrokes and screen output on the XPC channel, against the rule that XPC carries control messages only.
 - **Running the pty in the engine**: the same XPC cost, with no benefit, because the app can reach the ControlPath socket directly.
 - **A separate `ssh` connection for the terminal**: a second authentication, a second host-key check and a second set of prompts for something the ControlMaster gives for free.
+- **Shell integration from a file on the server**, or with `--rcfile`, `ENV` or `ZDOTDIR`: each needs a file there, or makes bash something other than a login shell. So zsh gets none from us.
+- **A second login shell after the first, to get back to the folder**: aliases, functions and a `PS1` that is not exported are lost.
+- **Typing the `cd` or the integration into the shell**: it shows on the screen and in the history.
 - **Opening Terminal.app or another external terminal**: not a built-in terminal, and it cannot follow the active pane.
 
 ## Consequences
@@ -54,8 +58,9 @@ Bad:
 - Each terminal uses one of the server's sessions per connection (OpenSSH default `MaxSessions` 10), in competition with transfer sessions.
 - The app process starts `/usr/bin/ssh` itself, so the app, and not only the engine, must be able to reach the ControlPath socket. Both run as the same user without sandbox, so this holds for v1; it would not hold in a sandboxed build.
 - No terminal for FTP, S3 or WebDAV connections, and no local shell in v1.
+- bash stays where its login files leave it if one of them replaces `PROMPT_COMMAND`, and so do other shells. The new value is then in the environment of what bash starts, which it is not after an ordinary login. In bash, a login file that sets `PROMPT_COMMAND` only when it is empty finds ours and sets nothing (by our reading the system files of Red Hat do this for the window title; not tested), and a DEBUG trap hears of a few commands of ours at the start.
 - SwiftTerm becomes a dependency to track: it had 111 open issues and pull requests when checked. Its performance comparison with Ghostty is self-reported.
-- The design requires the emulator to implement the accessibility text protocols ([design/design-spec.md](../design/design-spec.md)); SwiftTerm's coverage of them is **unverified** and must be checked when `TerminalUI` is built.
+- SwiftTerm 1.99.6 tells assistive apps nothing (checked in its source, 2027-01-02). `TerminalUI` adds a text area with the text, the selection and their lengths; VoiceOver has not been tried.
 
 ## Spikes
 
@@ -72,6 +77,23 @@ Details: [protocols.md](../protocols.md) section 13.
 
 Not tested: a Developer ID build, sleep and wake. The rest is in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md), "Spike result".
 
+## Dependency check
+
+2027-01-02, SwiftTerm 1.99.6, commit `2ac12e98beadedc67cd56e622285a38f369075b8`:
+
+| Package in its manifest | Licence | With us |
+|---|---|---|
+| SwiftTerm | MIT | Linked into the app |
+| apple/swift-argument-parser 1.8.2 | Apache-2.0 | In `Package.resolved`, for SwiftTerm's own `termcast` tool; not linked |
+| tayloraswift/swift-png | not checked | Not fetched: only for the trait `PortableGraphics`, which we turn off |
+| swiftlang/swift-docc-plugin | not checked | Not fetched: no target uses it |
+
+Its licence text is in the app as `Contents/Resources/SwiftTerm-LICENCE.txt`, put there by `scripts/bundle.sh`.
+
+A build plugin of SwiftTerm runs a small generator at each build, which writes its version and terminal description as source code.
+
+The view calls its delegate on the main actor, also for output that is fed from another thread. Clipboard access has two ways in: OSC 52, which asks the delegate, and the Kitty protocol (OSC 5522), which uses the general pasteboard unless the delegate says that it has no such capability, or writes the content itself. Ours answers no read, and writes text itself if the user allows it.
+
 ## Sources
 
 All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) (section 11).
@@ -82,4 +104,4 @@ All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) (section 11).
 - Ghostty repository and libghostty packaging notes: https://github.com/ghostty-org/ghostty , https://github.com/ghostty-org/ghostty/blob/main/PACKAGING-LIBGHOSTTY.md
 - `libghostty-vt` (latest tag vt-1.1.0): https://lib.ghostty.org/vt/
 - Third-party libghostty SwiftPM package: https://github.com/Lakr233/libghostty-spm
-- **Unverified**: a versioned, stable API for the full libghostty; SwiftTerm's benchmark figures (self-reported); SwiftTerm's accessibility coverage.
+- **Unverified**: a versioned, stable API for the full libghostty; SwiftTerm's benchmark figures (self-reported).

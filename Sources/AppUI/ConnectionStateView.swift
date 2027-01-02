@@ -26,7 +26,7 @@ struct ConnectionStateView: View {
                     Text("state.notConnected.unsaved", bundle: .module)
                 } else {
                     Text(Self.reason(folder.connectionState, server: server))
-                    if let keys = KeyBindingTable.cleaner.chords(for: .connectToServer).first?.symbols {
+                    if let keys = folder.window.settings.shortcuts.chords(for: .connectToServer).first?.symbols {
                         Text("state.notConnected.hint \(keys)", bundle: .module)
                     }
                 }

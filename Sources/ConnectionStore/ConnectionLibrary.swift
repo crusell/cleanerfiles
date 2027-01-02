@@ -318,9 +318,21 @@ public actor ConnectionLibrary {
 }
 
 extension ConnectionSpec {
-    /// The same protocol, host and port: what is trusted for one is trusted for the other.
+    /// The same protocol, host and port, and for S3 and WebDAV the same URL: what is trusted for one is trusted for the
+    /// other.
     package func hasAddress(of other: ConnectionSpec) -> Bool {
         `protocol` == other.protocol && host == other.host && port == other.port
+            && normalAddress == other.normalAddress
+    }
+
+    /// `addressURL` with scheme and host in lower case, the port of `endpoint` and no last slash; the text as it is if
+    /// it is no URL.
+    private var normalAddress: String? {
+        guard let url = addressURL, let scheme = url.scheme?.lowercased() else { return addressText }
+        let (host, port) = endpoint
+        var path = url.path(percentEncoded: true)
+        while path.hasSuffix("/") { path.removeLast() }
+        return "\(scheme)://\(host.lowercased()):\(port.map(String.init) ?? "")\(path)"
     }
 
     /// Without its place in the library, which validation does not concern.

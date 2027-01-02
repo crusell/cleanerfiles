@@ -2,10 +2,10 @@ import AppCore
 import AppKit
 import PaneUI
 import SwiftUI
+import TerminalUI
 
 public struct CleanerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    private let help = HelpModel { HelpTopic.pages(bindings: .cleaner) }
 
     public init() {}
 
@@ -19,10 +19,10 @@ public struct CleanerApp: App {
         .windowResizability(.contentMinSize)
         // SwiftUI brings windows back without their identifiers, so `MainWindows` opens them again itself.
         .restorationBehavior(.disabled)
-        .commands { AppCommands(help: help, windows: delegate.windows) }
+        .commands { AppCommands(help: delegate.help, windows: delegate.windows) }
 
         Window(Text("command.help.help", bundle: .module), id: HelpWindow.sceneID) {
-            HelpWindow(model: help)
+            HelpWindow(model: delegate.help)
         }
         .defaultSize(width: 860, height: 620)
         .defaultLaunchBehavior(.suppressed)
@@ -47,6 +47,10 @@ public struct CleanerApp: App {
         .restorationBehavior(.disabled)
         // It has its items in the Server menu.
         .commandsRemoved()
+
+        Settings { SettingsWindow(windows: delegate.windows) }
+            // `AppCommands` has its item. SwiftUI adds its own one even when that group is replaced.
+            .commandsRemoved()
     }
 }
 
@@ -54,17 +58,23 @@ public struct CleanerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The engine and the windows need each other, so each gets the other when it is first asked for. Nothing is launched
     /// before `start`.
+    let settings = SettingsModel(.standard)
+    private(set) lazy var help = HelpModel(load: HelpTopic.pages) { [settings] in
+        HelpTopic.adding(settings.shortcuts, to: $0)
+    }
     private(set) lazy var engine: AppEngine = AppEngine(
+        settings: settings,
         listings: { [weak self] in self?.windows.openListings ?? [] },
-        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) }, editing: .workspace)
+        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) }, editing: .workspace(settings))
     private(set) lazy var windows: MainWindows = MainWindows(
         arguments: CommandLine.arguments,
         services: .system.reaching { [engine] in engine.fileSystem(of: $0) },
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
-        defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,
-        coordinator: engine.coordinator, previews: engine.previews, remoteEdits: engine.remoteEdits,
-        pasteboard: pasteboard, staging: .system
+        defaults: .standard, settings: settings, transfers: engine.transfers, prompts: engine.prompts,
+        conflicts: engine.conflicts, coordinator: engine.coordinator, previews: engine.previews,
+        remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system,
+        applications: .workspace(), makeTerminal: makeTerminal
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
@@ -73,6 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var pasteboard = PasteboardModel(SystemPasteboard(.general))
     private lazy var quitGate: QuitGate = QuitGate(
         transfers: engine.transfers, engine: engine.jobs, edits: engine.remoteEdits)
+    private lazy var makeTerminal: @MainActor () -> any TerminalScreen = { [settings] in
+        TerminalEmulator(settings: settings, pasteboard: .general, confirmPaste: PastePrompt.ask)
+    }
     private var quitPrompt: QuitPrompt?
     private var remoteEditPrompt: RemoteEditPrompt?
     private var dockProgress: DockProgress?
@@ -128,8 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter.
-    func applicationDidBecomeActive(_ notification: Notification) { pasteboard.refresh() }
+    /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter. An app can have been
+    /// installed meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        pasteboard.refresh()
+        windows.applications.forget()
+    }
 
     /// Another app, which can be an editor.
     @objc private func appDidQuit(_ notification: Notification) {
@@ -201,7 +218,7 @@ extension NSEvent {
     /// often.
     var canBeMenuKey: Bool {
         if !modifierFlags.isDisjoint(with: [.command, .control, .option]) { return true }
-        guard let specialKey else { return charactersIgnoringModifiers == " " }
+        guard let specialKey else { return [" ", "\u{1B}"].contains(charactersIgnoringModifiers) }
         return ![.upArrow, .downArrow, .leftArrow, .rightArrow].contains(specialKey)
     }
 }

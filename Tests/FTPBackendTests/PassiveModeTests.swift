@@ -216,7 +216,9 @@ struct Transcript_FTP_PassiveMode {
                 }
                 var looks = 0
                 while ended.values.isEmpty, looks < 5 {
-                    if clock.sleeps.contains(.seconds(10)) {
+                    // With the 60 s of the read, or it is the limit of `abandon`, which begins for a moment when the read
+                    // has ended, and would close the control connection.
+                    if clock.sleeps.contains(.seconds(10)), clock.sleeps.contains(.seconds(60)) {
                         clock.advance(by: .seconds(10))
                         looks += 1
                     }

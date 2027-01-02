@@ -63,7 +63,8 @@ struct CommandRow {
         "Prepare Copy to Other Pane": [.prepareCopyToOtherPane],
         "Prepare Move to Other Pane": [.prepareMoveToOtherPane],
         "Rename": [.rename], "Rename Items…": [.batchRename], "Duplicate": [.duplicate],
-        "Extract Here": [.extractHere], "Extract to Other Pane": [.extractToOtherPane], "Open With": [.openWith],
+        "Extract Here": [.extractHere], "Extract to Other Pane": [.extractToOtherPane],
+        "Open With": [.openWith(someApp)],
         "Share…": [.share], "Get Info": [.getInfo], "Calculate Size": [.calculateSize],
         "Move to Trash or Delete…": [.trashOrDelete],
         "Delete Immediately…": [.deleteImmediately],
@@ -73,6 +74,7 @@ struct CommandRow {
         "Select All": [.selectAll], "Select by Pattern…": [.selectByPattern],
         "Invert Selection": [.invertSelection], "Deselect All": [.deselectAll],
         "Move Focus Row Up": [.moveFocusRowUp], "Down": [.moveFocusRowDown], "Toggle Focus Row": [.toggleFocusRow],
+        "Toggle Focus Row and Move Down": [.toggleFocusRowAndMoveDown],
         "Find": [.find], "Filter in Pane": [.filterInPane],
         "as Icons": [.setViewMode(.icons)], "as List": [.setViewMode(.list)], "as Columns": [.setViewMode(.columns)],
         "Show Hidden Files": [.showHiddenFiles], "Bigger": [.bigger], "Smaller": [.smaller],
@@ -107,4 +109,5 @@ struct CommandRow {
     ]
 
     private static let someID = UUID()
+    static let someApp = Application(url: URL(filePath: "/Applications/Some.app"), name: "Some")
 }

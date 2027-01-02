@@ -206,7 +206,7 @@ struct Unit_App_TrustPrompts {
         #expect(quote.utf8.count - "\u{2068}“”\u{2069}".utf8.count <= 512)
         // The view shows the same characters, so it has made no markup of them.
         let panel = NSPanel.neverShown(
-            CredentialSheet(content: CredentialSheetContent(question), submit: { _, _ in }, cancel: {}))
+            CredentialSheet(content: CredentialSheetContent(question), submit: { _, _, _ in }, cancel: {}))
         #expect(panel.elements.texts.contains { $0.contains("deploy") })
         #expect(panel.elements.texts.contains { $0.contains("**bold** [link](https://example.com)") })
     }

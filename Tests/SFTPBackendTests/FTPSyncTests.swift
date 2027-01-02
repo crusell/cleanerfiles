@@ -52,7 +52,7 @@ struct Integration_Sync_FTP {
                 let remote = try ftp.scratch(name)
                 try await ftp.createDirectory(remote)
                 try await withCleanup {
-                    let left = SyncedFolders.Folder(side: localSide, root: try DiskFileSystem.path(folder.path))
+                    let left = SyncedFolders.Folder(side: .local, root: try DiskFileSystem.path(folder.path))
                     let right = SyncedFolders.Folder(side: ftp.side(on: server), root: remote)
                     let isToServer = direction == .leftToRight
                     try await body(

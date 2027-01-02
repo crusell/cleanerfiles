@@ -33,10 +33,10 @@ func module(
 
 /// An executable that contains an entry point only and calls into one library module.
 func executable(
-    _ name: String, _ dependency: Target.Dependency, linkerSettings: [LinkerSetting] = []
+    _ name: String, _ dependencies: Target.Dependency..., linkerSettings: [LinkerSetting] = []
 ) -> Target {
     .executableTarget(
-        name: name, dependencies: [dependency], swiftSettings: swiftSettings, linkerSettings: linkerSettings)
+        name: name, dependencies: dependencies, swiftSettings: swiftSettings, linkerSettings: linkerSettings)
 }
 
 /// A bare executable has no bundle, so its Info.plist, and with it its signing identifier, is embedded in the binary.
@@ -66,11 +66,11 @@ var targets: [Target] = [
     // TransferEngine, to see on a disk what it asks for.
     module("LocalFS", ["VFS"], tests: ["TransferEngine"]),
     module("SSHTransport", ["VFS"]),
-    // The other three for a transfer between two servers. LocalFS and SyncEngine for the sync suites, which are here
-    // because only this target can import SyncEngine and SFTPBackend on Linux as well as on macOS.
+    // FTPBackend and S3Backend for a transfer between two servers. LocalFS, SyncEngine and WebDAVBackend for the sync
+    // suites, which are here because only this target can import SyncEngine and SFTPBackend on Linux as well as on macOS.
     module(
         "SFTPBackend", ["SSHTransport"],
-        tests: ["FTPBackend", "S3Backend", "TransferEngine", "LocalFS", "SyncEngine"]),
+        tests: ["FTPBackend", "S3Backend", "WebDAVBackend", "TransferEngine", "LocalFS", "SyncEngine"]),
     module("SCPBackend", ["SSHTransport"]),
     module("FTPBackend", ["VFS"] + nio, tests: ["TransferEngine"]),
     module("HTTPTransport", ["VFS"]),
@@ -91,7 +91,9 @@ var targets: [Target] = [
 #else
     targets += [
         [.binaryTarget(name: "CArchive", path: "Vendor/CArchive.xcframework")],
-        module("ArchiveBackend", ["VFS", "CArchive"]),
+        // The three to copy hostile archives to a disk with a real job.
+        module(
+            "ArchiveBackend", ["VFS", "CArchive"], tests: ["TransferEngine", "LocalFS", "EngineProtocol"]),
         module(
             "EngineService",
             [
@@ -99,8 +101,8 @@ var targets: [Target] = [
                 "S3Backend", "WebDAVBackend", "ArchiveBackend", "LocalFS",
                 "InMemoryFS", "SSHTransport",
             ],
-            // nio for an in-process FTP server, AppCore for a real PromptCoordinator.
-            tests: nio + ["AppCore"],
+            // nio for an in-process FTP server, AppCore for a real PromptCoordinator, TerminalUI for the pty of a terminal.
+            tests: nio + ["AppCore", "TerminalUI"],
             settings: peerSettings
         ),
         module("EngineClient", ["EngineProtocol"], settings: peerSettings),
@@ -110,29 +112,38 @@ var targets: [Target] = [
         module(
             "AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"], tests: ["TransferEngine"]),
         module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
-        module("TerminalUI", ["AppCore"]),
+        module(
+            "TerminalUI", ["AppCore", .product(name: "SwiftTerm", package: "SwiftTerm")]),
         module("AppUI", ["PaneUI", "TerminalUI"], resources: [.process("Resources")]),
         [
-            executable("CleanerFiles", "AppUI"),
+            // Credentials in this one and in EngineProbe for the check of the keychain in debug builds.
+            executable("CleanerFiles", "AppUI", "Credentials"),
             executable("CleanerFilesEngine", "EngineService"),
             // AppCore, because the crash scenario shows its folder in the real models.
-            executable("EngineProbe", "AppCore"),
+            executable("EngineProbe", "AppCore", "Credentials"),
             // Runs the scripts and checks the property lists under scripts/.
             .testTarget(name: "ScriptsTests", swiftSettings: swiftSettings),
         ],
     ].flatMap { $0 }
 #endif
 
+var dependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
+    // Our fork: branch session-resumption, based on 2.39.1.
+    .package(
+        url: "https://github.com/crusell/swift-nio-ssl.git", revision: "81456e4407b53387452ae7e07fb82eb8c76fa587"),
+]
+#if os(macOS)
+    // No traits: its default one is for pictures on other systems.
+    dependencies.append(
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.6", traits: []))
+#endif
+
 let package = Package(
     name: "CleanerFiles",
     defaultLocalization: "en-GB",
     platforms: [.macOS("27.0")],
-    dependencies: [
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
-        // Our fork: branch session-resumption, based on 2.39.1.
-        .package(
-            url: "https://github.com/crusell/swift-nio-ssl.git", revision: "81456e4407b53387452ae7e07fb82eb8c76fa587"),
-    ],
+    dependencies: dependencies,
     targets: targets,
     swiftLanguageModes: [.v6]
 )

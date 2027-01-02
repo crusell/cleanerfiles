@@ -8,13 +8,15 @@ One pane is the active one. The menus, the toolbar and the keyboard act on it, a
 
 - Click anywhere in a pane to make it the active pane.
 - Choose **Go › Switch Pane** to go to the other pane. With the file list in use, the Tab key does the same.
+- Choose **Go › Focus Next Region** to go round the sidebar, the panes, the bottom panel and the inspector with the keyboard.
 - Choose **Go › Same Folder in Other Pane** to show the folder of the active pane on both sides.
 
 ## Arrange the panes
 
 - Choose **View › Pane Layout › Side by Side** or **View › Pane Layout › Stacked** to put the panes next to or above each other.
 - Choose **View › Pane Layout › Single Pane** to see only the active pane. Choose one of the other layouts to get the second pane back.
-- Drag the line between the panes to give one of them more room.
+- Drag the line between the panes to give one of them more room. **View › Equalise Panes** makes them the same size again.
+- Choose **View › Swap Panes** or press ⌘U to exchange what the two panes show, with all their tabs.
 - Choose **File › New Window** for another window with two panes.
 
 ## When you open CleanerFiles again

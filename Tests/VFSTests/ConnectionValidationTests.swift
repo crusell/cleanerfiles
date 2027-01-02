@@ -33,6 +33,7 @@ struct Unit_VFS_ConnectionValidation {
             case .share: smb.share = value
             case .serverTimeZone: ftp.serverTimeZone = value
             case .port, .maxTransferSessions, .options, .authentication: Issue.record("not a text field")
+            case .endpoint, .region, .bucket, .url: Issue.record("covered by Unit_VFS_HTTPOptions")
             }
             switch proto {
             case .sftp:
@@ -234,7 +235,7 @@ struct Unit_VFS_ConnectionValidation {
         var spec = ConnectionSpec(protocol: proto, host: "h")
         spec.options = .sftp(SFTPOptions())
         #expect(spec.invalidFields() == [.options])
-        spec.options = .none
+        spec.options = .s3(S3Options())
         #expect(spec.invalidFields() == [.options])
     }
 

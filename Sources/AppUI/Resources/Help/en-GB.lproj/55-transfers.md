@@ -8,7 +8,7 @@ Every copy is a *transfer*. Transfers run one beside another or wait their turn,
 2. Select the files and folders in the active pane.
 3. Choose **File › Copy to Other Pane** or press F5.
 
-For now this works between two folders on this Mac, which includes connected disks.
+This works between folders on this Mac, connected disks and servers, also from one server to another. A server has to be connected.
 
 If an item with the same name is already at the destination, CleanerFiles does not replace it without asking. A sheet asks what to do, and the rest of the transfer goes on meanwhile. If you close the sheet without an answer, the row of the transfer says that it needs a decision, and **Resolve…** in that row brings the question back. The page "When an item already exists" explains the choices.
 
@@ -29,7 +29,7 @@ Each file is copied as it is when you press Go. An item that cannot be started s
 
 Some items have to wait for another one. If you copy an item and also move it, the copy starts first and the move stays in the list. Press Go again when the copy is done. With Replace and Replace if Newer, two items with the same name for the same folder both stay, because one would replace the other. Remove one of them, or make another choice. What is prepared is still there after you quit and open CleanerFiles again.
 
-For now this works between folders on this Mac, and a move only within one volume. You can undo a move that Go has started, one folder at a time.
+This works with servers too, as long as they are connected when you press Go. A move works only within one volume or one server. You can undo a move on this Mac that Go has started, one folder at a time. **Change Destination…** chooses folders on this Mac only.
 
 ## Save a list to send the same files again
 

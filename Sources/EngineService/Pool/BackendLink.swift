@@ -8,7 +8,7 @@ struct BackendContext: Sendable {
     var certificatePin: Data?
     /// Nil when the engine has no runtime directory or no `hello` yet.
     var ssh: SSHTransportSettings?
-    /// `EngineSettings.keepAliveSeconds`, as it is when the link is made. ssh has an interval of its own.
+    /// `EngineSettings.keepAliveSeconds`, as it is when the link is made.
     var keepAlive = Duration.seconds(30)
 }
 
@@ -26,6 +26,8 @@ protocol BackendLink: Sendable {
     /// Returns when the link is lost. A backend that notices a loss only with a request returns when the task is
     /// cancelled; the result then means nothing.
     func waitForLoss() async -> VFSError
+    /// The command line of a terminal on this link. Starts nothing, and throws while the link does not stand.
+    func terminalInvocation() async throws -> [String]
     /// Ends an attempt that runs, every session and every child process, within 1 s. Can be called more than once.
     func close() async
 }
@@ -44,5 +46,10 @@ extension BackendLink {
             try? await Task.sleep(for: .seconds(3_600))
         }
         return .cancelled
+    }
+
+    /// For a server without a shell.
+    func terminalInvocation() async throws -> [String] {
+        throw VFSError.unsupported(operation: "openTerminalInfo")
     }
 }

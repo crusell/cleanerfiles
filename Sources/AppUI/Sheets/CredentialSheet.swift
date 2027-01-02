@@ -1,23 +1,25 @@
 import Diagnostics
 import SwiftUI
 
-/// The sheet that asks for a password, a passphrase or a one-time code. The typed text leaves the view once, as a
-/// `Secret`, and is emptied whenever the sheet is done with. Its state belongs to one question: another one needs a new
+/// The sheet that asks for a password, a passphrase, the keys of S3 or a one-time code. The typed text leaves the view
+/// once, as a `Secret`, and is emptied whenever the sheet is done with. Its state belongs to one question: another one needs a new
 /// identity.
 struct CredentialSheet: View {
     static let contentWidth: CGFloat = 420
 
     private let content: CredentialSheetContent
-    private let submit: (Secret, Bool) -> Void
+    private let submit: (Secret, Secret?, Bool) -> Void
     private let cancel: () -> Void
 
     @State private var typed = ""
+    @State private var token = ""
     @State private var remember = true
     @State private var answered = false
     @FocusState private var isFocused: Bool
 
     init(
-        content: CredentialSheetContent, submit: @escaping (Secret, _ remember: Bool) -> Void,
+        content: CredentialSheetContent,
+        submit: @escaping (Secret, _ sessionToken: Secret?, _ remember: Bool) -> Void,
         cancel: @escaping () -> Void
     ) {
         self.content = content
@@ -51,6 +53,12 @@ struct CredentialSheet: View {
                         .focused($isFocused)
                         .accessibilityLabel(content.fieldLabel)
                 }
+                if let label = content.tokenLabel {
+                    GridRow {
+                        Text(verbatim: label).gridColumnAlignment(.trailing)
+                        SecureField(label, text: $token).labelsHidden().accessibilityLabel(label)
+                    }
+                }
             }
             if let title = content.rememberTitle {
                 Toggle(title, isOn: $remember)
@@ -65,13 +73,20 @@ struct CredentialSheet: View {
             HStack(spacing: 8) {
                 Spacer()
                 Button(content.cancelTitle) { close() }.keyboardShortcut(.cancelAction)
-                Button(content.submitTitle) { send() }.keyboardShortcut(.defaultAction).disabled(typed.isEmpty)
+                Button(content.submitTitle) { send() }.keyboardShortcut(.defaultAction).disabled(!isComplete)
             }
         }
         .frame(width: Self.contentWidth, alignment: .leading)
         .padding(20)
         .onAppear { isFocused = true }
-        .onDisappear { typed = "" }
+        .onDisappear { empty() }
+    }
+
+    private var isComplete: Bool { !typed.isEmpty && (content.tokenLabel == nil || !token.isEmpty) }
+
+    private func empty() {
+        typed = ""
+        token = ""
     }
 
     /// Set apart from the text of the app: a source line, and the quotation in another face on its own ground.
@@ -89,15 +104,16 @@ struct CredentialSheet: View {
     }
 
     private func send() {
-        guard !answered, !typed.isEmpty else { return }
+        guard !answered, isComplete else { return }
         answered = true
         let secret = Secret(bytes: typed.utf8)
-        typed = ""
-        submit(secret, content.rememberTitle != nil && remember)
+        let sessionToken = content.tokenLabel == nil ? nil : Secret(bytes: token.utf8)
+        empty()
+        submit(secret, sessionToken, content.rememberTitle != nil && remember)
     }
 
     private func close() {
-        typed = ""
+        empty()
         guard !answered else { return }
         answered = true
         cancel()

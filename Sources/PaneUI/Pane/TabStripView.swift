@@ -27,6 +27,8 @@ final class TabStripView: OpaqueBarView {
     let newTabButton = NSButton()
     let overflowButton = NSPopUpButton(frame: .zero, pullsDown: true)
     private weak var shownTab: TabModel?
+    /// The end of a drag of a tab, at a point of the window.
+    var onDrop: ((TabModel, PaneSide, NSPoint) -> Void)?
     /// Set by the pane.
     var drops: DropController?
     /// The tab that a drag is over.
@@ -123,6 +125,10 @@ final class TabStripView: OpaqueBarView {
         let button = TabButton(tab: tab)
         button.onPress = { [weak self] in self?.select($0) }
         button.onDrag = { [weak self] in self?.drag($0, with: $1) }
+        button.onDrop = { [weak self] tab, event in
+            guard let self else { return }
+            onDrop?(tab, side, event.locationInWindow)
+        }
         button.onClose = { [weak self] in self?.close($0) }
         row.addSubview(button)
         return button
@@ -322,7 +328,10 @@ final class TabButton: NSButton {
     let closeButton = NSButton()
     var onPress: ((TabModel) -> Void)?
     var onDrag: ((TabModel, NSEvent) -> Void)?
+    /// The button goes up after a drag.
+    var onDrop: ((TabModel, NSEvent) -> Void)?
     var onClose: ((TabModel) -> Void)?
+    private var isDragged = false
 
     var isCurrent = false {
         didSet { needsDisplay = true }
@@ -381,14 +390,19 @@ final class TabButton: NSButton {
 
     // The button's own tracking loop would keep the drags to itself.
     override func mouseDown(with event: NSEvent) {
+        isDragged = false
         press()
     }
 
     override func mouseDragged(with event: NSEvent) {
+        isDragged = true
         onDrag?(tab, event)
     }
 
-    override func mouseUp(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if isDragged { onDrop?(tab, event) }
+        isDragged = false
+    }
 
     override func otherMouseDown(with event: NSEvent) {}
 

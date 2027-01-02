@@ -54,6 +54,7 @@ package final class ColumnViewController: NSViewController, FileView {
     }
 
     package func openContextMenu() -> Bool { columns.isEmpty ? false : activeColumn.list.openContextMenu() }
+    package func share() { if !columns.isEmpty { activeColumn.list.share() } }
     package func emptySpaceMenu() -> NSMenu? { columns.isEmpty ? nil : activeColumn.list.emptySpaceMenu() }
 
     package func endRename() {

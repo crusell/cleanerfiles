@@ -8,13 +8,14 @@ public enum Command: Hashable, Sendable {
     case settings, hide, hideOthers, quit
 
     case newWindow, newTab, newFolder, newFile, open, editInExternalEditor, quickLook, copyToOtherPane
+    case openWith(Application)
     case moveToOtherPane, prepareCopyToOtherPane, prepareMoveToOtherPane, rename, batchRename, duplicate
-    case extractHere, extractToOtherPane, openWith, share, getInfo, calculateSize, trashOrDelete, deleteImmediately,
+    case extractHere, extractToOtherPane, share, getInfo, calculateSize, trashOrDelete, deleteImmediately,
         closeTab,
         closeWindow
 
     case undo, redo, cut, copy, paste, moveItemHere, copyPath, copyURL, selectAll, selectByPattern, invertSelection
-    case deselectAll, moveFocusRowUp, moveFocusRowDown, toggleFocusRow, find, filterInPane
+    case deselectAll, moveFocusRowUp, moveFocusRowDown, toggleFocusRow, toggleFocusRowAndMoveDown, find, filterInPane
 
     case showHiddenFiles, showParentFolderRow, bigger, smaller, showSidebar, showInspector, showTransfers, showTerminal,
         showTabBar
@@ -42,7 +43,7 @@ public enum Command: Hashable, Sendable {
 
     case openContextMenu, cancel
 
-    /// Stable, because the user's own shortcuts are stored under it. A folder, server, list or preset is not part of it.
+    /// Stable, because the user's own shortcuts are stored under it. A folder, server, list, preset or app is not part of it.
     public var id: String {
         switch self {
         case .settings: "app.settings"
@@ -88,6 +89,7 @@ public enum Command: Hashable, Sendable {
         case .moveFocusRowUp: "edit.moveFocusRowUp"
         case .moveFocusRowDown: "edit.moveFocusRowDown"
         case .toggleFocusRow: "edit.toggleFocusRow"
+        case .toggleFocusRowAndMoveDown: "edit.toggleFocusRowAndMoveDown"
         case .find: "edit.find"
         case .filterInPane: "edit.filterInPane"
         case .showHiddenFiles: "view.showHiddenFiles"

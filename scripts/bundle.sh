@@ -4,6 +4,8 @@
 # and no other, is built without the check of XPC peers (docs/security.md section 13.1). Environment:
 #   BUNDLE_CONFIG=debug            bundle the debug products (default: release)
 #   CODESIGN_IDENTITY=<identity>   default "Apple Development"; "-" signs ad hoc
+#   PROVISIONING_PROFILE=<file>    embed this profile and sign the app with the entitlement for its keychain items. Without
+#                                  it the app cannot store a password. A development profile names devices: never commit it.
 #   BUNDLE_APP=<output .app>  BUILD_FLAGS=<swift build flags>  SIGN_FLAGS=<codesign flags>
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,8 +15,13 @@ IDENTITY="${CODESIGN_IDENTITY:-Apple Development}"
 APP="${BUNDLE_APP:-build/CleanerFiles.app}"
 BUILD_FLAGS="${BUILD_FLAGS:-}"
 SIGN_FLAGS="${SIGN_FLAGS:-}"
+PROFILE="${PROVISIONING_PROFILE:-}"
 case "$APP" in ?*.app) ;; *) echo "BUNDLE_APP must name an .app, because it is replaced" >&2; exit 2 ;; esac
 case "$CONFIG" in debug | release) ;; *) echo "BUNDLE_CONFIG must be debug or release" >&2; exit 2 ;; esac
+if [ -n "$PROFILE" ]; then
+    if [ "$IDENTITY" = "-" ]; then echo "PROVISIONING_PROFILE needs a real identity" >&2; exit 2; fi
+    if [ ! -f "$PROFILE" ]; then echo "PROVISIONING_PROFILE is not a file: $PROFILE" >&2; exit 2; fi
+fi
 
 # XPC refuses every peer that is signed ad hoc, so without this flag such a bundle could not reach its own engine.
 # Package.swift reads it. An inherited value never counts.
@@ -42,6 +49,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cp scripts/Info.plist "$APP/Contents/Info.plist"
 cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
 cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
+# MIT asks for its text in every copy.
+cp .build/checkouts/SwiftTerm/LICENSE "$APP/Contents/Resources/SwiftTerm-LICENCE.txt"
 # Where Bundle.module of each module looks. The build folder may also have the one of the tests.
 for resources in "$BIN"/*.bundle; do
     case "$resources" in */CleanerFiles_TestSupport.bundle | */\*.bundle) ;; *) cp -R "$resources" "$APP/Contents/Resources/" ;; esac
@@ -73,7 +82,12 @@ sign() {
 sign cfm-askpass "$APP/Contents/Helpers/cfm-askpass"
 if [ -n "$PROBE" ]; then sign "$PROBE" "$APP/Contents/MacOS/$PROBE"; fi
 sign CleanerFilesEngine "$ENGINE"
-sign CleanerFiles "$APP"
+if [ -n "$PROFILE" ]; then
+    cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+    sign CleanerFiles-profile "$APP"
+else
+    sign CleanerFiles "$APP"
+fi
 codesign --verify --strict --deep "$APP"
 
 APP="$(cd "$APP" && pwd)"

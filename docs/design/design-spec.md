@@ -466,7 +466,7 @@ Table (`NSTableView` with expandable rows, 30 pt rows, opaque): columns directio
 | Done | green, full; fades to no bar after 3 s | "done 14:01" | reveal |
 | Verifying (if enabled) | accent, indeterminate | "Verifying…" | none |
 
-Panel states: **empty** (centred: "No Transfers", "Copy files to the other pane with F5, or drag them across."; the panel itself is not a drop target); **loading** (restoring a saved queue at launch: rows appear as "Waiting" at once; no spinner screen); **error** (individual rows fail; if the queue itself cannot be restored, a red banner in the panel offers Discard Queue and Show Details); **offline** (orange banner under the header: "No connection to web01. 2 transfers will resume automatically."; affected rows show "Waiting for connection").
+Panel states: **empty** (centred: "No Transfers", "Copy files to the other pane with F5, or drag them across.", with the first shortcut that the command has now, or without one; the panel itself is not a drop target); **loading** (restoring a saved queue at launch: rows appear as "Waiting" at once; no spinner screen); **error** (individual rows fail; if the queue itself cannot be restored, a red banner in the panel offers Discard Queue and Show Details); **offline** (orange banner under the header: "No connection to web01. 2 transfers will resume automatically."; affected rows show "Waiting for connection").
 
 Reorder by drag to change priority within the Waiting rows. Concurrency per server is a setting (default 3).
 
@@ -508,7 +508,7 @@ Footer: reassurance text "Nothing changes until you review the preview.", **Canc
 
 Toolbar row: title with the pair and mode; filter segmented control (All, Changes, Conflicts, with counts; default Changes); name filter field.
 
-Table (`NSOutlineView`, folders expandable): checkbox, Left item (icon, name, size, date), **Action** (pop-up per row), Right item, Reason. The Action pop-up shows symbol, word and colour as in section 4.3 and lets the user override per row: Copy →, Copy ←, Delete left, Delete right, Skip. Overridden rows show the action in bold. Unchecking a row skips it. Conflicts are unchecked by default and must be given an action to be included. A folder row summarises its contents ("14 items, 8.1 MB") and its action applies to all children unless they are overridden.
+Table (`NSOutlineView`, folders expandable): checkbox, Left item (icon, name, size, date), **Action** (pop-up per row), Right item, Reason. The Action pop-up shows symbol, word and colour as in section 4.3 and lets the user override per row: Copy →, Copy ←, Delete left, Delete right, Skip. Overridden rows show the action in bold. Unchecking a row skips it. Conflicts are unchecked by default and must be given an action to be included. A folder row summarises its contents ("14 items, 8.1 MB") and its action applies to all children unless they are overridden; Copy leaves out identical files.
 
 Footer: summary chips (copy count and size, update count, delete count, conflict count), "N identical", then **Back**, **Save as Preset…** (OQ-7), and the default button, which states exactly what will happen: "Synchronise 4 Items". If any deletions are included the button reads "Synchronise and Delete N Items" and a Mirror run with deletions first shows a confirmation: "Mirror will delete 38 items on the right", explanation that remote deletions cannot be undone, link "Review Deletions" (filters the table), buttons **Cancel** (default) and **Mirror and Delete 38 Items** (destructive).
 
@@ -521,7 +521,7 @@ Running the sync enqueues ordinary transfers and deletions as one group in the T
 | Empty (in sync) | Centred green check, "Folders Are in Sync", "214 items compared. Nothing to copy or delete.", button Done. |
 | Loading (comparing) | Centred spinner, "Comparing Folders…", live count and the path being read, button Stop. Results are not shown until complete, so the plan cannot be acted on half-built. |
 | Error | Setup: inline red text under the offending card ("Can't read /var/www: permission denied"). During compare: centred error with the reason, buttons Back and Try Again. Per-item errors found during compare appear as rows with action "Skip" and the reason in red. |
-| Offline / reconnecting | Compare pauses: "Comparison Paused", "Lost connection to web01 after 1,932 items. Reconnecting, attempt 2 of 5…", buttons Stop and Retry Now. It resumes where it stopped. A preview older than 10 minutes, or made before a reconnect, shows an orange banner "The folders may have changed since this comparison" with Compare Again; the default button stays enabled. |
+| Offline / reconnecting | Compare pauses: "Comparison Paused", "Lost connection to web01 after 1,932 items. Reconnecting, attempt 2…", buttons Stop and Retry Now. It resumes where it stopped. A preview older than 10 minutes, or made before a reconnect, shows an orange banner "The folders may have changed since this comparison" with Compare Again; the default button stays enabled. |
 
 ## 14. Batch rename
 
@@ -570,7 +570,7 @@ Mockup: [09-terminal-archive-remote-edit.html](mockups/09-terminal-archive-remot
 
 ### 16.1 Remote editing
 
-Edit in External Editor (F4) downloads the file to a private temporary folder, opens it in the editor of its type or else TextEdit, and watches it. A double-click does not edit. Each save uploads automatically.
+Edit in External Editor (F4) downloads the file to a private temporary folder, opens it in the app chosen in Settings, or the editor of its type or else TextEdit, and watches it. A double-click does not edit. Each save uploads automatically.
 
 Indicators, from most local to most global:
 

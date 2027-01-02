@@ -18,7 +18,7 @@ public enum MenuBar {
         case .file:
             [
                 commands(.newWindow, .newTab, .newFolder, .newFile),
-                commands(.open, .openWith, .editInExternalEditor, .quickLook),
+                commands(.open) + [openWith] + commands(.editInExternalEditor, .quickLook),
                 commands(
                     .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane, .rename,
                     .batchRename, .duplicate, .extractHere, .extractToOtherPane),
@@ -29,7 +29,7 @@ public enum MenuBar {
             [
                 commands(.moveItemHere, .copyPath, .copyURL),
                 commands(.selectByPattern, .invertSelection, .deselectAll),
-                commands(.moveFocusRowUp, .moveFocusRowDown, .toggleFocusRow),
+                commands(.moveFocusRowUp, .moveFocusRowDown, .toggleFocusRow, .toggleFocusRowAndMoveDown),
                 commands(.find, .filterInPane),
             ]
         case .view:
@@ -69,6 +69,8 @@ public enum MenuBar {
     /// The saved lists come between them.
     public static let transferLists = [Command.saveTransferList, .manageTransferLists]
 
+    private static let openWith = Item.submenu("file.openWith", [])
+
     private static let sortBy = Item.submenu(
         "view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))
 
@@ -83,7 +85,7 @@ public enum MenuBar {
         switch target {
         case .items(let isLocal):
             [
-                commands(.open, .openWith) + (isLocal ? [] : commands(.editInExternalEditor)) + commands(.quickLook),
+                commands(.open) + [openWith] + (isLocal ? [] : commands(.editInExternalEditor)) + commands(.quickLook),
                 commands(.copyToOtherPane, .moveToOtherPane),
                 commands(.rename, .batchRename, .extractHere, .duplicate),
                 commands(.copy, .copyPath) + (isLocal ? [] : commands(.copyURL)),
@@ -115,6 +117,7 @@ extension WindowModel {
     public func commands(inSubmenu id: String, or fixed: [Command] = []) -> [Command] {
         switch id {
         case "go.location": recentFolders.locations.map(Command.go)
+        case "file.openWith": applicationsForSelection.map(Command.openWith)
         case "server.connect": (remote?.saved ?? []).filter(\.isFavourite).map { .connect($0.id) }
         case "server.runSyncPreset": (remote?.syncPresets ?? []).map { .runSyncPreset($0.id) }
         case "server.transferLists":
@@ -123,28 +126,32 @@ extension WindowModel {
         }
     }
 
-    /// As `state(of:)`, but a menu item must not take a key from a view that needs it. Without modifiers, or with ⌥ or ⇧
-    /// alone, a key belongs to every view but the file view. The arrow keys and ⌫ with ⌘ also edit text.
-    /// While the window has a sheet, that has the keyboard, and only what is not about the window is left.
+    /// As `state(of:)`, but a menu item must not take a key from a view that needs it.
+    /// While the window has a sheet or the palette, that has the keyboard, and only what is not about the window is left.
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
-        if state.isEnabled, hasSheet, ![.newWindow, .connections, .help, .keyboardShortcuts].contains(command) {
+        guard state.isEnabled else { return state }
+        if isCovered {
+            if [.newWindow, .connections, .help, .keyboardShortcuts].contains(command)
+                || command == .commandPalette && !hasSheet
+            {
+                return settings.menuStateElsewhere(of: command)
+            }
             state.disabledReason = .keyIsInUse
             return state
         }
-        guard state.isEnabled, let chord = KeyBindingTable.cleaner.chords(for: command).first else { return state }
-        let isTaken =
-            switch chord.key {
-            case .function: false
-            // Focus Next and Previous Region: any view but a text field has to let the focus go on.
-            case .tab where chord.modifiers.contains(.option): keyFocus == .text
-            case _ where chord.modifiers.isSubset(of: [.option, .shift]): keyFocus != .fileView
-            // Move to Trash is for the files of the pane, and not for what is selected in the list.
-            case .delete: keyFocus == .text || preparedListHasFocus && keyFocus != .fileView
-            case .up, .down, .left, .right: keyFocus == .text
-            default: false
-            }
-        if isTaken { state.disabledReason = .keyIsInUse }
+        guard let chord = settings.shortcuts.chords(for: command).first else { return state }
+        // Move to Trash is for the files of the pane, and not for what is selected in the list.
+        let isForList = chord.key == .delete && preparedListHasFocus && keyFocus != .fileView
+        if isForList || chord.isNeeded(by: keyFocus) { state.disabledReason = .keyIsInUse }
         return state
+    }
+}
+
+extension SettingsModel {
+    /// Of a command that works without a main window, while a sheet or another window has the keyboard. There may be a text
+    /// field there.
+    public func menuStateElsewhere(of command: Command) -> CommandState {
+        shortcuts.chords(for: command).first?.isNeeded(by: .text) == true ? .disabled(.keyIsInUse) : .enabled
     }
 }

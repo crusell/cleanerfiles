@@ -72,6 +72,24 @@ struct Transcript_WebDAV_Connect {
         #expect(prompts.requests.values.count == 1)
     }
 
+    /// So that a wrong password is not kept for good: the link decides whether anybody may be asked.
+    @Test func aRefusedPasswordIsAskedForAgainAtTheNextChallenge() async throws {
+        let prompts = Prompts()
+        let answers = PasswordAnswers(user: "demo", authentication: .automatic) {
+            prompts.answer(CredentialRequest(kind: .password, fileSystem: .local, prompt: ""))
+        }
+        let first = HTTPChallenge(method: .basic, realm: nil, previousFailures: 0)
+        _ = try await answers.answer(first)
+        guard case .none = try await answers.answer(HTTPChallenge(method: .basic, realm: nil, previousFailures: 1))
+        else {
+            Issue.record("tried again")
+            return
+        }
+        #expect(!answers.holdsPassword)
+        _ = try await answers.answer(first)
+        #expect(prompts.requests.values.count == 2)
+    }
+
     @Test func aServerWithoutAPasswordIsNotAsked() async throws {
         let prompts = Prompts()
         try await withServer([Exchange(Self.options, status(200, "DAV: 1")), Self.root]) { port in

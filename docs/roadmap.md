@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion is open until the native servers have run on their own ports), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06`, `M3-T07`, `M3-T08` (its second criterion waits for the provisioning profile of `M8-T04`), `M3-T09`, `M3-T10`, `M3-T11` (its manual step is open), `M3-T12`, `M3-T13`, `M3-T14`, `M3-T15`, `M3-T16`, `M3-T17`, `M3-T18`, `M3-T19` (its manual step is open), `M3-T20` (its manual step is open), `M3-T21` (journey 7 is open and direct mode is `M3-T28`), `M3-T22`, `M3-T23` (its manual check is open), `M3-T24` (its manual check is open), `M3-T25` (its manual check is open), `M3-T26` (its steps at the screen are open), `M3-T29` and `M3-T30`; `M7-T01` to `M7-T03`, `M7-T08`, `M7-T09` (its fish tests were skipped) and `M7-T10` (its manual check is open); `M2-T01` to `M2-T05`, `M2-T24`, `M2-T25`, `M2-T26` and `M2-T29` (their steps at the screen are open), `M2-T09` to `M2-T20` (`M2-T17` to `M2-T19` have not run on Linux; the time limit of `M2-T20` for the transfers table and its manual steps are open), `M2-T21` (its manual steps are open), `M2-T22` (its manual steps are open; Move to Other Pane works within one volume only), `M2-T23` (its manual checks are open), `M2-T27`, `M2-T28`, `M5-T01`, `M5-T02`, `M5-T03`, `M5-T04`, `M5-T05`, `M5-T06`, `M5-T08`, `M5-T09`, `M5-T10` (its steps at the screen are open), `M5-T11`, `M5-T12` (the fault tier has not run on Linux), `M5-T13` (`Integration_FTP_Pool` has not run against the servers, the port 990 rule of quick connect comes with `M3-T20`, and its manual check is open) and `M5-T07` (a `curl` check by hand is open, and the script has not run on a Linux host); `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open); `M4-T09` (its measurement on the reference Mac and its manual check are open); `M4-T01`; `M4-T02` (it has not run on Linux); `M4-T03`; `M4-T05` (its manual check is open); `M4-T06` (it has not run on Linux); `M4-T07` (its manual check and the offline banner of DS 14 are open); `M4-T10` (its manual check is open); `M4-T14` (its manual check is open); `M4-T16` (its manual check is open); `M6-T01`, `M6-T02` (its script has not run on a Linux host or with Colima); `M6-T03` to `M6-T08` (S3 is not registered yet; the points in the engine that came first are settled), `M6-T09`, `M6-T10`, `M6-T11` and `M6-T12` (WebDAV is not registered yet either). The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M3-T26`; the SSH and SFTP integration tests pass there in a container of Docker Desktop, but for the one that needs `docker`. The fault tests were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion is open until the native servers have run on their own ports), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06`, `M3-T07`, `M3-T08`, `M3-T09`, `M3-T10`, `M3-T11` (its manual step is open), `M3-T12`, `M3-T13`, `M3-T14`, `M3-T15`, `M3-T16`, `M3-T17`, `M3-T18`, `M3-T19` (its manual step is open), `M3-T20` (its manual step is open), `M3-T21` (journey 7 is open and direct mode is `M3-T28`), `M3-T22`, `M3-T23`, `M3-T24` (its manual check is open), `M3-T25` (its manual check is open), `M3-T26` (its steps at the screen are open), `M3-T29` and `M3-T30`; `M7-T01` to `M7-T03`, `M7-T04`, `M7-T06` (its manual check is open), `M7-T07` (its manual check is open), `M7-T08`, `M7-T09` (its fish tests were skipped) and `M7-T10` (its manual check is open); `M2-T01` to `M2-T05`, `M2-T24`, `M2-T25`, `M2-T26` and `M2-T29` (their steps at the screen are open), `M2-T09` to `M2-T20` (`M2-T17` to `M2-T19` have not run on Linux; the time limit of `M2-T20` for the transfers table and its manual steps are open), `M2-T21` (its manual steps are open), `M2-T22` (its manual steps are open; Move to Other Pane works within one volume only), `M2-T23` (its manual checks are open), `M2-T27`, `M2-T28`, `M5-T01`, `M5-T02`, `M5-T03`, `M5-T04`, `M5-T05`, `M5-T06`, `M5-T08`, `M5-T09`, `M5-T10` (its steps at the screen are open), `M5-T11`, `M5-T12` (the fault tier has not run on Linux), `M5-T13` (`Integration_FTP_Pool` has not run against the servers, the port 990 rule of quick connect comes with `M3-T20`, and its manual check is open) and `M5-T07` (a `curl` check by hand is open, and the script has not run on a Linux host); `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open); `M4-T09` (its measurement on the reference Mac and its manual check are open); `M4-T01`; `M4-T02` (it has not run on Linux); `M4-T03`; `M4-T04` (the time limit for scrolling its preview and its manual check are open); `M4-T05` (its manual check is open); `M4-T06` (it has not run on Linux); `M4-T07` (its manual check and the offline banner of DS 14 are open); `M4-T10` (its manual check is open); `M4-T11` (its manual check is open); `M4-T12` (its manual check is open; each setting without a reader comes with its feature); `M4-T13` (its manual check is open); `M4-T14` (its manual check is open); `M4-T15` (its manual check is open); `M4-T16` (its manual check is open); `M6-T01`, `M6-T02` (its script has not run on a Linux host or with Colima); `M6-T03` to `M6-T08`, `M6-T09`, `M6-T10`, `M6-T11`, `M6-T12` and `M6-T14` (S3 and WebDAV are registered in the engine; its manual check is open); `M8-T10` (its manual checks are open). The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M3-T26`; the SSH and SFTP integration tests pass there in a container of Docker Desktop, but for the one that needs `docker`. The fault tests were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -64,9 +64,9 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | M5 FTP and FTPS | FTP, explicit FTPS and implicit FTPS connections browse and transfer, with TLS session reuse on data connections and the certificate trust sheet. | 13 |
 | M6 S3 and WebDAV | S3 (AWS and compatibles) and WebDAV connections browse and transfer; S3 multipart uploads resume. | 14 |
 | M7 Archives, terminal, legacy SCP | Archives open as read-only folders; an SSH terminal opens in the bottom panel; servers without SFTP work in limited SCP mode. | 11 |
-| M8 iCloud sync and extensions | Connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app; the ten UI smoke tests run. | 9 |
-| M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 12 |
-| Total | | 159 |
+| M8 iCloud sync and extensions | Release 1: passwords are kept in the Keychain; the ten UI smoke tests run (`M8-T08` to `M8-T10`). Release 2: connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app (`M8-T01` to `M8-T07`). | 10 |
+| M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 13 |
+| Total | | 160 |
 
 ```mermaid
 flowchart TD
@@ -107,7 +107,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
 | S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; `M6-T07` tried AWS and B2; open for R2 and a session token at AWS. S11 passed |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
-| S6, S7 | M8 | milestones 1 to 3 are built | Not started |
+| S6, S7 | `M8-T01` to `M8-T07` (release 2) | release 1 is built | S6: the development round passed, the Developer ID round is open. S7 not started |
 
 ## 3. Task template
 
@@ -862,7 +862,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Notes from `M2-T12`**: Two folders with the same destination are filled at the same time, so the first can be finished while the second still writes into it. Its final permissions must not stop that (a read-only folder would): apply them when the last item with that destination is finished.
 - **Notes from `M2-T13`**: (1) The locked flag, permissions, dates, quarantine and the metadata of folders are open. Extended attributes, ACL and creation date of a folder need a new `FileSystem` operation (`architecture.md` section 4.3); without it a move across volumes loses them, so `M2-T22` offers Move on one volume only. (2) On a sink that publishes on finish, one object reached through two connections is recognised only by size and date (`transfers.md` section 6.3). If the two report clearly different dates for it, for example through a wrong clock or zone that is marked as known, the move goes on, and only the changed date after publishing protects the source. Setting the source's date on the copy would take that protection away and could let a move delete the only copy, so add another check first. A write within the same second is not noticed at a precision of one second. (3) A folder that is moved into itself through two connections is recognised only at the end: `DataPath.finish` has removed it as the source and creates it again, empty and without its metadata. Find this out before the first child moves.
 - **Out of scope**: The settings UI for these options (`M4-T12`).
-- **What is left**: Extended attributes, ACL, tags and creation date of folders, and the warning when a copy to another file system loses those of a file, need a new operation in the contract. `M2-T22` therefore refuses a move across volumes with an alert; `M4-T10` has the note. The origin in the quarantine attribute waits for the host of the connection, and files from a quarantined local archive inherit its mark only once the engine opens archives (`M7-T05`). The repeat after a mismatch is part of the run; the journal does not record `verifying`, and recovery does not need it: a check before publishing is repeated, and a copy with step `published` is verified again. For the move see section 9, issue 24.
+- **What is left**: Extended attributes, ACL, tags and creation date of folders, and the warning when a copy to another file system loses those of a file, need a new operation in the contract. `M2-T22` therefore refuses a move across volumes with an alert; `M4-T10` has the note. The origin in the quarantine attribute waits for the host of the connection, and files copied out of a quarantined local archive do not inherit its mark yet, although the engine opens archives since `M7-T04` (`M7-T05`). The repeat after a mismatch is part of the run; the journal does not record `verifying`, and recovery does not need it: a check before publishing is repeated, and a copy with step `published` is verified again. For the move see section 9, issue 24.
 
 #### M2-T17: `TransferEngine`: retry policy, error reporting and progress
 
@@ -940,7 +940,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - `retryFailed` gives a new item id, so reload `jobItems`. `removeJobs` leaves some jobs out without a word, and no event tells of jobs that the limit or the one-hour setting has removed.
 - **Out of scope**: Conflict sheet (`M2-T21`); the terminal tab of the bottom panel (`M7-T06`).
 - **Outcome of the notes**: eject, the error and warning texts, the app Help and the notes from `M2-T19` are built. `listJobs` still carries every source (`TransferJob.uses` needs them). Jobs removed by the limit or the one-hour setting leave the panel only with the next `listJobs`.
-- **What is left**: the time limit of 8 ms; the manual steps of journeys 3 and 9, of Space, ⌫ and ⇧⌘J, and ⌘Q with no active transfer (quits without a question or visible delay). No task yet: jobs on other partitions of a disk are not counted at eject; `syncExecution` jobs are invisible to it, because a `Job` names only the plan and not the two folders (`M4-T04`); Reveal opens the folder without selecting the item.
+- **What is left**: the time limit of 8 ms; the manual steps of journeys 3 and 9, of Space, ⌫ and ⇧⌘J, and ⌘Q with no active transfer (quits without a question or visible delay). No task yet: jobs on other partitions of a disk are not counted at eject; Reveal opens the folder without selecting the item.
 
 #### M2-T21: Prompt coordinator and the conflict sheet
 
@@ -969,7 +969,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Journey 5: `Unit_App_FileCommands` (above) is the unit-level check. Manual step on the debug bundle: select a file, press ↩, type a new name and press ↩, expected: the row shows the new name and `ls` in Terminal agrees; press ⌘⌫, expected: the row disappears and the file is in the Trash (visible in Finder's Trash).
   - [ ] Manual check: New Folder (⇧⌘N) creates "untitled folder" and starts inline rename; New File (⌃⌘N) creates an empty file; Duplicate (⌘D) creates "name 2"; the context menu (⌃↩) lists the same commands in the order of DS 9.1.
   - [x] After each job the affected pane shows the new state without a manual reload (asserted in the unit suite through the refresh trigger).
-- **Note from `M2-T20`**: Copy to Other Pane (F5) exists for two local folders: one `copy` job with policy `ask`, submitted from `WindowModel`. It lacks servers, the other file commands, undo and an alert when `submit` fails (it is only logged). The panel has its own banner when the engine cannot be started; the alert is needed for F5 as well. Done in `M2-T22` for the file commands between local folders; servers are M3 and undo is `M2-T24`.
+- **Note from `M2-T20`**: Copy to Other Pane (F5) exists for two local folders: one `copy` job with policy `ask`, submitted from `WindowModel`. It lacks servers, the other file commands, undo and an alert when `submit` fails (it is only logged). The panel has its own banner when the engine cannot be started; the alert is needed for F5 as well. Done in `M2-T22` for the file commands between local folders; servers came with `M4-T15` and undo is `M2-T24`.
 - **What is left**: The manual steps, and at the screen: Return and Esc in the delete confirmation, a real right click, Control-click and VoiceOver's show-menu action, an input method in the rename editor, light and dark, Reduce Motion, the second line of a long name under the editor in icon view. Move to Other Pane between two volumes is refused with an alert (`M4-T10`). Copy and Move to Other Pane work between local folders only; the other commands follow `Capabilities` alone and have been tested for servers only with a fake engine. An item that goes before its folder is listed again stays remembered until the tab navigates, so that New Folder can skip a number. On HFS+ the selection does not follow an accented name. `Perf_App_PaneLoad` fails its two expectations about cell contents in a debug build, with and without this task.
 - **Out of scope**: Batch rename (`M4-T06`, `M4-T07`); attribute changes from the inspector (`M4-T10`); undo (`M2-T24`).
 
@@ -1020,7 +1020,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_App_PreparedTransfers'` passes against a fake engine: preparing submits nothing; entries for three folders and both operations become exactly one `JobSpec` per operation and folder at Go, with the chosen conflict policy; the same entry twice is kept once; an entry with a missing source or a deleted connection stays with its reason while the others start; an entry whose `submit` fails stays; pressing Go twice submits each job once.
   - [x] `swift test --filter 'Unit_App_TransferListStore'` passes: prepared entries are back after a restart, and a damaged file is set aside and reported instead of overwritten.
   - [ ] Manual step on the debug bundle: press ⇧F5 for files to two different folders, expected: nothing is copied and the Prepared section shows two groups; quit and reopen, expected: they are still there; press Go, expected: both jobs complete and the section disappears.
-- **Note for later tasks**: `Prepare Copy` and `Prepare Move` are available between two local folders only, like F5 and F6; the model and the file take any `Location`. "Change Destination…" opens the panel of macOS and so offers local folders only. Both need the servers of M3. A build of `M2-T25` that saves `transfer-lists.json` drops the lists of `M2-T26`, as both write version 1; that matters only if one was released.
+- **Note for later tasks**: `Prepare Copy` and `Prepare Move` are available between two local folders only, like F5 and F6; the model and the file take any `Location`. "Change Destination…" opens the panel of macOS and so offers local folders only. Servers came with the first part of `M4-T15`, also for F5 and F6. A build of `M2-T25` that saves `transfer-lists.json` drops the lists of `M2-T26`, as both write version 1; that matters only if one was released.
 - **Out of scope**: Saved lists (`M2-T26`); dragging onto the Prepared section.
 
 #### M2-T26: Saved transfer lists
@@ -1193,11 +1193,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: The app stores and retrieves connection secrets in the data protection keychain, bound to their endpoint, with the documented lifecycle.
 - **Modules and files**: `Sources/Credentials/` (generic password items with the attributes of `security.md` section 5.2, the binding of section 5.3, add, read, update, delete, the launch sweep of orphaned local items, a protocol seam with an in-memory implementation for tests); `Tests/CredentialsTests/`.
-- **Depends on**: M1-T03. The keychain access group is `W6GD3S4634.org.crusell.cleanerfiles` (`architecture.md` section 1.1). It works only in a bundle signed with the provisioning profile of `M8-T04`; until then, and under `swift test`, the tests use the in-memory seam only, and a keychain call in the app is expected to end in `CredentialError.missingEntitlement`.
+- **Depends on**: M1-T03. The keychain access group is `W6GD3S4634.org.crusell.cleanerfiles` (`architecture.md` section 1.1). It works only in a bundle signed with a provisioning profile (`M8-T10`); under `swift test` the tests use the in-memory seam only, and a keychain call in the app is expected to end in `CredentialError.missingEntitlement`.
 - **Read first**: `security.md` sections 5.1, 5.2, 5.3, 5.4 and 19 (decisions 5 to 9); ADR 0012; `architecture.md` sections 2 (rule 3) and 8.
 - **Acceptance criteria**:
   - [x] `swift test --filter 'Unit_App_Credentials'` passes against the in-memory seam: a secret is returned only when the stored binding equals the binding computed from the connection; each lifecycle row of `security.md` section 5.4 that does not involve sync; queries always state `kSecAttrSynchronizable` (asserted on the query dictionaries).
-  - [ ] A test in the `XPC` plan (`XPC_Engine_KeychainIsolation`) adds, reads, updates and deletes a real local item from the app and shows that the same query from the engine process finds nothing. (Open: without the entitlement `keychain-access-groups`, which needs the provisioning profile of `M8-T04`, no real item can be made. `M8-T04` writes this test.)
+  - [x] A test in the `XPC` plan (`XPC_Engine_KeychainIsolation`) adds, reads, updates and deletes a real local item from the app and shows that the same query from the engine process finds nothing. (Written and passed with `M8-T10`. `EngineProbe`, which has no entitlements either, stands for the engine.)
   - [x] The module exposes secrets only as `Secret` values; `grep -n 'String' Sources/Credentials/*.swift | grep -i 'password\|secret'` shows no public API that returns a secret as `String`.
 - **Out of scope**: Synchronizable items and the sync on/off transitions (`M8-T03`).
 
@@ -1429,9 +1429,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Integration_Transfer_FetchToCache'` passes against `sshd-main`: the file lands at `Remote/<ConnectionID>/<32 hex digits>/<filename>` with mode 0600 and the quarantine attribute; a second fetch with an unchanged remote snapshot does not download; a changed remote file downloads again.
   - [x] `swift test --filter 'Unit_Engine_Cache'` passes: eviction keeps the cache under the cap, never evicts an entry with the edit purpose that has unsent changes, and removes entries older than 7 days at start (injected clock).
   - [x] `swift test --filter 'Unit_App_QuickLookCache'` passes with a fake engine: a fetch starts 150 ms after the selection settles; `jobProgress` is matched by the request's id, which is the `JobID`; a selection change sends `cancelRequest` with that id; an entry above the threshold or of unknown size is not fetched until "Download and Preview"; the fetch job is not shown in the transfer queue; closing the panel sends `removeFromCache` for each preview file.
-  - [ ] Manual check: select a 20 MB image on the SFTP server and press Space; a placeholder with a progress bar appears, then the preview.
+  - [x] Manual check: select a 20 MB image on the SFTP server and press Space; a placeholder with a progress bar appears, then the preview.
 - **What was built**: `FileCache` in the engine, one for all sessions; `fetchToCache` runs as the job of its request, and `JobStateChange.showInQueue` tells the app that a job is hidden, which answers the note of `M2-T20`.
-- **What is left**: the manual check, with "Open with" in the panel (closing the panel removes the file) and the look and the buttons of the placeholder. The threshold of 50 MB is fixed; Settings has no field for it. Archive members come with `M7-T04`.
+- **Fixed after the first try by hand** (2027-01-02): the app ended when the file of a server had come, because Quick Look asks for its URL on a thread of its own. The product owner has confirmed the fix with the file of a server that had ended the app. No test opens the real panel.
+- **What is left**: a look by hand at "Open with" in the panel (closing the panel removes the file) and at the buttons of the placeholder. The threshold of 50 MB is fixed; Settings has no field for it. The engine fetches an archive member to the cache like any other file (`M7-T04`); Quick Look on members in the app comes with `M7-T05`.
 - **Out of scope**: Remote editing (`M4-T05`); remote thumbnails (deferred).
 
 #### M3-T24: Dragging remote files out with file promises
@@ -1578,7 +1579,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Integration_Sync_LocalToSFTP'` passes against `sshd-main` on macOS and `Integration_Sync_SFTPToSFTP` against `sshd-main` and `sftpgo` on Linux: one-way, mirror and two-way runs on a seeded tree end with an empty plan. (Both suites pass on macOS, 2027-01-01, and the second on Linux arm64, 2027-01-02.)
   - [x] A test in the `XPC` plan (`XPC_Engine_SyncPlan`) starts `syncCompare` on two debug in-memory connections, pages a 2,000-entry plan in four pages, and frees it with `discardSyncPlan`.
 - **What was built**: `SyncPerformer` looks at each item again just before it acts; the journal (schema 4) keeps what the comparison found, so a sync goes on after a crash. A comparison waits while its pool connects again. The engine holds a plan until it is discarded, has become a job or its session ends; a cancel that crosses the finished plan frees it too. The queue refuses an item of a sync that carries nothing to compare with.
-- **What is left**: The warning codes `changedSinceComparison`, `excludedItemAppeared` and `overrideRefused` have no texts yet (`M4-T04`). SFTPGo makes no links although `symlinks` is true for it, so a sync that copies a link there fails that item with `unsupported`. Sync has run with local folders and SFTP only. On an FTP server without `MLST` a listing has the time of `LIST` in a zone that it does not name, and `stat` that of `MDTM` in UTC; the look before each action accepts a difference that can only be a zone offset (`transfers.md` section 18.6). Integration tests with FTP are noted under `M5-T13` and `M6-T14`. The XPC part of `XPC_Engine_CrashRelaunch` takes more than its 2 s when the Mac is busy (2.0 to 5.5 s seen), also on branches without this task; alone it passes in most runs. One measurement in a debug build, 100,000 items: 7.3 s from the plan to a saved job, 3.8 s to open the journal again; there is no gate for it. A name in another encoding than UTF-8 does not match the same name in UTF-8, and no task has this. Proposed: "M4: match names in another encoding" (the comparison matches by decoded text when a connection has a set encoding; Mirror then needs the reason `nameEncoding` only for names that cannot be decoded; it follows the work that first reads the encoding option of a connection).
+- **What is left**: SFTPGo makes no links although `symlinks` is true for it, so a sync that copies a link there fails that item with `unsupported`. Sync has run with local folders and SFTP only. On an FTP server without `MLST` a listing has the time of `LIST` in a zone that it does not name, and `stat` that of `MDTM` in UTC; the look before each action accepts a difference that can only be a zone offset (`transfers.md` section 18.6). Integration tests with FTP are noted under `M5-T13` and `M6-T14`. The XPC part of `XPC_Engine_CrashRelaunch` takes more than its 2 s when the Mac is busy (2.0 to 5.5 s seen), also on branches without this task; alone it passes in most runs. One measurement in a debug build, 100,000 items: 7.3 s from the plan to a saved job, 3.8 s to open the journal again; there is no gate for it. A name in another encoding than UTF-8 does not match the same name in UTF-8, and no task has this. Proposed: "M4: match names in another encoding" (the comparison matches by decoded text when a connection has a set encoding; Mirror then needs the reason `nameEncoding` only for names that cannot be decoded; it follows the work that first reads the encoding option of a connection).
 - **Out of scope**: The UI (`M4-T04`).
 
 #### M4-T04: Folder sync window and presets
@@ -1587,13 +1588,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Modules and files**: `Sources/AppCore/Sync/` (`SyncSessionModel` with the three steps, per-row overrides, the "may have changed" rule after 10 minutes or a reconnect); `Sources/ConnectionStore/` (sync preset model and persistence); `Sources/AppUI/Sync/` (the `WindowGroup(id: "sync")` scene, setup form, progress, preview `Table`, Save as Preset, the Server, Sync Presets submenu); `Tests/AppCoreTests/`.
 - **Depends on**: M4-T03.
 - **Note from `M4-T02`**: the preview needs a text for every `PlanReason`. For `containsExcluded` it says that the folder stays because it holds excluded items, for example a `.DS_Store`; no count shows it. An empty source folder makes Mirror delete everything on the destination, so the confirmation must say so.
-- **Notes from `M4-T03`**: (1) A skipped item carries `changedSinceComparison`, `excludedItemAppeared` or `overrideRefused` in its warnings; each needs a text. (2) Eject does not ask about a running sync: `TransferJob.uses` is false for `syncExecution`, because a `Job` names only the plan. Give the app the two folders of the job. (3) A plan can be read, discarded and submitted by whoever knows its id, which is random and goes only to the session that asked; a second window of the app needs nothing more.
+- **Notes from `M4-T03`**: (1) A skipped item carries `changedSinceComparison`, `excludedItemAppeared` or `overrideRefused` in its warnings; each needs a text. (2) Done: `Job.syncFolders` names the two folders of a sync, so eject asks about it. (3) A plan can be read, discarded and submitted by whoever knows its id, which is random and goes only to the session that asked; a second window of the app needs nothing more.
 - **Read first**: `ui.md` sections 1.2, 9.3, 13 (question 7) and 14 (D3); `transfers.md` sections 18.1, 18.2 and 18.6; DS 13.1, 13.2 and 13.3; mockup `07-folder-sync.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_SyncSession'` passes with a fake engine: Setup builds the `SyncSpec` from two `Location`s and the options of DS 13.1; Compare sends `syncCompare` and Stop sends `cancelRequest`; Run is impossible without a preview; overrides edit only the model's copy and are sent with the job; a preview older than 10 minutes or made before a reconnect sets the "may have changed" flag; running a preset starts at Compare.
-  - [ ] `swift test --filter 'Unit_App_SyncPresets'` passes: presets round-trip through `ConnectionStore` and contain no secret.
+  - [x] `swift test --filter 'Unit_App_SyncSession'` passes with a fake engine: Setup builds the `SyncSpec` from two `Location`s and the options of DS 13.1; Compare sends `syncCompare` and Stop sends `cancelRequest`; Run is impossible without a preview; overrides edit only the model's copy and are sent with the job; a preview older than 10 minutes or made before a reconnect sets the "may have changed" flag; running a preset starts at Compare.
+  - [x] `swift test --filter 'Unit_App_SyncPresets'` passes: presets round-trip through `ConnectionStore` and contain no secret.
   - [ ] Manual check (the milestone's first exit check): the run appears in the transfer panel as one group.
-  - [ ] The preview of a plan with 10,000 rows scrolls and changes a row's action without a main-thread block above 100 ms. This SwiftUI `Table` was not measured in spike S14; if it fails, it becomes an `NSTableView` like the transfers table (`ui.md` section 14, D3).
+  - [ ] The preview of a plan with 10,000 rows scrolls and changes a row's action without a main-thread block above 100 ms. The SwiftUI `Table` failed this, so it is an `NSTableView` (`ui.md` section 14, D3). Changing an action meets it (10 ms at most). Scrolling is open: in a debug build on a busy Mac (2027-01-02) the slowest jump of one page took 94 to 193 ms, of which at most 74 ms were CPU time, and 3 of 7 strict runs of `Perf_App_SyncPreview` passed. To be repeated as a release build on an idle Mac.
+- **What is left**: The manual check; the time limit on an idle Mac. A preset cannot be renamed. The paused comparison shows the number of the attempt without "of 5" (DS 13.3).
 - **Out of scope**: Scheduled or background sync (deferred); CloudKit sync of presets (`M8-T01`).
 
 #### M4-T05: Remote editing
@@ -1607,7 +1609,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_App_RemoteEdit'` passes with a fake engine and a temporary folder: a save of the cached file submits exactly one upload job (rapid saves are coalesced as `transfers.md` section 19 states); the session moves through downloading, watching, uploading and back; a vanished cache entry ends the session with the documented error; sessions are restored from `edit-sessions.json` after a simulated crash; an edit copy with unsent changes is not deleted at quit.
   - [ ] Manual check: press F4 on a text file on the SFTP server, change and save it in TextEdit twice; the transfer panel shows two uploads and `ssh … cat` shows the final content.
 - **Note from `M3-T23`**: the cache knows one purpose for each file, and `removeFromCache` does not say whose end it is, so closing Quick Look on a file that is also open in an editor would delete the unchanged edit copy. Settle it like this: the record of an entry holds the set of its purposes, a fetch adds its own, and `removeFromCache(Location, purpose:, discardingChanges:)` takes one away. The folder goes when none is left and the copy has no unsent changes, or the request says that they are to be discarded. A fetch for editing is shown in the queue: when it ends early, wait for the clean-up of its job before the folder is removed (`JobHost.download` waits only for the cancel there), and remove its failed job, or Try Again in the panel would write into the cache when nobody waits for the file.
-- **What is left**: Compare in the conflict banner; the Remote Edits group of the Transfers panel; a notification when an upload fails while the app is in the background; a setting for the editor; who changed the file on the server.
+- **What is left**: Compare in the conflict banner; the Remote Edits group of the Transfers panel; a notification when an upload fails while the app is in the background; an editor for a type of file (one for all types can be chosen in Settings); who changed the file on the server.
 - **Out of scope**: Text diff for conflicts, locks and conditional writes (deferred).
 
 #### M4-T06: Batch rename in the engine
@@ -1687,10 +1689,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T20.
 - **Read first**: `ui.md` sections 9.10 and 13 (question 10); DS 19.2; mockup `13-command-palette-and-menus.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Palette'` passes: every `Command` is listed with title, binding and state, disabled ones with their reason; typing `/` or `~` switches to path mode, which lists the parent folder 150 ms after the last keystroke (injected clock) and cancels the previous call; running a result performs the same `Command` as the menu item; ⌘↩ runs it in the other pane.
+  - [x] `swift test --filter 'Unit_App_Palette'` passes: every `Command` is listed with title, binding and state, disabled ones with their reason; typing `/` or `~` switches to path mode, which lists the parent folder 150 ms after the last keystroke (injected clock) and cancels the previous call; running a result performs the same `Command` as the menu item; ⌘↩ runs it in the other pane.
   - [ ] Manual check: ⇧⌘P, type "hid", Return toggles hidden files; ⇧⌘P, type `~/Doc`, Return navigates to Documents; Esc closes the palette and focus returns to the file view.
 - **Out of scope**: Searching file contents or remote trees.
 - **Note from `M3-T20`**: `Command.connect(id)` opens a saved connection in the active pane, and `RemoteConnections.saved` lists them in the order of the Connections window. Path completion on a server that is not connected must not ask the engine: check `FileSystemID.isReachable(through:)`.
+- **Left**: the manual check, and a look at the glass, at Reduce Transparency and at VoiceOver, have not been done by a person; the tests never put the panel on the screen.
 
 #### M4-T12: Settings window
 
@@ -1699,12 +1702,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T20.
 - **Read first**: `ui.md` sections 9.9, 9.11 (Manage Known Hosts), 13 (questions 1, 3, 11, 14) and 14 (D4, D5); `security.md` sections 6.3 (Forget) and 15; `protocols.md` section 2.1 (the three application-wide settings); DS 18.1; mockup `11-settings.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
+  - [x] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
   - [ ] Manual check: Settings (⌘,) shows the tabs of DS 18.1; changing "When a file exists" to Skip makes the next conflicting copy skip without a sheet; Settings, Connections, Manage Known Hosts… lists `127.0.0.1` with port 2201 after an SFTP connection to the native server of `scripts/test-servers up --native` was trusted, and Forget removes the row; the next connection shows the host-key sheet again.
 - **Note from `M3-T07`**: The engine answers `listKnownHosts` and `forgetKnownHost(entry)` already.
 - **Note from `M4-T16`**: Settings › Appearance has a switch for the parent folder row, for the value that View › Show Parent Folder Row changes.
 - **Note from `M5-T13`**: the setting "warn before unencrypted FTP and HTTP" does not exist yet and the app always warns; `PromptCoordinator` is the place that has to read it. The engine raises `keepAliveSeconds` below 1 to 1, because 0 would send `NOOP` without a pause; the Settings window should not offer such a value.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
+- **What is left**: the settings of DS 18.1 without a reader, which `ui.md` section 9.9 lists; each comes with the feature that reads it. The window has the tabs General, Appearance, Panes, Transfers, Connections, Editing and Shortcuts; Terminal comes with the terminal tasks.
 - **Note from `M3-T20`**: the 30 s after which a pane that becomes active is read again is the constant `PaneFolder.longInactivity`. It is no setting. The reconnect banner shows the attempt number without a total, so a changed `reconnectAttempts` needs no change in it.
 
 #### M4-T13: Shortcut presets and customisation
@@ -1714,12 +1718,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M4-T12.
 - **Read first**: `ui.md` sections 3.1, 3.2, 3.3 and 13 (question 2); DS 18.1 (Shortcuts); `design/open-questions.md` section 2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_KeyBindings'` passes for all three presets: Finder-like equals Cleaner without the bare function keys F2 to F8; Commander-like applies each row of the table in `ui.md` section 3.3; the effective table is preset overlaid with overrides; an empty override array unbinds; recording a used chord reports the conflict and replaces on confirmation; reserved system chords are refused.
-  - [ ] `swift test --filter 'Unit_App_PaneKeyboard'` passes with the Commander-like preset: Space toggles the row at the focus row and moves the focus row down; Insert does the same; a plain arrow still replaces the selection.
+  - [x] `swift test --filter 'Unit_App_KeyBindings'` passes for all three presets: Finder-like equals Cleaner without the bare function keys F2 to F8; Commander-like applies each row of the table in `ui.md` section 3.3; the effective table is preset overlaid with overrides; an empty override array unbinds; recording a used chord reports the conflict and replaces on confirmation; reserved system chords are refused.
+  - [x] `swift test --filter 'Unit_App_PaneKeyboard'` passes with the Commander-like preset: Space toggles the row at the focus row and moves the focus row down; Insert does the same; a plain arrow still replaces the selection.
   - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look. The shortcuts of all three presets can be typed on a Swedish keyboard layout.
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
 - **Note**: `Selection.toggleFocusRow` does nothing until the focus row has been used, so without a change the first Space in the Commander-like preset would mark nothing.
 - **Note from `M1-T20`**: the Keyboard Shortcuts topic of the Help is built from the default table when the Help is first opened. It has to be built again when the shortcuts change.
+- **What is left**: the manual check. The shortcuts of the commands whose menu items macOS provides (Copy, Undo, Quit and others, `ui.md` section 3.3) cannot be changed.
 
 #### M4-T14: Search and Filter in Pane
 
@@ -1742,11 +1747,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M4-T13.
 - **Read first**: `ui.md` sections 2.1, 3.1, 3.4 and 9.10; DS 19.1 and 6.2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_CommandCoverage'` passes: for every `Command` case, `perform` has an implementation that changes a model or submits a request (a table in the test lists each case and its observable effect), except the cases owned by later milestones (Extract Here, Extract to Other Pane, Open Terminal Here), which return a disabled state with a reason.
-  - [ ] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions (`M1-T17` builds it for the sidebar and the two panes).
+  - [x] `swift test --filter 'Unit_App_CommandCoverage'` passes: for every `Command` case, `perform` has an implementation that changes a model or submits a request (a table in the test lists each case and its observable effect), except the cases owned by later milestones (Extract Here, Extract to Other Pane, Open Terminal Here), which return a disabled state with a reason.
+  - [x] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions (`M1-T17` builds it for the sidebar and the two panes).
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
 - **Note from `M3-T20`**: Copy URL joins the menu of the badge (`PathBarViewController.showConnectionMenu`).
+- **Done first** (2027-01-02): Copy, Move and Prepare to Other Pane, Cut, Paste and Move Item Here with folders on servers, which `M2-T22` left to milestone 3 and no task there had. Not tried in the app with a real server.
+- **Left**: the manual check has not been done by a person; the tests open no share picker and drag no tab with a real mouse, and cannot tell whether a click on an empty part of the inspector leaves the keyboard with the files, as it should. Synchronise Folders… and Sync Presets wait for `M4-T04`, and Show Terminal for milestone 8; the test expects them disabled until then.
 
 #### M4-T16: Parent folder row
 
@@ -2080,7 +2087,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - Settled: a folder `a` beside an object `a`. `stat` reports the folder, and `remove` gets the kind of the item, so the object stays (`Unit_Transfer_RemovalByKind`). A move of such a folder without a marker object can end with a failed folder item; nothing is lost.
   - Settled: a finished rename on S3 is also known without the date of the source, which a copy there does not keep (`aRenameThatKeptNoDateIsDone`). One that ended between the copy and the delete is section 9, issue 24.
   - Settled: the expansion of a delete goes on when a folder is gone by the time it is listed (`aFolderThatIsGoneWhenItIsListed`).
-- **Left for later**: the registration of the backend factory and the pool wait for the engine's part. No request has gone to AWS, R2 or B2 (section 9).
+- **Settled in `M6-T14`**: the backend factory is registered (`HTTPLinks`, `S3Connection`). No request has gone to AWS, R2 or B2 (section 9).
 - **Note from `M2-T15`**: Replace Folder on a destination without a Trash removes the old folder entry by entry (`ReplacedEntry`). Where `bulkRemove` is true it should use `removeMany` in batches of 1,000, with a test here.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
@@ -2159,7 +2166,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip` give the file's own bytes or a clear error, never wrong content; the choice is recorded in section 9, item 14.
 - **Out of scope**: Quirk profiles and Nextcloud chunking (`M6-T11`); NTLM beyond the macOS-only transcript test of `M6-T01` if S11 records it as unsupported in the engine.
 - **Settled**: every read asks for the kind first, one round trip more, because three of the five servers answer the `GET` of a folder with a page. A file that is stored with a content coding is refused (section 9, item 14).
-- **Left for later**: the registration of the backend factory and the pool, as for S3.
+- **Settled in `M6-T14`**: the backend factory is registered, as for S3 (`HTTPLinks`, `WebDAVConnection`).
 - **Open, before the backend is registered** (found by reading, not reproduced):
   - In the engine: the space check before a file of 64 MiB or more has to go on after `unsupported`. A server can tell the free space of the root and not that of a folder in it (external storage in Nextcloud), and the upload into that folder now fails.
 - **In the engine, no change needed**: the upload id and the kind of the item in `remove`, which `M6-T05` and `M6-T06` ask for, are not needed here. Two limits stay (found by reading, not reproduced). `DELETE` is recursive: a file that another client adds to a folder between the look and the `DELETE` goes too. A `MOVE` that the server makes by copying has 120 s; after that it is `timedOut`, although the server goes on.
@@ -2221,9 +2228,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T07, M6-T12, M5-T13.
 - **Read first**: `protocols.md` sections 2.2 (URL schemes), 2.5, 7.2 (preset table), 7.7, 8.7 and 12; `security.md` sections 5.2, 5.3, 7.4 and 9; `ui.md` sections 7 and 8; DS 10.2 and 11.4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` covers every option of `protocols.md` sections 7.7 and 8.7 with its default; choosing a preset fills endpoint template, region default, addressing and ACL header setting as the preset table states (corrected by S10).
-  - [ ] `swift test --filter 'Unit_App_Credentials'` covers the `s3-secret` item: binding `v1|s3|<endpoint host>|<port>|<access key ID>`; a session token is never stored.
-  - [ ] `swift test --filter 'Unit_App_QuickConnect'` covers `s3://bucket/prefix`, `https://`, `http://`, `davs://` and `dav://`.
+  - [x] `swift test --filter 'Unit_App_ConnectionEditor'` covers every option of `protocols.md` sections 7.7 and 8.7 with its default; choosing a preset fills endpoint template, region default, addressing and ACL header setting as the preset table states (corrected by S10).
+  - [x] `swift test --filter 'Unit_App_Credentials'` covers the `s3-secret` item: binding `v1|s3|<endpoint host>|<port>|<access key ID>`; a session token is never stored.
+  - [x] `swift test --filter 'Unit_App_QuickConnect'` covers `s3://bucket/prefix`, `https://`, `http://`, `davs://` and `dav://`.
   - [ ] Manual check against the compose stack: create a Generic S3 connection to `http://127.0.0.1:9001`; the "Not encrypted" warning appears before the keys are sent; the bucket lists; upload a 100 MiB file and see it complete as multipart.
 - **Note**: a wrong S3 key can arrive as `permissionDenied` (Garage), so the message shown when an S3 connection fails that way names the keys as a possible cause (`protocols.md` section 7.5).
 - **Note from `M3-T08`**: pass the host and port parsed from the endpoint URL to `CredentialReference.connection`, because `ConnectionSpec.host` may be empty here.
@@ -2238,7 +2245,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 **Exit criteria.**
 
-- [ ] `swift test --filter 'Unit_Archive_|Unit_SCP_|Unit_Security_ArchiveTraversal'` passes.
+- [x] `swift test --filter 'Unit_Archive_|Unit_SCP_|Unit_Security_ArchiveTraversal'` passes.
 - [ ] `scripts/test-servers up` then `swift test --filter 'Integration_(SCP|Archive)_'` passes, including `Integration_SCP_Conformance`, `Integration_SCP_ShellInjection` and `Integration_Archive_Conformance`.
 - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_SCP_'` passes.
 - [ ] Manual check: open a `.tar.zst` in a pane (it lists as a folder and files copy out); open a terminal on an SFTP connection with ⌃` (a shell prompt appears in the pane's folder with no password prompt); connect to `127.0.0.1:2208` (Dropbear) and see the "limited" badge.
@@ -2292,10 +2299,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M7-T03, M3-T23.
 - **Read first**: `testing.md` sections 4.2 ("Special subjects", `ArchiveBackend`) and 15 (row `Unit_Security_ArchiveTraversal`); `security.md` section 4.4; `protocols.md` section 9.2 (first paragraph).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Integration_Archive_Conformance'` passes for zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z fixtures: checks C02 to C14, C31 to C35, C38 and C39, with the write checks replaced by C34.
-  - [ ] `swift test --filter 'Unit_Security_ArchiveTraversal'` passes: archives with `../../evil`, `/etc/evil`, a symlink pointing outside followed by a file written through it, a hard link to an outside path, duplicate names and a 4 GiB entry that claims to be 1 KiB are browsed as specified, and a copy job from each archive into a temporary folder writes nothing outside that folder.
-  - [ ] `swift test --filter 'Integration_Archive_RemoteContainer'` passes against `sshd-main`: an archive on the server is fetched to the cache once and then listed.
+  - [x] `swift test --filter 'Integration_Archive_Conformance'` passes for zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z fixtures: C02 to C14, C31, C32, C38 and C39 pass; the write checks, C33 included, are replaced by C34; C35 is skipped with "no permissions".
+  - [x] `swift test --filter 'Unit_Security_ArchiveTraversal'` passes: archives with `../../evil`, `/etc/evil`, a symlink pointing outside followed by a file written through it, a hard link to an outside path, duplicate names and a 4 GiB entry that claims to be 1 KiB are browsed as specified, and a copy job from each archive into a temporary folder writes nothing outside that folder.
+  - [x] `swift test --filter 'Integration_Archive_RemoteContainer'` passes against `sshd-main`: an archive on the server is fetched to the cache once and then listed.
 - **Out of scope**: UI (`M7-T05`).
+- **What was built**: the engine opens `.archive(container:)` file systems. `ArchivePool` keeps the open archives and `EngineSessions` routes the transfer queue to them. An archive on a server is fetched into the file cache first, once for all who need it, and a listing of the app fetches it again when its size or date has changed. `ArchiveFS.transferSession()` is the second session of the pool: it shares the index and the password, has its own reader, and gives each name once. One password question is open for an archive at a time. Members are fetched to the cache like other files. Tests: `Integration_Archive_Conformance` (seven formats, both sessions), `Unit_Security_ArchiveTraversal` (real copy jobs, archives built in code), `Unit_Archive_HostileBuilders`, `Unit_Archive_Sessions`, `Unit_Engine_Archives` and `Integration_Archive_RemoteContainer`. No hostile archive of the suite could write outside its destination. A fetch that the user cancels in the queue now ends with `cancelled`; it used to end with "The transfer queue is not open."
+- **What is left**: The reserve of 1 GiB during an extraction (`security.md` section 4.2) is not built. A copy out of an archive does not take over the permission bits, because `ArchiveBackend` reports `posixPermissions` false (`transfers.md` section 11). A job whose archive cannot be opened while the job is being listed ends `failed` with the error and no items.
 
 #### M7-T05: Archive browsing in the UI
 
@@ -2308,30 +2317,31 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] There is no Compress command in any menu (`Unit_App_MenuBar`).
   - [ ] Manual check: the first part of the milestone's exit check, plus an encrypted zip that prompts for its password and a drag of one archive member to the Desktop.
 - **Out of scope**: Creating archives; formats beyond what `M7-T03` and `M7-T12` read.
+- **Notes from `M7-T04`**: (1) `PromptCoordinator` still answers `archivePassword` with `cancelled`, so encrypted entries cannot be opened in the app until the sheet is built. One archive has one open question at a time, but different archives can ask at the same time, so merged prompts must go by archive. The 120 s stall watchdog (`transfers.md` section 8) goes on while a read waits for the password, because the first read asks for it (`ItemCopy.stream`, from reading the code, not tested): a question that is open for longer is taken back, the attempt ends as `timedOut`, and the retry asks again, so that an item fails after 5 attempts. The sheet needs a wait that is not watched. Waiting for the index is not concerned: the `stat` before the copy has waited for it. (2) The download of a remote container is a job of its own, with the purpose `archive` and an id that is not that of the `list` request; it is shown in the queue, and cancelling the last `list` that waits ends it. If the user cancels it in the queue, a `list` that waits ends with `cancelled`, and a job that waits fails with `cancelled` on each of its items; Retry downloads the archive again. The text for that error must say that the download was cancelled, not the job. A job that waits for a container is shown as waiting for its connection, because the archive counts as not connected. (3) Quick Look on members needs only the UI: `fetchToCache` takes a member, and the app still disables the command in an archive. A cached member is compared with the size and date of the member only, not of the container, and a member without a date is fetched each time. (4) Files copied out of a quarantined local archive do not inherit its mark yet (`security.md` section 4.4). (5) When the last tab of a remote archive closes, send `removeFromCache` with the location of the container, which also closes the archive; not while jobs use it. The copy of an archive that only a job has opened has no owner: nothing sends `removeFromCache` for it, and the cap never evicts the purpose `archive`, so it stays until an engine starts after 7 days without use. Decide who removes it. (6) The engine downloads a remote container for the first request of any kind, without a limit: `list`, `stat`, `capabilities`, `makeName`, `measureTree`, `syncCompare`, `fetchToCache` of a member, and a job. The 100 MB question must therefore come before all of them, not only before the first `list`. (7) Without the connection a listing of an open remote archive fails, although its copy is there (`protocols.md` section 9.2). Keep that, if a pane in such an archive counts as offline, or have `ArchivePool.browseSession` fall back to the open copy. (8) Decide whether extraction keeps permission bits, and build the reserve of 1 GiB or give it a task. (9) A cancelled password question fails only its item, and the next encrypted item of the job asks again. Cancel in the sheet must end the questions for the whole job, for example by cancelling the job.
 
 #### M7-T06: `TerminalUI`: SwiftTerm view, pty and the terminal panel
 
 - **Goal**: "Open Terminal Here" opens an SSH shell in the bottom panel over the connection's ControlMaster with no second authentication.
-- **Modules and files**: `Package.swift` (migueldeicaza/SwiftTerm pinned, used by `TerminalUI` only); `Sources/TerminalUI/` (SwiftTerm view wrapper, a pty that is the child's controlling terminal through `forkpty`, running the argument list returned by `openTerminalInfo`, resize, process end handling); `Sources/EngineService/` (`openTerminalInfo` returning the terminal invocation, `terminalOpened` and `terminalClosed`); `Sources/AppCore/Terminal/` (`TerminalSessionModel` keyed by `ConnectionID`); `Sources/AppUI/` (Terminal tab of the bottom panel through `TerminalRepresentable`); `Tests/TerminalUITests/`, `Tests/AppCoreTests/`.
+- **Modules and files**: `Package.swift` (migueldeicaza/SwiftTerm pinned, used by `TerminalUI` only); `Sources/TerminalUI/` (SwiftTerm view wrapper, a pty that is the child's controlling terminal through `forkpty`, running the argument list returned by `openTerminalInfo`, resize, process end handling); `Sources/EngineService/` (`openTerminalInfo` returning the terminal invocation, `terminalOpened` and `terminalClosed`); `Sources/AppCore/Terminal/` (`TerminalSessionModel` keyed by `ConnectionID`); `Sources/AppUI/` (Terminal tab of the bottom panel through `TerminalRepresentable`); `Tests/TerminalUITests/`, `Tests/AppCoreTests/`, `Tests/EngineServiceTests/` (`Integration_SSH_Terminal`, which needs the real pools).
 - **Depends on**: M3-T20, M2-T20.
 - **Read first**: `architecture.md` sections 7.5 and 5 (`openTerminalInfo`, `terminalOpened`); ADR 0011 (including "Spike result"); `ui.md` sections 9.7, 3.1 (terminal keys) and 3.4 (terminal focus rule); `security.md` sections 6.1 (terminal options) and 15 (terminal rows); `protocols.md` sections 3.1 and 3.5; DS 16.2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_TerminalSessions'` passes with a fake engine: the command is enabled only when the active pane's `ConnectionSpec` uses an SSH protocol; opening sends `openTerminalInfo` then `terminalOpened`; closing the last session of a connection sends `terminalClosed`; a lost connection ends the session and keeps the scrollback read-only; Reconnect starts a new session.
-  - [ ] `swift test --filter 'Integration_SSH_Terminal'` passes against `sshd-main`: the invocation from `openTerminalInfo` runs on a pty, prints the output of `pwd` equal to the requested folder, follows a window-size change (`stty size`), and exits with a non-zero status without prompting when the ControlMaster is gone or refuses the session, also when a usable key exists (`ProxyCommand=/usr/bin/false`; `BatchMode=yes` alone does not prevent a separate login).
-  - [ ] `swift package show-dependencies` shows SwiftTerm, and no module other than `TerminalUI` imports it.
+  - [x] `swift test --filter 'Unit_App_TerminalSessions'` passes with a fake engine: the command is enabled only when the active pane's `ConnectionSpec` uses an SSH protocol; opening sends `openTerminalInfo` then `terminalOpened`; closing the last session of a connection sends `terminalClosed`; a lost connection ends the session and keeps the scrollback read-only; Reconnect starts a new session.
+  - [x] `swift test --filter 'Integration_SSH_Terminal'` passes against `sshd-main`: the invocation from `openTerminalInfo` runs on a pty, prints the output of `pwd` equal to the requested folder, follows a window-size change (`stty size`), and exits with a non-zero status without prompting when the ControlMaster is gone or refuses the session, also when a usable key exists (`ProxyCommand=/usr/bin/false`; `BatchMode=yes` alone does not prevent a separate login).
+  - [x] `swift package show-dependencies` shows SwiftTerm, and no module other than `TerminalUI` imports it.
   - [ ] Manual check: the terminal part of the milestone's exit check; ⌘K clears the scrollback while the terminal has focus.
 - **Out of scope**: A local shell (deferred); paste and escape-sequence policy (`M7-T07`).
 - **Note from `M3-T20`**: the connection of the active pane is `PaneFolder.connection`, and its spec `RemoteConnections.connection(_:)`, ad-hoc ones included. The terminal needs the state `connected`. Open Terminal Here joins the menu of the badge (`PathBarViewController.showConnectionMenu`).
 
 #### M7-T07: Terminal behaviour: sessions, paste safety, escape-sequence policy and "Follow active pane"
 
-- **Goal**: The terminal is safe by default and comfortable: several sessions, find in scrollback, paste confirmation, no clipboard or image escape sequences, and optional following of the active pane.
+- **Goal**: The terminal is safe by default and comfortable: several sessions, find in scrollback, paste confirmation, no image escape sequences, no clipboard escape sequences unless the user allows writing, and optional following of the active pane.
 - **Modules and files**: `Sources/TerminalUI/` (session switching with ⌃⇥, find in scrollback, paste confirmation for text with a newline, disabling of clipboard-access and inline-image sequences, shell-integration detection for "Follow active pane"); `Sources/AppUI/` (session list, empty state without a local-shell button); `Tests/TerminalUITests/`.
 - **Depends on**: M7-T06.
 - **Read first**: `ui.md` sections 9.7, 14 (D13) and 17 (decision 15); `security.md` sections 4.2 and 15 (terminal rows); DS 16.2; mockup `09-terminal-archive-remote-edit.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_TerminalPolicy'` passes by feeding bytes to the terminal view: an OSC 52 clipboard sequence changes neither the pasteboard nor returns its content; an inline-image sequence renders nothing; pasting text with a newline asks first and the setting turns the question off.
-  - [ ] "Follow active pane" is enabled only when shell integration was detected in the session, and then sends a `cd` with the quoted pane path when the pane navigates (unit test with a scripted session).
+  - [x] `swift test --filter 'Unit_App_TerminalPolicy'` passes by feeding bytes to the terminal view: an OSC 52 and an OSC 5522 (Kitty) clipboard sequence change neither the pasteboard nor return its content; with the setting "Allow servers to write to the clipboard", which is off by default, they write text to it and still return nothing (the test uses a pasteboard of its own); an inline-image sequence renders nothing; pasting text with a newline asks first and the setting turns the question off.
+  - [x] "Follow active pane" is enabled only when shell integration was detected in the session, and then sends a `cd` with the quoted pane path when the pane navigates (unit test with a scripted session).
   - [ ] Manual check: open two terminal sessions on two connections and switch with ⌃⇥; ⌘F finds text in the scrollback; the empty state offers no local shell.
 - **Out of scope**: Splitting the bottom panel to show transfers and terminal together (deferred).
 
@@ -2392,6 +2402,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Archive_Damaged'` passes: each fixture archive truncated at 25%, 50% and 75% and with 1,000 seeded bit flips either lists the readable prefix and fails later reads with `protocolViolation`, or fails to open with `protocolViolation`; none crashes (run once with `--sanitize=address`).
   - [ ] A copy job out of a truncated archive reports the failed items and leaves no partial file under a final name.
 - **Out of scope**: Sandboxing the archive parser in a helper process (`security.md` section 18, item 6: decided, not in v1).
+- **Notes from `M7-T04`**: `Tests/ArchiveBackendTests/HostileArchives.swift` builds zip, tar and 7z archives in code (`hostileArchive`, `ustar` for hard links, `forgedSizeZip`), and `TraversalTests.swift` runs real copy jobs out of them. For the third criterion: a job whose archive cannot be opened while it is being listed ends `failed` with no items, and an entry that fails gives a failed item and leaves its `.cfmpart` file. From reading the code, not reproduced: a caller that is cancelled while `ArchiveFS.open()` runs can leave its watcher registered, so the index is built although nobody waits.
 
 #### M7-T12: `ArchiveBackend`: RAR, volumes, ISO and CAB
 
@@ -2407,8 +2418,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Changing any file of a set makes the cached index invalid.
   - [ ] Manual check: open the `.r00` file of a set, copy one file out of it, and compare it with the original.
 - **Out of scope**: Encrypted RAR and 7z, zip volumes named `.z01`, creating archives.
+- **Notes from `M7-T04`**: `Integration_Archive_Conformance` takes its subjects from the list `formats` of the archive tests. `ArchivePool` fetches only the container of a remote archive, and the cache keeps one file in a folder: a set of volumes needs all its files side by side.
 
 ## Milestone 8: iCloud sync and extensions
+
+**Two releases (product owner, 2027-01-02; section 6, Q17).** `M8-T01` to `M8-T07` belong to release 2 and block nothing in release 1. Release 1 has `M8-T08` without the extensions, `M8-T09` and `M8-T10`. Of the exit criteria below, release 1 needs the UI smoke tests only.
 
 **Goal.** Synchronise connections, favourites and sync presets through the user's CloudKit private database and their secrets through iCloud Keychain, and add the `cleanerfiles` URL scheme with the Share extension and, if spike S7 passed, the Finder Sync extension. This milestone uses the identifiers of `architecture.md` section 1.1 and needs a Developer ID provisioning profile, which the product owner creates for team `W6GD3S4634`. It also introduces the only Xcode project, `Extensions/CleanerFilesExtensions.xcodeproj` (`M8-T08`, which is built before `M8-T06` and `M8-T07` although it is numbered after them), and with it the ten UI smoke tests (`M8-T09`). Its two-Mac checks use the second Mac that the product owner provides (section 6, Q8).
 
@@ -2422,6 +2436,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T01: CloudKit synchronisation of the connection store
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: Connections with "Sync with iCloud" on, and the groups, favourite folders and sync presets that belong to them, are mirrored to the CloudKit private database and back.
 - **Modules and files**: `Sources/ConnectionStore/Sync/` (the sync interface left by `M3-T09`; its CloudKit implementation with `CKSyncEngine`, or the operation-based fallback if S6 chose it, the custom zone `Connections`, the four record types with the fields of `security.md` section 12.1, `cloud-state.json`, sending 2 s after the last edit, fetch on launch, on wake, on activation and on push; the fake backend from `M0-S6` behind the same interface; the rule that decides which groups, favourites and presets sync); `Tests/ConnectionStoreTests/` (adopts the CloudKit fake test from `M0-S6`).
 - **Depends on**: M0-S6, M3-T09, M4-T04.
@@ -2431,9 +2447,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The records never contain host keys, TLS pins, warning acknowledgements or any secret (the test encodes a fully populated connection and compares the field names of each record type with the table in `security.md` section 12.1).
   - [ ] An interrupted upload is retried from the stored change token after a restart of the store (fake backend with an injected failure).
   - [ ] Manual check with the signed build from `M8-T04`: the first exit check of this milestone, without the password part.
+- **Note from `M4-T04`**: Sync presets are in `LibraryContents.syncPresets`, have `sortIndex`, and `spec` is the JSON of `SyncSpec`. While `ConnectionLibrary.syncPresetsProblem` is not nil the list is empty; that must not be taken as deletions.
 - **Out of scope**: Conflict rules and account changes (`M8-T02`); secrets (`M8-T03`).
 
 #### M8-T02: Sync conflicts, deletions and account changes
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: Concurrent edits, deletions and iCloud account changes are handled predictably and without data loss on the local Mac.
 - **Modules and files**: `Sources/ConnectionStore/Sync/` (conflict rule, tombstones, zone-deleted and account-changed handling, quota and network errors as a visible sync state); `Tests/ConnectionStoreTests/`.
@@ -2448,6 +2467,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T03: Synchronizable Keychain items
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: Secrets of synced connections are stored as synchronizable Keychain items and follow the documented lifecycle when sync is turned on or off.
 - **Modules and files**: `Sources/Credentials/` (synchronizable variants of the item operations, conversion between local and synchronizable items, the rules for sync on, sync off and connection deletion); `Tests/CredentialsTests/`.
 - **Depends on**: M3-T08, M8-T01.
@@ -2460,6 +2481,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: A Touch ID gate (not in v1).
 
 #### M8-T04: iCloud settings, entitlements and provisioning
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: The app is signed with the iCloud, push and keychain entitlements, and the user can turn sync on per connection and see its state.
 - **Modules and files**: `scripts/Entitlements/` (entitlement files per signed item as in `security.md` section 13, with the CloudKit container `iCloud.org.crusell.cleanerfiles` and the keychain access group `W6GD3S4634.org.crusell.cleanerfiles`; push registration); `scripts/embedded.provisionprofile` (the Developer ID provisioning profile) and the step in `scripts/bundle.sh` that copies it to `Contents/embedded.provisionprofile` when the file is present and the identity is not ad hoc; `scripts/check-entitlements` and `scripts/Entitlements/allowlist.json` from `M1-T02`, extended with the iCloud, push and keychain entries; `Sources/AppUI/` ("Sync with iCloud" switch in the editor's iCloud section, the iCloud group in the Connections tab of Settings with account state and sync state, `ui.md` sections 7 and 9.9); `Tests/AppCoreTests/`; `Tests/EngineClientTests/` and `Sources/EngineProbe/` (the keychain test).
@@ -2474,6 +2497,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T05: The `cleanerfiles` URL scheme and handoff files
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: The app handles `cleanerfiles://open` and `cleanerfiles://send`, and reads handoff files from the app group container safely.
 - **Modules and files**: `Sources/AppCore/URLScheme/` (URL parsing and validation, `Command.go` for `open`, the handoff file type and reader, deletion after reading, removal of handoff files older than 1 hour at launch); `Sources/AppUI/` (`onOpenURL` wiring, window selection or creation); `scripts/Info.plist` (the URL type `cleanerfiles`) and `scripts/Entitlements/` (the app group entitlement, in the identifier form that S7 found to work); `Tests/AppCoreTests/`.
 - **Depends on**: M3-T20.
@@ -2487,6 +2512,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M8-T06: Share extension and the Send sheet
 
+**Release 2** (section 6, Q17).
+
 - **Goal**: "Send to CleanerFiles" in the system share sheet hands files to the app, which asks for a destination and uploads them.
 - **Modules and files**: `Extensions/ShareExtension/` (sandboxed extension target `org.crusell.cleanerfiles.ShareExtension` in `Extensions/CleanerFilesExtensions.xcodeproj`, that writes the handoff file and opens `cleanerfiles://send?id=<UUID>`; contains only the shared handoff type); `Sources/AppCore/Send/` (`SendModel`: destination from saved connections, favourites and recent folders; one copy job on confirm); `Sources/AppUI/Send/` (the Send sheet); the extension's String Catalog; `Tests/AppCoreTests/`.
 - **Depends on**: M8-T05, M3-T21, M8-T08.
@@ -2498,6 +2525,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: A connection list or remote browser inside the extension (not in v1).
 
 #### M8-T07: Finder Sync extension, or its replacement
+
+**Release 2** (section 6, Q17).
 
 - **Goal**: "Open in CleanerFiles" is available from Finder's toolbar and context menu if spike S7 passed; otherwise the documented replacement is built.
 - **Modules and files**: `Extensions/FinderSyncExtension/` (sandboxed `FIFinderSync` target `org.crusell.cleanerfiles.FinderSync` in `Extensions/CleanerFilesExtensions.xcodeproj`, with one toolbar item and one context-menu item that opens `cleanerfiles://open?path=`; monitored directories `/` and mounted volumes); or, if S7 failed, the fallback named in ADR 0015's "Spike result" (a Services menu entry declared in the app's Info.plist that calls the same URL handler); the extension's String Catalog.
@@ -2513,8 +2542,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M8-T08: The extensions' Xcode project and its place in the bundle script
 
 - **Goal**: `Extensions/CleanerFilesExtensions.xcodeproj` exists with the two extensions as empty sandboxed shells and the UI smoke test bundle, and `scripts/bundle.sh` builds the extensions, copies them into the app and signs them. This task is built before `M8-T06` and `M8-T07`.
+- **Release 1** (section 6, Q17): only the project with the target and scheme `UISmokeTests`, its set-up and the placeholder test, that is, the fourth criterion and the fifth with one target. The two extension targets, the steps of `scripts/bundle.sh` for them and the other criteria come with release 2.
 - **Modules and files**: `Extensions/CleanerFilesExtensions.xcodeproj` (targets `ShareExtension`, `FinderSyncExtension` and the XCUITest bundle `UISmokeTests` with no host app; no app target; `SWIFT_VERSION = 6`, arm64 only, deployment target 27.0, warnings as errors; a local package reference to the root package for the shared handoff type only; schemes `Extensions` and `UISmokeTests`); `Extensions/ShareExtension/`, `Extensions/FinderSyncExtension/` (an `Info.plist` and a principal class that does nothing yet); `Extensions/UISmokeTests/` (the set-up that reads `build/bundle.env`, registers the bundle with `lsregister -f` and launches it by bundle identifier, and one placeholder test that asserts the main window exists); `scripts/bundle.sh` (when `Extensions/CleanerFilesExtensions.xcodeproj` exists: `xcodebuild build -scheme Extensions` into `.build/extensions`, copy the two `.appex` bundles to `Contents/PlugIns/`, sign each with its entitlements file before the app); `scripts/Entitlements/` (one file per extension: sandbox and the app group) and `allowlist.json`; `.gitignore` already covers `xcuserdata`.
-- **Depends on**: M8-T05, M0-S7 (its "Spike result" in ADR 0015 says whether script-embedded extensions load and which fallback applies), M0-S13 (launch of the script-built bundle from XCUITest).
+- **Depends on**: M0-S13 for release 1. For release 2 also M8-T05, M0-S7 (its "Spike result" in ADR 0015 says whether script-embedded extensions load and which fallback applies), M0-S13 (launch of the script-built bundle from XCUITest).
 - **Read first**: `architecture.md` section 3; ADR 0015 (decision 6 and "Spike result"); ADR 0016 (decision 4); `ui.md` section 12; `security.md` section 13 (extension rows); `testing.md` sections 13 and 18.
 - **Acceptance criteria**:
   - [ ] `scripts/bundle.sh` succeeds and `find build/CleanerFiles.app/Contents/PlugIns -name '*.appex'` lists two extensions; `codesign --verify --strict` passes for each and for the app.
@@ -2537,6 +2567,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Without the native servers, tests 6, 7 and 10 are skipped with that reason and the other seven pass.
   - [ ] The manual journey steps in `M1-T16`, `M1-T19`, `M2-T20`, `M2-T21`, `M2-T22`, `M3-T11`, `M3-T20` and `M3-T21` are marked in this file as "automated by `M8-T09`".
 - **Out of scope**: An eleventh test; drag and drop, context menus and the extensions under XCUITest (manual checklist, `testing.md` section 13). Fallback (risk R20): a test that cannot be made stable keeps its `Unit_App_` suite and manual step, and `testing.md` section 13 is corrected.
+
+#### M8-T10: Saved passwords: Keychain entitlement and provisioning profile
+
+- **Goal**: The app can store secrets in the data protection keychain, as `M3-T08` built it. Without the entitlement macOS refuses every item, so this part of `M8-T04` stays in release 1; iCloud and push do not.
+- **Modules and files**: `scripts/Entitlements/` (`com.apple.application-identifier`, `com.apple.developer.team-identifier` and `keychain-access-groups` with `W6GD3S4634.org.crusell.cleanerfiles`, for the app only, used when a profile is embedded; no iCloud and no push entitlement); `scripts/bundle.sh` (copies the provisioning profile to `Contents/embedded.provisionprofile`; its path comes from the environment, because a development profile names devices and is never in the repository; without a profile or with an ad hoc signature the bundle is as before); `scripts/check-entitlements` and `scripts/Entitlements/allowlist.json`; `Tests/EngineClientTests/` and `Sources/EngineProbe/` (the keychain test).
+- **Depends on**: M3-T08, M0-S6 (development round). The product owner creates the Developer ID profile for the last criterion; the development profile exists.
+- **Read first**: `security.md` sections 5.2, 13 and 14; ADR 0012 and ADR 0004 ("Spike result" for S6); `testing.md` section 18.
+- **Acceptance criteria**:
+  - [x] `scripts/check-entitlements` passes on a bundle with a profile: the app has the three entitlements above and nothing else, the engine and `cfm-askpass` have none. It passes on an ad hoc bundle without a profile as well.
+  - [x] `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_Engine_KeychainIsolation'` passes on a bundle with the entitlement, as described in `M8-T04`: local items only, each with a unique test account, removed also when the test fails; the engine process gets none of them.
+  - [ ] Manual check: a password saved with a connection is used after the app has been quit and opened again, without a question.
+  - [ ] Manual check on the notarised build, with `M9-T08`: the same with the Developer ID profile.
+- **Out of scope**: Synchronizable items, CloudKit, push and the iCloud settings (`M8-T01` to `M8-T04`, release 2).
 
 ## Milestone 9: Hardening and release
 
@@ -2568,7 +2611,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: The app is fully usable with VoiceOver and the keyboard, and honours the system display settings.
 - **Modules and files**: `Sources/AppCore/Accessibility/` (announcements produced from model changes); `Sources/PaneUI/`, `Sources/AppUI/`, `Sources/TerminalUI/` (labels, values, row state words, custom actions, tab-group roles, reduced transparency, increased contrast and reduced motion variants); `Tests/AppCoreTests/`, `Tests/PaneUITests/`.
-- **Depends on**: M7-T07, M8-T06, M8-T09.
+- **Depends on**: M7-T07, M8-T09.
 - **Read first**: `ui.md` sections 10, 11.1 and 3.4; DS 23.1, 23.2, 23.3 and 23.4; mockup `14-appearances-and-states.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_Announcements'` passes: folder loaded (final count only), pane switched, transfer finished, connection lost and restored, and conflict raised each produce exactly one announcement with the DS 23.1 priority.
@@ -2649,7 +2692,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: One script, run on the product owner's Mac as the sibling apps' releases are, produces a signed, notarised, stapled zip and disk image from a tagged commit and verifies them.
 - **Modules and files**: `scripts/release.sh` (modelled on the siblings' script: calls `scripts/bundle.sh` with `BUNDLE_APP=build/release/CleanerFiles.app`, the identity "Developer ID Application: Cristoffer Crusell (W6GD3S4634)" and `SIGN_FLAGS="-o runtime --timestamp"`, without the siblings' universal `BUILD_FLAGS`; fails on `get-task-allow`, on `EngineProbe` in the bundle and on the marker text `CFM_ADHOC_PEERS` in the app or engine executable; `notarytool submit --wait` with the keychain profile `cshot-notary`; `stapler staple`; `ditto -c -k --keepParent` to `CleanerFiles-<version>.zip`; a disk image `CleanerFiles-<version>.dmg` with an Applications shortcut that opens its window on mount, built, signed, notarised and stapled as in the siblings' script; verification with `codesign --verify --strict` on every nested item, `spctl`, `stapler validate` and `scripts/check-entitlements`; unversioned copies `CleanerFiles.dmg` and `CleanerFiles.zip`; `--no-notarize` for a rehearsal that signs ad hoc when the identity is missing; `CODESIGN_IDENTITY` as an override); `docs/RELEASING.md` (the siblings' structure: one-time setup with the certificate, `xcrun notarytool store-credentials cshot-notary --apple-id <apple-id> --team-id W6GD3S4634` and the Sparkle key; the steps of each release, ending with the tag `v<version>` and the GitHub release assets).
-- **Depends on**: M8-T04, M8-T07. Releases are made only on the product owner's Mac (section 6, Q3 and Q9): the Developer ID certificate and the notarisation profile are in its login keychain, and there is no release workflow.
+- **Depends on**: M8-T10. Releases are made only on the product owner's Mac (section 6, Q3 and Q9): the Developer ID certificate and the notarisation profile are in its login keychain, and there is no release workflow.
 - **Read first**: `security.md` sections 13, 13.1 and 14; ADR 0004 (decisions 6, 8 and 9); ADR 0016; `testing.md` sections 16 (row "Notarized build") and 18; the sibling files `scripts/release.sh` and `docs/RELEASING.md` of CleanerBar, as models.
 - **Acceptance criteria**:
   - [ ] `scripts/release.sh --no-notarize` on a Mac without the Developer ID identity performs every step except notarisation with an ad hoc signature and writes the zip and the disk image into `build/release/`; the script reads no credential from the environment, names the notarisation profile only by its keychain profile name and prints no secret.
@@ -2721,6 +2764,22 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual checklist item "Automatic update" of `testing.md` section 16 passes with the two builds of the test mode, including the wait during a transfer and the three refusals (changed appcast, changed zip archive, lower version).
 - **Decided by the product owner (2027-01-01)**: the first releases are a beta for a while. The app, its Help and the release notes say so. Before the first release, settle how the version number shows it.
 - **Out of scope**: A release workflow in CI, or the EdDSA key anywhere but the login keychain and its offline backup; delta updates, beta channels and phased roll-outs (deferred, ADR 0019); release notes beyond a plain list embedded in the appcast.
+
+#### M9-T13: Send Feedback, with an optional picture of the app
+
+- **Goal**: Help › Send Feedback… turns what the user writes, and a picture of CleanerFiles if they want one, into a GitHub issue, or into an email for what should not be public.
+- **Modules and files**: `Sources/AppCore/Feedback/` (what is sent, the address of the new issue, its length limit); `Sources/AppUI/` (the sheet, the picture with areas that the user blacks out, the menu command); Help, `README.md`, `ui.md` sections 3.1 and 9.11, `security.md` section 11; `Tests/AppCoreTests/`, `Tests/AppUITests/`.
+- **Depends on**: M9-T04.
+- **Read first**: `security.md` sections 11.2 and 11.4; `ui.md` section 9.11.
+- **Acceptance criteria**:
+  - [ ] A test shows that Create GitHub Issue opens `https://github.com/crusell/cleanerfiles/issues/new` in the browser with the title and the text filled in, correctly escaped, and that a text too long for an address is copied instead of being cut without a word. The user sends the issue there with an account of their own: the app holds no GitHub token, and sends nothing by itself.
+  - [ ] Send by Email Instead opens a new message to `cleanerfiles-support@crusell.net` in the user's mail app, with the same title and text and the picture attached if the user has included it. The user sends it. Without a mail app that is set up, the sheet shows the address to copy.
+  - [ ] The sheet says, before the button, that the issue and the picture are public. It shows everything that is passed on: the text, the versions of the app and of macOS, and the picture. No server name, path, user name or log line is added by itself.
+  - [ ] The picture is off by default, has only the windows of CleanerFiles, is taken before the sheet opens, and asks for no Screen Recording permission. A sheet that asks for a password is never in it. Areas that the user blacks out are gone from the pixels, which a test reads back.
+  - [ ] GitHub takes no picture through an address: the picture is put on the clipboard, only after the user has chosen to include it, and the sheet says to paste it into the issue.
+  - [ ] Manual check: an issue with a picture is made from the release build, and glass, sidebar and both panes look right in the picture.
+- **Decided by the product owner (2027-01-02)**: the function is wanted for the beta, with a picture of the app only, and makes a GitHub issue. The public address for email is `cleanerfiles-support@crusell.net`.
+- **Out of scope**: A server of our own that takes feedback; crash reports that are sent automatically; pictures of other apps or of the whole screen.
 
 ## 5. Deferred (not in v1)
 
@@ -2823,6 +2882,7 @@ The product owner answered these questions on 2026-12-28. Q12 was added after sp
 | Q13 | Is SMB in v1? | Yes, as a saved connection type that macOS mounts; no SMB code of our own. | 2026-12-28 | ADR 0020; `local-files.md` section 12.1. New tasks `M3-T26` and `M3-T27`. |
 | Q14 | Can transfers to many folders be prepared, started together and saved for later? | Yes, in v1. | 2026-12-28 | `transfers.md` section 5.1; DS 12.2. New tasks `M2-T25` and `M2-T26`. |
 | Q15 | Can RAR archives, `.r00` volumes, split 7z, ISO and CAB be opened? | Yes, read-only, in v1. Not encrypted RAR or 7z: libarchive cannot read them. | 2026-12-28 | ADR 0010; `protocols.md` sections 9.1 and 9.2. New task `M7-T12`. |
+| Q17 | Are iCloud sync and the Finder and Share extensions in the first release? | No, they come in release 2. Saved passwords stay in release 1. "Open in CleanerFiles" in Finder's Services menu (`M2-T29`) stays as well. | 2027-01-02 | Milestone 8; `architecture.md` section 1; ADR 0012; ADR 0015. New task `M8-T10`. |
 
 ### 6.2 Still open
 
@@ -2884,7 +2944,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Drag and drop, pasteboard, file promises | `M2-T23`, `M3-T24` | `M2-T23`, `M3-T24`, `M9-T10` (manual checklist) |
 | Connection manager, editor, quick connect | `M3-T09`, `M3-T19`, `M3-T20`, `M3-T27`, `M5-T13`, `M6-T14` | `M3-T19`, `M3-T20`, `M3-T27` |
 | Connection pool, keep-alive, reconnection | `M3-T10`, `M5-T13` | `M3-T10`, `M3-T22`, `M5-T12`, `M6-T08` |
-| Credentials in the Keychain; credential prompts | `M3-T08`, `M3-T11`, `M6-T14`, `M8-T03` | `M3-T08`, `M3-T11`, `M9-T06` |
+| Credentials in the Keychain; credential prompts | `M3-T08`, `M3-T11`, `M6-T14`, `M8-T10`, `M8-T03` (release 2) | `M3-T08`, `M3-T11`, `M9-T06` |
 | Host-key trust and certificate trust | `M3-T07`, `M3-T11`, `M5-T10` | `M3-T07`, `M3-T22` (F14), `M5-T12` and `M6-T13` (F13) |
 | Folder sync | `M4-T01` to `M4-T04` | `M4-T02` (properties), `M4-T03` (integration), `M9-T05` (P12) |
 | Remote editing | `M4-T05` | `M4-T05` |
@@ -2892,14 +2952,15 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Built-in SSH terminal | `M7-T06`, `M7-T07` | `M7-T06`, `M7-T07` |
 | Quick Look | `M1-T19` (local), `M3-T23` (remote) | `M1-T19`, `M3-T23` |
 | Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T16` | The same tasks |
-| Finder Sync and Share extensions | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
-| iCloud sync of connections | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
+| Finder Sync and Share extensions (release 2) | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
+| iCloud sync of connections (release 2) | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
 | Onboarding and Full Disk Access guide | `M9-T01` | `M0-S5`, `M9-T01` |
 | Accessibility and localisation | `M9-T02`, `M9-T03` | The same tasks |
 | Logging, redaction, error presentation, diagnostics | `M1-T03`, `M9-T04` | `M9-T06` |
 | Test infrastructure | `M1-T05`, `M1-T06`, `M1-T07`, `M3-T01`, `M3-T02`, `M5-T02`, `M5-T07`, `M6-T02`, `M7-T08`, `M8-T09` | `M9-T05`, `M9-T09` |
 | Build setup: package, bundle script, entitlements, extensions' project | `M1-T01`, `M1-T02`, `M8-T08` | `M0-S13`, `M1-T02` (`XPC_Engine_BundleLayout`, `scripts/check-entitlements`), `M8-T08` |
 | Automatic updates (ADR 0019) | `M9-T11`, `M9-T12` | `M9-T11` (`Unit_App_UpdateInstallGate`), `M9-T12` and `M9-T10` (manual checklist item "Automatic update") |
+| Send Feedback | `M9-T13` | `M9-T13` |
 | Continuous integration (tests only) and the local release | `M1-T02`, `M9-T09`, `M9-T08`, `M9-T12` | The same tasks |
 | Security review and release | `M9-T06`, `M9-T07`, `M9-T08`, `M9-T10`, `M9-T12` | The same tasks |
 

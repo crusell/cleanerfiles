@@ -18,7 +18,8 @@ extension FileCommandsModel {
         let job: Job? = await withCheckedContinuation { continuation in
             let submitted = submit(
                 .copy(sources: [SourceRef(location: item, newName: name)], destinationDirectory: directory),
-                origin: .dragAndDrop, for: .copy, destinationIsHeld: true,
+                // The setting is for the folders of this app. Here the other app has chosen the place.
+                .ask, origin: .dragAndDrop, for: .copy, destinationIsHeld: true,
                 onEnd: { continuation.resume(returning: $0) })
             Task { if case .failure = await submitted.value { continuation.resume(returning: nil) } }
         }

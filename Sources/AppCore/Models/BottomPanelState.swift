@@ -1,7 +1,6 @@
 /// The panel below the panes of a main window (ui.md section 1.3).
 public struct BottomPanelState: Codable, Equatable, Sendable {
-    /// M7-T06 adds the terminal.
-    public enum Tab: String, Codable, Sendable { case transfers }
+    public enum Tab: String, Codable, CaseIterable, Sendable { case transfers, terminal }
 
     /// nil while the panel is hidden.
     public var tab: Tab?

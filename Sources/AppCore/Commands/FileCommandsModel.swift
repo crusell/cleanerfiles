@@ -91,19 +91,13 @@ import VFS
 
         let items = tab.selectedLocations
         guard !items.isEmpty else { return }
-        let sources = items.map { SourceRef(location: $0) }
-        let destination = window.pane(window.activePane.other).currentTab.location
         switch command {
-        case .copyToOtherPane:
-            submit(.copy(sources: sources, destinationDirectory: destination), for: .copy)
-        case .moveToOtherPane:
-            Task {
-                // Between volumes the engine copies and deletes, and folders would lose what the copy does not have
-                // (local-files.md section 5.2).
-                guard await isOneVolume(items.map(\.path), destination.path) else { return show(.moveNeedsOneVolume) }
-                submit(.move(sources: sources, destinationDirectory: destination), for: .move)
-            }
+        case .copyToOtherPane, .moveToOtherPane:
+            put(
+                items, choice: command == .moveToOtherPane ? .move : .copy,
+                in: window.pane(window.activePane.other).currentTab.location)
         case .duplicate:
+            let sources = items.map { SourceRef(location: $0) }
             submit(.copy(sources: sources, destinationDirectory: tab.location), .keepBoth, for: .duplicate)
         case .trashOrDelete:
             if tab.movesToTrash {
@@ -120,20 +114,22 @@ import VFS
 
     /// The only way of a command to the engine. The transfer panel says more about why it does not take a job.
     ///
+    /// Without `policy` the setting decides what happens when a file exists.
+    ///
     /// A failure has already been shown, unless there is no engine. After some of them the engine has the job all the same.
     /// `onEnd` is called once for a job that the engine has taken: as it is at the end, or with nil when nobody
     /// knows how it ended.
     @discardableResult func submit(
-        _ operation: JobSpec.Operation, _ policy: ConflictPolicy = .ask, origin: JobSpec.Origin = .user,
+        _ operation: JobSpec.Operation, _ policy: ConflictPolicy? = nil, origin: JobSpec.Origin = .user,
         for failure: FileCommandFailure, change: UUID? = nil, destinationIsHeld: Bool? = nil,
         onEnd: (@MainActor (Job?) -> Void)? = nil
     ) -> Task<Result<JobID, VFSError>, Never> {
         let id = window?.id
+        let spec = (window?.settings ?? SettingsModel()).spec(
+            operation, policy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
         return Task {
             guard let transfers else { return .failure(.unsupported(operation: "submit")) }
             do {
-                let spec = JobSpec(
-                    operation: operation, conflictPolicy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
                 let job = try await transfers.submit(spec, from: id)
                 followed[job] = Followed(operation: operation, failure: failure, change: change, onEnd: onEnd)
                 queueChanged(.jobs([job]))

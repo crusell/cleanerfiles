@@ -151,7 +151,8 @@ struct Unit_App_TransferViews {
     @Test("The texts of the Prepared section are in the catalog and differ")
     func preparedTexts() {
         let reasons: [PreparedTransfersModel.Reason] = [
-            .sourceIsMissing, .destinationIsMissing, .connectionWasDeleted, .needsOneVolume, .nameIsTaken,
+            .sourceIsMissing, .destinationIsMissing, .connectionWasDeleted, .notConnected, .needsOneVolume,
+            .nameIsTaken,
             .waitsForAnother,
             .notAccepted(.other(domain: "x", code: 1, message: "")),
         ]
@@ -165,7 +166,7 @@ struct Unit_App_TransferViews {
             reasons.map(PreparedSection.text), PreparedTransfers.Policy.allCases.map(PreparedSection.title),
             PreparedTransfer.Operation.allCases.map(PreparedSection.title),
             banners.map(\.text),
-            [PreparedSection.go, PreparedSection.count(1), PreparedSection.destination(of: group)],
+            [PreparedSection.go, PreparedSection.count(1), PreparedSection.destination(of: group, server: nil)],
         ]
         for list in lists {
             #expect(Set(list).count == list.count)
@@ -177,7 +178,10 @@ struct Unit_App_TransferViews {
             #expect(rendered(TransfersBannerView(banner: banner) { _ in }).height > 0)
         }
         #expect(banners[0].detail.contains("old.json"))
-        #expect(PreparedSection.destination(of: group).contains("/b/c"))
+        #expect(PreparedSection.destination(of: group, server: nil).contains("/b/c"))
+        let onServer = PreparedSection.destination(of: group, server: "Web")
+        #expect(onServer.contains("/b/c") && onServer.contains("Web"))
+        expectText(onServer)
     }
 
     @Test("The sheets for saved lists show, and their texts are in the catalog and differ")
@@ -237,10 +241,11 @@ struct Unit_App_TransferViews {
     func emptyState() async {
         let panel = await Panel()
         expectText(TransfersEmptyState.title)
-        expectText(TransfersEmptyState.text)
-        #expect(TransfersEmptyState.text.contains("F5"))
-        #expect(TransfersEmptyState.text.localizedCaseInsensitiveContains("drag"))
-        #expect(rendered(TransfersEmptyState()).height > 0)
+        let text = TransfersEmptyState.text(.cleaner)
+        expectText(text)
+        #expect(text.contains("F5"))
+        #expect(text.localizedCaseInsensitiveContains("drag"))
+        #expect(rendered(TransfersEmptyState(shortcuts: .cleaner)).height > 0)
         #expect(rendered(BottomPanelView(model: panel.model).frame(height: 244)).height == 244)
     }
 

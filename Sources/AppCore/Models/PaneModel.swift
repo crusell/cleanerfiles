@@ -23,7 +23,8 @@ public final class PaneModel {
 
     /// Appends `tab` and selects it. It shows hidden files if the other tabs of the window do.
     public func addTab(_ tab: TabModel) {
-        tab.listing.arrangement.showsHiddenFiles = currentTab.listing.arrangement.showsHiddenFiles
+        let showsHiddenFiles = currentTab.listing.arrangement.showsHiddenFiles
+        for listing in tab.listings { listing.arrangement.showsHiddenFiles = showsHiddenFiles }
         tabs.append(tab)
         currentTab = tab
     }
@@ -38,6 +39,15 @@ public final class PaneModel {
         var reordered = tabs
         reordered.insert(reordered.remove(at: source), at: destination)
         tabs = reordered
+    }
+
+    /// No observer sees `tabs` without the current tab, as for `moveTab`.
+    func exchangeTabs(with other: PaneModel) {
+        let (mine, shown) = (tabs, currentTab)
+        (tabs, currentTab) = (mine + other.tabs, other.currentTab)
+        tabs = other.tabs
+        (other.tabs, other.currentTab) = (other.tabs + mine, shown)
+        other.tabs = mine
     }
 
     /// `nil`, and nothing changes, for the only tab. The same tab stays selected; if it is the removed one, the tab

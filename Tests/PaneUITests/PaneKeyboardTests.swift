@@ -221,6 +221,58 @@ struct Unit_App_PaneKeyboard {
         expect(pane, "e", anchor: "e")
     }
 
+    @Test("A second shortcut of a command that only the app carries out does what the menu item does")
+    func secondShortcutOfTheApp() async {
+        let pane = await pane(.list)
+        defer { pane.close() }
+        let performed = Recorder<Command>()
+        pane.model.onAppCommand = { performed.append($0) }
+        let shortcuts = ShortcutsModel(settings: pane.model.settings)
+        /// ⌘J and F5, which Finder-like leaves free, after those that it has.
+        func addShortcuts(to command: Command) {
+            shortcuts.restoreDefaults()
+            shortcuts.preset = .finder
+            for chord in [KeyChord(.command, "j"), KeyChord([], .function(5))] {
+                shortcuts.record(command)
+                shortcuts.press(chord)
+            }
+        }
+        let commands: [Command] = [.newWindow, .connections, .settings, .help, .keyboardShortcuts]
+        for command in commands {
+            addShortcuts(to: command)
+            pane.press(.f5)
+        }
+        #expect(performed.values == commands)
+        addShortcuts(to: .showTransfers)
+        pane.press(.f5)
+        #expect(pane.model.bottomPanel.tab == .transfers && pane.model.bottomPanelHasFocus)
+    }
+
+    @Test(
+        "In the Commander-like preset Space and Insert mark the row and go to the next, and an arrow selects one again",
+        arguments: fileViewModes, [TestKey.space, .help])
+    func markRows(mode: ViewMode, key: TestKey) async {
+        let pane = await pane(mode)
+        defer { pane.close() }
+        pane.model.settings.shortcutPreset = .commander
+        for _ in 0..<3 { pane.press(key) }
+        expect(pane, "abc", anchor: "c", focusRow: "d")
+        pane.press(.down, .option)
+        pane.press(key)
+        expect(pane, "abce", anchor: "e", focusRow: "f")
+        pane.press(.up, .option)
+        pane.press(key)
+        expect(pane, "abc", anchor: "c", focusRow: "f")
+        pane.press(.down)
+        #expect(pane.tab.selection.names.count == 1 && pane.tab.selection.focusRow == nil)
+        // The row that the arrow has chosen is the first of the next marks.
+        let chosen = pane.tab.selection.names
+        pane.press(key)
+        #expect(pane.tab.selection.names == chosen && pane.tab.selection.focusRow != nil)
+        pane.press(key)
+        #expect(pane.tab.selection.names.count == 2 && pane.tab.selection.names.isSuperset(of: chosen))
+    }
+
     @Test(
         "The focus row scrolls into view, keeps its ring through a batch, and has it only in the active pane",
         arguments: fileViewModes)

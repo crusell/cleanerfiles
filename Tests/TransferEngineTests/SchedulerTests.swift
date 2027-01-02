@@ -674,6 +674,16 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
         #expect(!unopened.isAttempt)
     }
 
+    /// Of the password of the archive, not of the connection that the other side needs.
+    @Test(arguments: [true, false])
+    func aWrongPasswordOfAnArchiveIsAFailure(isConnected: Bool) {
+        let error = VFSError.authenticationFailed(reason: "")
+        let outcome = TransferQueue.outcome(
+            of: error, stop: nil, phase: .start, isExpanded: false, isConnected: isConnected, isFromArchive: true)
+        #expect(outcome.state == (isConnected ? .failed : .waitingForConnection))
+        #expect(!outcome.isAttempt && outcome.error == error)
+    }
+
     @Test func theBytesOfAnItemAreRecordedWhenItEnds() async throws {
         let performer = FakePerformer { work in
             work.control.bytesDone += 700

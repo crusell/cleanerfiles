@@ -452,11 +452,16 @@ struct Unit_App_Commands {
             "New Window", "Close Window", "Show Sidebar", "Sort By items", "Show Hidden Files", "Recent Folders",
             "Single Pane",
             "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",
-            "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
+            "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row",
+            "Toggle Focus Row and Move Down", "Cancel loading or a long operation",
             "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
             "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
-            "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…",
-            "Open context menu for the selection",
+            "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…", "Settings…",
+            "Open context menu for the selection", "Command Palette…", "Hide", "Hide Others", "Quit", "Minimise",
+            "Zoom and tiling items", "Enter Full Screen", "Customise Toolbar…",
+            // These have reasons of their own (`Unit_App_MenuCommands`).
+            "Open With", "Share…", "Select by Pattern…", "Invert Selection", "Deselect All", "Swap Panes",
+            "Equalise Panes", "Show Previous Tab", "Show Next Tab", "Move Tab to Other Pane", "Move Tab to New Window",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

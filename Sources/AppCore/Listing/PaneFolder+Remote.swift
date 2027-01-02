@@ -46,4 +46,6 @@ extension FileSystemID {
         guard let remote, let connectionID else { return true }
         return remote.state(of: connectionID) == .connected
     }
+
+    var isArchive: Bool { if case .archive = self { true } else { false } }
 }

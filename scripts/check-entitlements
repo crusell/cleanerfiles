@@ -4,7 +4,8 @@
 Usage: scripts/check-entitlements <path to built .app>
 
 The allow-list maps the path of each executable inside the app to its exact entitlements. An executable without an
-entry, without a signature or with any difference is a failure.
+entry, without a signature or with any difference is a failure. In an app with a provisioning profile the entries of
+allowlist-profile.json replace those of the same path.
 """
 
 import json
@@ -24,7 +25,10 @@ def is_mach_o(path):
 if len(sys.argv) != 2:
     sys.exit("usage: scripts/check-entitlements <path to built .app>")
 app = pathlib.Path(sys.argv[1])
-allowlist = json.loads((pathlib.Path(__file__).parent / "Entitlements/allowlist.json").read_text())
+entitlements = pathlib.Path(__file__).parent / "Entitlements"
+allowlist = json.loads((entitlements / "allowlist.json").read_text())
+if (app / "Contents/embedded.provisionprofile").exists():
+    allowlist |= json.loads((entitlements / "allowlist-profile.json").read_text())
 
 items = sorted(p for p in app.rglob("*") if p.is_file() and not p.is_symlink() and is_mach_o(p))
 if not items:

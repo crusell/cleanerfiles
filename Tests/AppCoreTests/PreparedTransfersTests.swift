@@ -27,10 +27,17 @@ import VFS
     }
 
     /// A new app on the same files.
-    func restart(connections: Set<ConnectionID>? = []) async throws {
+    func restart(
+        connections: Set<ConnectionID>? = [], connected: Set<ConnectionID> = [],
+        asked: Recorder<FileSystemID>? = nil
+    ) async throws {
         prepared = PreparedTransfersModel(
             transfers: transfers, store: TransferListStore(directory: folder),
-            fileSystem: { [files] in $0 == .local ? files : nil }, savedConnections: { connections })
+            fileSystem: { [files] in
+                asked?.append($0)
+                return $0 == .local ? files : nil
+            }, savedConnections: { connections },
+            isConnected: { $0.connectionID.map(connected.contains) ?? true })
         prepared.isOneVolume = { _, _ in true }
         await prepared.saved()
     }
@@ -170,7 +177,7 @@ struct Unit_App_PreparedTransfers {
     @Test func whatCannotStartStaysWithItsReason() async throws {
         try await withJourney { journey in
             let (known, deleted) = (ConnectionID(), ConnectionID())
-            try await journey.restart(connections: [known])
+            try await journey.restart(connections: [known], connected: [known])
             let prepared = journey.prepared
             let gone = try entry(.copy, "gone", to: "right")
             let noConnection = try entry(.copy, "a", to: "w", in: .connection(deleted))
@@ -200,13 +207,69 @@ struct Unit_App_PreparedTransfers {
         }
     }
 
-    /// Without the list of connections nobody can say that one was deleted. The engine finds out.
-    @Test func anUnknownListOfConnectionsHoldsNothingBack() async throws {
+    /// Nobody asks the engine about a folder on it either, because the engine would connect for that.
+    @Test(arguments: [true, false])
+    func aServerHasToBeConnected(isSaved: Bool) async throws {
         try await withJourney { journey in
-            try await journey.restart(connections: nil)
-            journey.prepared.add(.copy, [try location("left", "a")], to: try location("w", in: .connection(UUID())))
+            let server = ConnectionID()
+            let asked = Recorder<FileSystemID>()
+            func restart(connected: Set<ConnectionID>) async throws {
+                try await journey.restart(
+                    connections: isSaved ? [server] : nil, connected: connected, asked: asked)
+            }
+            try await restart(connected: [])
+            let there = try entry(.copy, "a", to: "w", in: .connection(server))
+            let back = PreparedTransfer(
+                operation: .copy, source: try location("x", in: .connection(server)),
+                destination: try location("right"))
+            for entry in [there, back] { journey.prepared.add(entry.operation, [entry.source], to: entry.destination) }
+            try await journey.go()
+            #expect(journey.prepared.reasons == [there: .notConnected, back: .notConnected])
+            #expect(!asked.values.contains(.connection(server)))
+
+            // They are still there in the next run of the app.
+            await journey.prepared.saved()
+            try await restart(connected: [server])
+            try await journey.go(nil, nil)
+            #expect(journey.prepared.entries.isEmpty)
+        }
+    }
+
+    /// One that was opened without being saved is no deleted one.
+    @Test func aConnectionThatIsNotSavedCounts() async throws {
+        try await withJourney { journey in
+            let server = ConnectionID()
+            try await journey.restart(connections: [], connected: [server])
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("w", in: .connection(server)))
             try await journey.go(nil)
             #expect(journey.prepared.entries.isEmpty)
+        }
+    }
+
+    @Test func aMoveToOrFromAServerStaysAndOneInsideItStarts() async throws {
+        try await withJourney { journey in
+            let (one, two) = (ConnectionID(), ConnectionID())
+            try await journey.restart(connections: [one, two], connected: [one, two])
+            let asked = Recorder<[VFSPath]>()
+            journey.prepared.isOneVolume = { items, _ in
+                asked.append(items)
+                return true
+            }
+            func move(_ from: FileSystemID, _ to: FileSystemID) throws -> PreparedTransfer {
+                PreparedTransfer(
+                    operation: .move, source: try location("left", "a", in: from),
+                    destination: try location("w", in: to))
+            }
+            let (first, second) = (FileSystemID.connection(one), FileSystemID.connection(two))
+            let refused = [try move(.local, first), try move(first, .local), try move(first, second)]
+            for entry in refused { journey.prepared.add([entry]) }
+            try await journey.go()
+            #expect(journey.prepared.reasons == Dictionary(uniqueKeysWithValues: refused.map { ($0, .needsOneVolume) }))
+            journey.prepared.remove(Set(refused))
+
+            journey.prepared.add([try move(second, second)])
+            try await journey.go(nil)
+            #expect(journey.prepared.entries.isEmpty && asked.values.isEmpty)
         }
     }
 
@@ -589,12 +652,14 @@ struct Unit_App_PreparedTransfers {
         }
     }
 
-    @Test func aFolderOnAServerIsNotAvailableYet() async throws {
+    @Test func aFolderOnAServerCanBePrepared() async throws {
         try await withJourney { journey in
             let window = try await window(journey)
             window.panes.first.currentTab.selection = Selection(names: [name("a")])
-            window.panes.second.currentTab.navigate(to: try location("w", in: .connection(UUID())))
-            #expect(window.state(of: .prepareCopyToOtherPane) == .disabled(.notAvailableYet))
+            let server = FileSystemID.connection(UUID())
+            window.panes.second.currentTab.navigate(to: try location("w", in: server))
+            window.perform(.prepareCopyToOtherPane)
+            #expect(journey.prepared.entries == [try entry(.copy, "a", to: "w", in: server)])
         }
     }
 

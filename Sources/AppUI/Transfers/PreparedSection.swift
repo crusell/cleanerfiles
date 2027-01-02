@@ -30,7 +30,8 @@ struct PreparedSection: View {
                     ForEach(groups) { group in
                         Section {
                             ForEach(group.entries, id: \.self) { entry in
-                                PreparedRow(entry: entry, reason: prepared.reasons[entry])
+                                PreparedRow(
+                                    entry: entry, server: server(of: entry.source), reason: prepared.reasons[entry])
                             }
                         } header: {
                             title(of: group)
@@ -91,7 +92,7 @@ struct PreparedSection: View {
             }
             .labelsHidden()
             .fixedSize()
-            Text(Self.destination(of: group.id)).truncationMode(.middle)
+            Text(Self.destination(of: group.id, server: server(of: group.id.destination))).truncationMode(.middle)
             Spacer(minLength: 0)
             Button(String(localized: "prepared.changeDestination", bundle: .module)) { changing = group.id }
         }
@@ -111,8 +112,19 @@ struct PreparedSection: View {
 
     static func count(_ count: Int) -> String { String(localized: "prepared.count \(count)", bundle: .module) }
 
-    static func destination(of group: Group.ID) -> String {
-        String(localized: "prepared.to \(VisibleName.isolated(group.destination.path.typed))", bundle: .module)
+    static func destination(of group: Group.ID, server: String?) -> String {
+        String(localized: "prepared.to \(place(group.destination.path, server: server))", bundle: .module)
+    }
+
+    /// nil for a folder on this Mac, and for a connection that was deleted.
+    private func server(of location: Location) -> String? {
+        location.fileSystem.connectionID.flatMap { window?.remote?.connection($0)?.name }
+    }
+
+    static func place(_ path: VFSPath, server: String?) -> String {
+        let path = VisibleName.isolated(path.typed)
+        guard let server else { return path }
+        return String(localized: "prepared.place \(path) \(VisibleName.isolated(server))", bundle: .module)
     }
 
     static func title(of operation: PreparedTransfer.Operation) -> String {
@@ -137,6 +149,7 @@ struct PreparedSection: View {
         case .sourceIsMissing: String(localized: "prepared.reason.source", bundle: .module)
         case .destinationIsMissing: String(localized: "prepared.reason.destination", bundle: .module)
         case .connectionWasDeleted: String(localized: "prepared.reason.connection", bundle: .module)
+        case .notConnected: CommandState.DisabledReason.notConnected.text
         case .needsOneVolume: String(localized: "fileCommand.move.title", bundle: .module)
         case .nameIsTaken: String(localized: "prepared.reason.name", bundle: .module)
         case .waitsForAnother: String(localized: "prepared.reason.waits", bundle: .module)
@@ -148,12 +161,14 @@ struct PreparedSection: View {
 
 private struct PreparedRow: View {
     let entry: PreparedTransfer
+    /// Where the item is, if not on this Mac.
+    let server: String?
     let reason: PreparedTransfersModel.Reason?
 
     var body: some View {
         HStack(spacing: 8) {
             Text(VisibleName.isolated(entry.source.path.name)).truncationMode(.middle)
-            Text(VisibleName.isolated((entry.source.path.parent ?? .root).typed)).foregroundStyle(.secondary)
+            Text(PreparedSection.place(entry.source.path.parent ?? .root, server: server)).foregroundStyle(.secondary)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
             if let reason {

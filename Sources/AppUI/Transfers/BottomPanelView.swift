@@ -41,8 +41,27 @@ import VFS
     }
 }
 
-/// The Transfers tab of the bottom panel. The terminal tab, and with it the tab control, is M7-T06.
+/// The bottom panel with its tabs. The tab control is there only where a terminal can be.
 struct BottomPanelView: View {
+    let model: TransfersPanelModel
+    /// Goes on showing while the panel slides away.
+    @State private var tab = BottomPanelState.Tab.transfers
+
+    var body: some View {
+        let showsTerminal = tab == .terminal
+        ZStack {
+            // Always there, so that the table keeps its expanded rows and its selection.
+            TransfersPanel(model: model)
+                .opacity(showsTerminal ? 0 : 1)
+                .disabled(showsTerminal)
+                .accessibilityHidden(showsTerminal)
+            if showsTerminal { TerminalPanel(window: model.window.model) }
+        }
+        .onChange(of: model.window.model.bottomPanel.tab, initial: true) { if let new = $1 { tab = new } }
+    }
+}
+
+private struct TransfersPanel: View {
     let model: TransfersPanelModel
 
     var body: some View {
@@ -70,7 +89,11 @@ struct TransfersHeader: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("transfers.title", bundle: .module).font(.headline)
+            if model.window.model.terminals == nil {
+                Text("transfers.title", bundle: .module).font(.headline)
+            } else {
+                PanelTabs(window: model.window.model)
+            }
             Picker(selection: $model.filter) {
                 ForEach(TransferFilter.allCases, id: \.self) { filter in
                     Text(Self.title(of: filter, count: model.transfers.count(filter))).tag(filter)
@@ -280,13 +303,20 @@ struct TransfersBannerView: View {
 
 struct TransfersEmptyState: View {
     static var title: String { String(localized: "transfers.empty.title", bundle: .module) }
-    static var text: String { String(localized: "transfers.empty.text", bundle: .module) }
+    static func text(_ shortcuts: KeyBindingTable) -> String {
+        guard let keys = shortcuts.chords(for: .copyToOtherPane).first?.symbols else {
+            return String(localized: "transfers.empty.text", bundle: .module)
+        }
+        return String(localized: "transfers.empty.textWithKeys \(keys)", bundle: .module)
+    }
+
+    let shortcuts: KeyBindingTable
 
     var body: some View {
         ContentUnavailableView {
             Label(Self.title, systemImage: "arrow.up.arrow.down")
         } description: {
-            Text(Self.text)
+            Text(Self.text(shortcuts))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -295,13 +325,19 @@ struct TransfersEmptyState: View {
 private struct TransfersContent: View {
     let model: TransfersPanelModel
 
+    private var hasFocus: Bool {
+        let window = model.window.model
+        return window.bottomPanelHasFocus && window.bottomPanel.tab != .terminal
+    }
+
     var body: some View {
         ZStack {
             // Always there, so that it keeps its expanded rows and its selection.
-            TransfersTable(model: model, filter: model.filter, hasFocus: model.window.model.bottomPanelHasFocus)
+            TransfersTable(model: model, filter: model.filter, hasFocus: hasFocus)
             // Nothing before the queue has been read.
             if model.transfers.hasLoaded, model.transfers.count(.all) == 0 {
-                TransfersEmptyState().background(Color(nsColor: .controlBackgroundColor))
+                TransfersEmptyState(shortcuts: model.window.model.settings.shortcuts)
+                    .background(Color(nsColor: .controlBackgroundColor))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
