@@ -136,7 +136,7 @@ private func harness(
     on server: TestServer, adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
 ) throws -> SSHPoolHarness {
     let parts = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
-    let links = SFTPLinks { spec, settings in
+    let links = SFTPLinks { spec, settings, _ in
         SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
     }
     let registry = BackendRegistry()

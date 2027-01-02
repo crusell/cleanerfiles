@@ -58,6 +58,10 @@ public struct ConnectionImportChoice: Identifiable, Sendable {
     public static func sshHosts(from coordinator: PromptCoordinator) async throws(Failure) -> ConnectionImportChoice {
         guard let aliases = await coordinator.sshConfigHosts() else { throw .hostsUnavailable }
         guard !aliases.isEmpty else { throw .noHosts }
-        return ConnectionImportChoice(ConnectionImport(sshAliases: aliases))
+        var imported = ConnectionImport(sshAliases: aliases)
+        for index in imported.connections.indices {
+            imported.connections[index].maxTransferSessions = await coordinator.settings.transferSessions
+        }
+        return ConnectionImportChoice(imported)
     }
 }

@@ -120,20 +120,22 @@ import VFS
 
     /// The only way of a command to the engine. The transfer panel says more about why it does not take a job.
     ///
+    /// Without `policy` the setting decides what happens when a file exists.
+    ///
     /// A failure has already been shown, unless there is no engine. After some of them the engine has the job all the same.
     /// `onEnd` is called once for a job that the engine has taken: as it is at the end, or with nil when nobody
     /// knows how it ended.
     @discardableResult func submit(
-        _ operation: JobSpec.Operation, _ policy: ConflictPolicy = .ask, origin: JobSpec.Origin = .user,
+        _ operation: JobSpec.Operation, _ policy: ConflictPolicy? = nil, origin: JobSpec.Origin = .user,
         for failure: FileCommandFailure, change: UUID? = nil, destinationIsHeld: Bool? = nil,
         onEnd: (@MainActor (Job?) -> Void)? = nil
     ) -> Task<Result<JobID, VFSError>, Never> {
         let id = window?.id
+        let spec = (window?.settings ?? SettingsModel()).spec(
+            operation, policy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
         return Task {
             guard let transfers else { return .failure(.unsupported(operation: "submit")) }
             do {
-                let spec = JobSpec(
-                    operation: operation, conflictPolicy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
                 let job = try await transfers.submit(spec, from: id)
                 followed[job] = Followed(operation: operation, failure: failure, change: change, onEnd: onEnd)
                 queueChanged(.jobs([job]))

@@ -3731,6 +3731,97 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Space" } }
       }
     },
+    "knownHosts.confirm %lld" : {
+      "comment" : "Question before the keys of the selected hosts are forgotten. The argument is their number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Forget the key of this host?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Forget the keys of %lld hosts?" } }
+            }
+          }
+        }
+      }
+    },
+    "knownHosts.confirm.text" : {
+      "comment" : "Question before the keys of hosts are forgotten.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles asks about the host key again the next time you connect." } }
+      }
+    },
+    "knownHosts.done" : {
+      "comment" : "Button that closes the Known Hosts sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }
+      }
+    },
+    "knownHosts.empty" : {
+      "comment" : "The Known Hosts sheet without hosts.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Known Hosts" } }
+      }
+    },
+    "knownHosts.empty.hint" : {
+      "comment" : "The Known Hosts sheet without hosts.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A server appears here when you choose Trust and Connect." } }
+      }
+    },
+    "knownHosts.failed" : {
+      "comment" : "In the Known Hosts sheet, when the background service does not answer or cannot write the file.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The list could not be read or changed." } }
+      }
+    },
+    "knownHosts.fingerprint" : {
+      "comment" : "Column of the Known Hosts sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fingerprint" } }
+      }
+    },
+    "knownHosts.forget" : {
+      "comment" : "Button of the Known Hosts sheet and of its question.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forget" } }
+      }
+    },
+    "knownHosts.host" : {
+      "comment" : "Column of the Known Hosts sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Host" } }
+      }
+    },
+    "knownHosts.keyType" : {
+      "comment" : "Column of the Known Hosts sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Key Type" } }
+      }
+    },
+    "knownHosts.title" : {
+      "comment" : "Title of a sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Known Hosts" } }
+      }
+    },
+    "knownHosts.trusted" : {
+      "comment" : "Column of the Known Hosts sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date Trusted" } }
+      }
+    },
     "lists.cancel" : {
       "comment" : "Button of the sheets for saved transfer lists",
       "extractionState" : "manual",
@@ -4632,6 +4723,356 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Items with the tag “%@”" } }
+      }
+    },
+    "settings.cacheSize" : {
+      "comment" : "Setting with a pop-up button of sizes: copies of files on servers that are kept for previews.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Space for previews of files on servers" } }
+      }
+    },
+    "settings.completed" : {
+      "comment" : "Setting with a pop-up button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove completed transfers" } }
+      }
+    },
+    "settings.completed.afterOneHour" : {
+      "comment" : "Value of Remove completed transfers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "After one hour" } }
+      }
+    },
+    "settings.completed.keep" : {
+      "comment" : "Value of Remove completed transfers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Manually" } }
+      }
+    },
+    "settings.completed.onQuit" : {
+      "comment" : "Value of Remove completed transfers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "When CleanerFiles quits" } }
+      }
+    },
+    "settings.density" : {
+      "comment" : "Setting: how tightly the rows of a list are packed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Density" } }
+      }
+    },
+    "settings.emphasis" : {
+      "comment" : "Setting with a pop-up button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Emphasise the active pane" } }
+      }
+    },
+    "settings.emphasis.standard" : {
+      "comment" : "Value of Emphasise the active pane.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Standard" } }
+      }
+    },
+    "settings.emphasis.strong" : {
+      "comment" : "Value of Emphasise the active pane: with a coloured line.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Strong" } }
+      }
+    },
+    "settings.foldersFirst" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show folders first" } }
+      }
+    },
+    "settings.idle" : {
+      "comment" : "Setting with a pop-up button of times.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect when idle for" } }
+      }
+    },
+    "settings.keepAlive" : {
+      "comment" : "Setting with a pop-up button of times.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep-alive interval" } }
+      }
+    },
+    "settings.knownHosts" : {
+      "comment" : "Line in Settings with a button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Trusted host keys" } }
+      }
+    },
+    "settings.knownHosts.manage" : {
+      "comment" : "Button in Settings that opens a sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Manage Known Hosts…" } }
+      }
+    },
+    "settings.listTextSize" : {
+      "comment" : "Setting with a pop-up button of sizes in points.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Text size" } }
+      }
+    },
+    "settings.never" : {
+      "comment" : "Value of a setting.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Never" } }
+      }
+    },
+    "settings.newWindows" : {
+      "comment" : "Setting with a pop-up button: what the app opens when it is launched.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New windows open with" } }
+      }
+    },
+    "settings.newWindows.homeFolders" : {
+      "comment" : "Value of New windows open with.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Two home folders" } }
+      }
+    },
+    "settings.newWindows.lastSession" : {
+      "comment" : "Value of New windows open with.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Windows of the last session" } }
+      }
+    },
+    "settings.points %lld" : {
+      "comment" : "A text size in points.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%lld pt" } }
+      }
+    },
+    "settings.preservesModified" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preserve modification dates" } }
+      }
+    },
+    "settings.preservesPermissions" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preserve permissions" } }
+      }
+    },
+    "settings.previewLimit" : {
+      "comment" : "Setting with a pop-up button of sizes, for files on servers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Preview files on servers up to" } }
+      }
+    },
+    "settings.quarantines" : {
+      "comment" : "Setting with a switch: macOS checks files from servers when they are first opened.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quarantine downloaded files" } }
+      }
+    },
+    "settings.quarantines.detail" : {
+      "comment" : "Below the switch Quarantine downloaded files.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "macOS then checks a downloaded app before it opens for the first time." } }
+      }
+    },
+    "settings.reconnect" : {
+      "comment" : "Setting with a pop-up button of numbers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Attempts to reconnect" } }
+      }
+    },
+    "settings.resumes" : {
+      "comment" : "Setting with a switch, for transfers that ended with the app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume interrupted transfers automatically" } }
+      }
+    },
+    "settings.runningItems" : {
+      "comment" : "Setting with a pop-up button of numbers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Files transferred at the same time" } }
+      }
+    },
+    "settings.showsHiddenFiles" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show hidden files" } }
+      }
+    },
+    "settings.showsParentFolderRow" : {
+      "comment" : "Setting with a switch: the row .. at the top of a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show parent folder row" } }
+      }
+    },
+    "settings.showsTabBar" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Always show tab bar" } }
+      }
+    },
+    "settings.speedLimit" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Limit speed" } }
+      }
+    },
+    "settings.speedLimit.unit" : {
+      "comment" : "After the field for the speed limit: kilobytes per second.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "KB/s" } }
+      }
+    },
+    "settings.speedLimit.value" : {
+      "comment" : "Label of the field for the speed limit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "At most" } }
+      }
+    },
+    "settings.springLoading" : {
+      "comment" : "Setting with a pop-up button of times: a folder opens while files are dragged over it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folders open under a drag after" } }
+      }
+    },
+    "settings.springLoading.off" : {
+      "comment" : "Value of Folders open under a drag after.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Never" } }
+      }
+    },
+    "settings.tab.appearance" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Appearance" } }
+      }
+    },
+    "settings.tab.connections" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections" } }
+      }
+    },
+    "settings.tab.general" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "General" } }
+      }
+    },
+    "settings.tab.panes" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Panes" } }
+      }
+    },
+    "settings.tab.transfers" : {
+      "comment" : "Tab of the Settings window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfers" } }
+      }
+    },
+    "settings.transferSessions" : {
+      "comment" : "Setting with a pop-up button of numbers. Each connection has its own value later.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Files at the same time on a new connection" } }
+      }
+    },
+    "settings.unknownHosts" : {
+      "comment" : "Line in Settings that cannot be changed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unknown host keys" } }
+      }
+    },
+    "settings.unknownHosts.ask" : {
+      "comment" : "Value of Unknown host keys.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Always ask" } }
+      }
+    },
+    "settings.verifiesUploads" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Verify after upload" } }
+      }
+    },
+    "settings.verifiesUploads.detail" : {
+      "comment" : "Below the switch Verify after upload.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Compares checksums where the server has them. The size is always compared." } }
+      }
+    },
+    "settings.viewMode" : {
+      "comment" : "Setting with a pop-up button: icons, list or columns.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "View of new tabs" } }
+      }
+    },
+    "settings.warnsBeforeUnencrypted" : {
+      "comment" : "Setting with a switch.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warn before a password goes unencrypted" } }
+      }
+    },
+    "settings.warnsBeforeUnencrypted.detail" : {
+      "comment" : "Below the switch Warn before a password goes unencrypted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Anyone on the network can read a password that is sent over plain FTP." } }
+      }
+    },
+    "settings.whenFileExists" : {
+      "comment" : "Setting with a pop-up button, for copies and moves.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "When a file exists" } }
       }
     },
     "sidebar.addFolder %@" : {

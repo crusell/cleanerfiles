@@ -34,6 +34,12 @@ final class WindowStore {
         return windows.sorted { order.firstIndex(of: $0) ?? -1 < order.firstIndex(of: $1) ?? -1 }
     }
 
+    /// The user does not want the windows of the last session.
+    func removeAll() {
+        for id in storedWindows() { defaults.removeObject(forKey: Self.key(id)) }
+        order = []
+    }
+
     func snapshot(of id: WindowID) -> WindowSnapshot? {
         defaults.data(forKey: Self.key(id)).flatMap(WindowSnapshot.init)
     }

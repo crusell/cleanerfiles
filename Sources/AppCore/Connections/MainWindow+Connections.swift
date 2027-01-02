@@ -45,7 +45,7 @@ extension MainWindow {
             case .activePane: show(location, in: panes.active)
             case .otherPane: show(location, in: panes.other)
             case .newTab:
-                let tab = TabModel(location: location)
+                let tab = model.settings.newTab(at: location)
                 tab.shownVisit = tab.visit
                 active.addTab(tab)
                 model.onFocusFileView?()

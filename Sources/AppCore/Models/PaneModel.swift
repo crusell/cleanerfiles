@@ -23,7 +23,8 @@ public final class PaneModel {
 
     /// Appends `tab` and selects it. It shows hidden files if the other tabs of the window do.
     public func addTab(_ tab: TabModel) {
-        tab.listing.arrangement.showsHiddenFiles = currentTab.listing.arrangement.showsHiddenFiles
+        let showsHiddenFiles = currentTab.listing.arrangement.showsHiddenFiles
+        for listing in tab.listings { listing.arrangement.showsHiddenFiles = showsHiddenFiles }
         tabs.append(tab)
         currentTab = tab
     }

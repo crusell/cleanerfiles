@@ -55,6 +55,7 @@ import VFS
         test.cancel()
         retireEditor()
         new = ConnectionSpec(protocol: `protocol`, host: "")
+        new?.maxTransferSessions = coordinator.settings.transferSessions
         selection = []
         list.selection = []
         update()

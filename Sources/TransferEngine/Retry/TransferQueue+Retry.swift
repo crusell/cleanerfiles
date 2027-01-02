@@ -9,17 +9,20 @@ extension TransferQueue {
     // MARK: What an error means
 
     /// What becomes of an item whose performer has returned, or has thrown `error`. `isConnected` is for all the file
-    /// systems of the item. `isPerformed` is false if there was no session for it.
+    /// systems of the item. `isPerformed` is false if there was no session for it. `isFromArchive`: the source is a
+    /// member of an archive.
     ///
     /// `isAttempt`: it has used one of its attempts, and fails if that was the last one.
     static func outcome(
         of error: (any Error)?, stop: RunControl.Stop?, phase: ItemWork.Phase, isExpanded: Bool,
-        isConnected: Bool, isPerformed: Bool = true
+        isConnected: Bool, isPerformed: Bool = true, isFromArchive: Bool = false
     ) -> (state: JobItem.State, error: VFSError?, isAttempt: Bool) {
         guard let error else { return (phase == .start && isExpanded ? .awaitingChildren : .done, nil, false) }
         // Before the error, because each backend reports a cancelled task in its own way, some as a lost connection.
         if stop != nil { return (unperformed(phase), nil, false) }
         let known = VFSError(recording: error)
+        // The user has just given the wrong password of the archive three times, and would be asked again.
+        if isFromArchive, isConnected, case .authenticationFailed = known { return (.failed, known, false) }
         guard known.canMeanLostConnection else { return (.failed, known, false) }
         // While the connection is reported as connected nobody will say that it is there again, so an error of the
         // connection must not wait for that.

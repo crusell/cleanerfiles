@@ -38,6 +38,9 @@ public struct CleanerApp: App {
         .restorationBehavior(.disabled)
         // It has its item in the Server menu.
         .commandsRemoved()
+
+        // `AppCommands` has its item.
+        Settings { SettingsWindow(windows: delegate.windows) }
     }
 }
 
@@ -45,7 +48,9 @@ public struct CleanerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The engine and the windows need each other, so each gets the other when it is first asked for. Nothing is launched
     /// before `start`.
+    let settings = SettingsModel(.standard)
     private(set) lazy var engine: AppEngine = AppEngine(
+        settings: settings,
         listings: { [weak self] in self?.windows.openListings ?? [] },
         directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) }, editing: .workspace)
     private(set) lazy var windows: MainWindows = MainWindows(
@@ -53,9 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services: .system.reaching { [engine] in engine.fileSystem(of: $0) },
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
-        defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,
-        coordinator: engine.coordinator, previews: engine.previews, remoteEdits: engine.remoteEdits,
-        pasteboard: pasteboard, staging: .system
+        defaults: .standard, settings: settings, transfers: engine.transfers, prompts: engine.prompts,
+        conflicts: engine.conflicts, coordinator: engine.coordinator, previews: engine.previews,
+        remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())

@@ -22,19 +22,25 @@ import VFS
     /// nil for a test that reaches no folder of a connection.
     private nonisolated let fileSystems: (@Sendable (ConnectionID) -> any FileSystem)?
     private var reading: Task<Void, Never>?
+    private let settings: SettingsModel
+    /// Those that the engine has, or gets with the next `hello`.
+    private var sentSettings: EngineSettings
+    private var sendingSettings: Task<Void, Never>?
 
     /// Launches nothing until `start`. `listings` gives the listing of every folder that is open now, with its file
     /// system, and `directoriesChanged` gets the folders that a job has changed.
     public convenience init(
+        settings: SettingsModel,
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
         directoriesChanged: @escaping ([Location]) -> Void, editing: RemoteEditSystem
     ) {
         let coordinator = PromptCoordinator(
             prompts: PromptQueue(), connections: ConnectionStates(), credentials: CredentialStore())
-        let client = EngineClient(hello: .ofApp, handler: coordinator)
+        let client = EngineClient(hello: .ofApp(settings.engine), handler: coordinator)
         self.init(
             jobs: JobEngine(client), updates: client.updates, coordinator: coordinator, listings: listings,
-            directoriesChanged: directoriesChanged, fileSystems: Self.fileSystems(of: client), editing: editing)
+            directoriesChanged: directoriesChanged, fileSystems: Self.fileSystems(of: client), editing: editing,
+            settings: settings)
     }
 
     /// For tests. The coordinator is the one that answers the engine behind `jobs`.
@@ -42,8 +48,11 @@ import VFS
         jobs: JobEngine, updates: AsyncStream<EngineUpdate>, coordinator: PromptCoordinator,
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
         directoriesChanged: @escaping ([Location]) -> Void,
-        fileSystems: (@Sendable (ConnectionID) -> any FileSystem)? = nil, editing: RemoteEditSystem? = nil
+        fileSystems: (@Sendable (ConnectionID) -> any FileSystem)? = nil, editing: RemoteEditSystem? = nil,
+        settings: SettingsModel = SettingsModel()
     ) {
+        self.settings = settings
+        sentSettings = settings.engine
         self.fileSystems = fileSystems
         self.jobs = jobs
         self.updates = updates
@@ -54,7 +63,7 @@ import VFS
         coordinator.allowRelaunch = jobs.allowRelaunch
         prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
-        previews = QuickLookCache(engine: jobs, connections: coordinator.connections)
+        previews = QuickLookCache(engine: jobs, connections: coordinator.connections, settings: settings)
         if let editing, let fileSystems {
             remoteEdits = RemoteEditRegistry(
                 engine: jobs, transfers: transfers, connections: coordinator.connections, system: editing,
@@ -100,6 +109,28 @@ import VFS
             await transfers.load()
             await remoteEdits?.restore()
         }
+        followSettings()
+    }
+
+    private func followSettings() {
+        sendSettings()
+        track(for: self) {
+            _ = settings.engine
+        } onChange: { engine in
+            Task { [weak engine] in engine?.followSettings() }
+        }
+    }
+
+    /// One request at a time, so that the last one has the last change. A failure needs no second try: `EngineClient`
+    /// has kept the settings for the `hello` of its next session.
+    private func sendSettings() {
+        guard sendingSettings == nil, settings.engine != sentSettings else { return }
+        sentSettings = settings.engine
+        sendingSettings = Task { [weak self, jobs, sentSettings] in
+            _ = try? await jobs.send(.updateSettings(sentSettings))
+            self?.sendingSettings = nil
+            self?.sendSettings()
+        }
     }
 
     /// Once per launch: notes the version of the stored items and deletes those of connections that no longer exist
@@ -124,9 +155,9 @@ extension Hello {
             .appending(path: supportDirectory.lastPathComponent)
     }
 
-    fileprivate static var ofApp: Hello {
-        return Hello(
+    fileprivate static func ofApp(_ settings: EngineSettings) -> Hello {
+        Hello(
             sshAuthSock: ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], supportDirectory: supportDirectory.path,
-            cacheDirectory: cacheDirectory.path, settings: EngineSettings())
+            cacheDirectory: cacheDirectory.path, settings: settings)
     }
 }

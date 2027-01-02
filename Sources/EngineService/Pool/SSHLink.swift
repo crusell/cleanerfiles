@@ -17,13 +17,17 @@ final class SSHLink: BackendLink {
     }
 
     /// With the peer check of this build.
-    @Sendable static func transport(_ spec: ConnectionSpec, _ settings: SSHTransportSettings) -> SSHProcessTransport {
+    @Sendable static func transport(
+        _ spec: ConnectionSpec, _ settings: SSHTransportSettings, keepAlive: Duration
+    ) -> SSHProcessTransport {
         #if CFM_ADHOC_PEERS
             // An ad hoc signature has no team that `cfm-askpass` could be checked against (security.md section 13.1).
-            SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+            let peerCheck = AskpassPeerCheck.none
         #else
-            SSHProcessTransport(settings: settings, connection: spec.id)
+            let peerCheck = AskpassPeerCheck.sameTeam
         #endif
+        return SSHProcessTransport(
+            settings: settings, connection: spec.id, peerCheck: peerCheck, keepAliveInterval: keepAlive)
     }
 
     func connect(prompts: ConnectionPrompts) async throws {

@@ -11,10 +11,10 @@ final class SFTPLinks: Sendable {
     private let gaps = Mutex<[ConnectionID: SFTPGapRecord]>([:])
     /// Also beyond a disconnect, so that the next connection logs in once.
     private let noSFTP = NoSFTPMemory()
-    private let makeTransport: @Sendable (ConnectionSpec, SSHTransportSettings) -> SSHProcessTransport
+    private let makeTransport: @Sendable (ConnectionSpec, SSHTransportSettings, Duration) -> SSHProcessTransport
 
     init(
-        makeTransport: @escaping @Sendable (ConnectionSpec, SSHTransportSettings) -> SSHProcessTransport =
+        makeTransport: @escaping @Sendable (ConnectionSpec, SSHTransportSettings, Duration) -> SSHProcessTransport =
             SSHLink.transport
     ) {
         self.makeTransport = makeTransport
@@ -33,7 +33,8 @@ final class SFTPLinks: Sendable {
             return record
         }
         return SFTPLink(
-            spec: spec, options: options, transport: makeTransport(spec, settings), gaps: gaps, memory: noSFTP)
+            spec: spec, options: options, transport: makeTransport(spec, settings, context.keepAlive), gaps: gaps,
+            memory: noSFTP)
     }
 
     /// A `BackendFactory` for a connection of type SCP. Each session probes the server (protocols.md section 5.2).
@@ -41,7 +42,7 @@ final class SFTPLinks: Sendable {
         guard let settings = context.ssh else { throw VFSError.unsupported(operation: "connect") }
         guard case .scp = spec.options else { throw VFSError.nameInvalid(ConnectionField.options.rawValue) }
         let id = spec.id
-        return SSHLink(spec: spec, transport: makeTransport(spec, settings)) { provider in
+        return SSHLink(spec: spec, transport: makeTransport(spec, settings, context.keepAlive)) { provider in
             BackendSession(fileSystem: try await SCPFileSystem.open(id: .connection(id), on: provider), close: {})
         }
     }

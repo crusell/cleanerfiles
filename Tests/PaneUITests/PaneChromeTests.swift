@@ -422,6 +422,20 @@ struct Unit_App_PaneChrome {
         #expect(!bar.controller.showsActiveRule)
     }
 
+    @Test("The setting shows the accent rule without Increase Contrast, and the bar is drawn again at once")
+    func emphasis() async {
+        let bar = Bar()
+        defer { bar.window.close() }
+        bar.controller.increasesContrast = { false }
+        #expect(!bar.controller.showsActiveRule && !bar.controller.drewActiveRule)
+        bar.model.settings.emphasisesActivePane = true
+        await updated()
+        #expect(bar.controller.showsActiveRule && bar.controller.drewActiveRule)
+        bar.model.activePane = .second
+        await updated()
+        #expect(!bar.controller.showsActiveRule && !bar.controller.drewActiveRule)
+    }
+
     // MARK: Go to Folder
 
     @Test("Go to Folder replaces the breadcrumb with the selected path, in the active pane")

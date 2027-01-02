@@ -49,7 +49,7 @@ extension WindowModel {
         case .moveFocusRowDown: moveFocusRow(.down)
         case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
         case .switchPane: switchPane()
-        case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
+        case .newTab: pane(activePane).addTab(settings.newTab(at: tab.location))
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
         case .closeWindow: onCloseRequest?()
         case .setViewMode(let mode): tab.viewMode = mode
@@ -178,7 +178,7 @@ extension WindowModel {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts, .bigger, .smaller, .connections, .openContextMenu:
+            .keyboardShortcuts, .bigger, .smaller, .connections, .settings, .openContextMenu:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(

@@ -455,7 +455,7 @@ struct Unit_App_Commands {
             "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
             "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
             "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
-            "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…",
+            "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…", "Settings…",
             "Open context menu for the selection",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {

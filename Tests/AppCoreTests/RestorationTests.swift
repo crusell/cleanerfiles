@@ -111,7 +111,7 @@ final class Unit_App_Restoration {
         #expect(again.bottomPanel == BottomPanelState())
     }
 
-    @Test("Everything of a tab comes back but the filter")
+    @Test("Everything of a tab comes back but the filter, and folders first, which is a setting")
     func tab() throws {
         let window = model(try location("a"), try location("c"))
         let tab = window.panes.first.currentTab
@@ -138,8 +138,9 @@ final class Unit_App_Restoration {
         #expect(again.scrollAnchor == raw)
         #expect(again.sort == tab.sort)
         #expect(again.listing.arrangement.sort == tab.sort)
-        #expect(!again.foldersFirst)
-        #expect(!again.listing.arrangement.foldersFirst)
+        // This one is a setting for every tab, which is on here.
+        #expect(again.foldersFirst)
+        #expect(again.listing.arrangement.foldersFirst)
         #expect(again.columns == tab.columns)
         #expect(again.filter == nil)
         #expect(again.history == tab.history)

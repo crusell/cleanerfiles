@@ -9,7 +9,7 @@ Plain FTP, and WebDAV with a URL that begins with `http://`, send your password 
 - **Cancel** does not connect. **Return** and **Esc** choose it.
 - **Connect Anyway** goes on with the login.
 
-For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, or the URL or endpoint, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about.
+For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, or the URL or endpoint, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about. You can turn this warning off in **CleanerFiles › Settings…**.
 
 ## Passwords and key passphrases
 
@@ -40,6 +40,8 @@ The first time you connect, the sheet shows the server's address, the type of th
 - **Trust and Connect** saves the key and connects. If the key changes later, you are warned.
 - **Connect Once** connects without saving the key, so you are asked again next time.
 - **Cancel** does not connect.
+
+To see the keys that you trust, or to forget one, choose **Manage Known Hosts…** in **CleanerFiles › Settings…**.
 
 The buttons of these sheets are dimmed for a moment when the sheet appears, so that a key you were already pressing does not answer it.
 

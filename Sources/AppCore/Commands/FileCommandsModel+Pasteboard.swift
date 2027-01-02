@@ -145,7 +145,7 @@ extension FileCommandsModel {
             job = submit(.move(sources: refs, destinationDirectory: folder), origin: origin, for: .move)
         case .success(.copy):
             job = submit(
-                .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : .ask,
+                .copy(sources: refs, destinationDirectory: folder), placement.isAlreadyThere ? .keepBoth : nil,
                 origin: origin, for: .copy)
         case .success(.link):
             do {
@@ -218,8 +218,9 @@ extension FileCommandsModel {
                 show(.move, TransferQueueModel.vfsError(error))
                 return await staging.notSubmitted(staged)
             }
+            // Asks whatever the setting says: a skipped file would stay in the staging folder, where nobody sees it.
             let job = await submit(
-                .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder),
+                .move(sources: items.map { SourceRef(location: $0) }, destinationDirectory: folder), .ask,
                 origin: .dragAndDrop, for: .move,
                 onEnd: { _ in
                     // Keeps this model until the job ends, also when the window closes, so that the folder is removed.

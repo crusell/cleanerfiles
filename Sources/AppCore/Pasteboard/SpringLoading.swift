@@ -4,6 +4,7 @@ import VFS
 ///
 /// It never receives promised files: macOS allows that only while a drop is performed (ui.md section 4.3).
 @MainActor package final class SpringLoading {
+    /// The default of the setting.
     package static let delay = Duration.milliseconds(600)
 
     /// A tab that spring-loading has navigated.
@@ -17,11 +18,13 @@ import VFS
     }
 
     private let clock: any Clock<Duration>
+    private let settings: SettingsModel
     private var target: AnyHashable?
     private var waiting: Task<Void, Never>?
     private var trips: [Trip] = []
 
-    package init(clock: any Clock<Duration> = ContinuousClock()) {
+    package init(clock: any Clock<Duration> = ContinuousClock(), settings: SettingsModel = SettingsModel()) {
+        self.settings = settings
         self.clock = clock
     }
 
@@ -31,9 +34,9 @@ import VFS
         target = id
         waiting?.cancel()
         waiting = nil
-        guard id != nil else { return }
+        guard id != nil, let delay = settings.springLoadingDelay else { return }
         waiting = Task { [weak self, clock] in
-            try? await clock.sleep(for: Self.delay)
+            try? await clock.sleep(for: .milliseconds(delay))
             // Also cancelled when the drag ended after the time had come, but before this went on.
             guard !Task.isCancelled, self != nil else { return }
             open()
