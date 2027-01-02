@@ -77,7 +77,7 @@ Quick-connect URLs (see [ui.md](ui.md)) map to `protocol` as follows; every othe
 | `https://`, `http://`, `davs://`, `dav://` | `webdav` |
 | `smb://<host>/<share>/<folder>` | `smb`, with `smb.share` and `initialPath` set from the path; both may be missing |
 
-A URL without a host is refused. An FTP or FTPS URL without a user is an anonymous login. Until `M6-T14` adds the options of S3 and WebDAV, the bucket or server is in `host`, the key prefix or path in `initialPath`, and `http://` and `dav://` without a port get port 80. `smb://` is refused until `M3-T27`.
+A URL without a host is refused. An FTP or FTPS URL without a user is an anonymous login. An `s3://` URL may carry the access key ID as its user and no port; the connection is named after the bucket and opens at `/<bucket>/<key prefix>`. A WebDAV URL becomes `webdav.url` as typed, with `davs://` read as `https://` and `dav://` as `http://`; `host` and `port` follow from the URL or endpoint (`ConnectionSpec.endpoint`). `smb://` is refused until `M3-T27`.
 
 ### 2.3 Pooling, keep-alive, reconnection and back-off
 
@@ -87,7 +87,7 @@ The pool structure is fixed by architecture section 6. This table gives the per-
 |---|---|---|---|
 | SSH (SFTP, SCP) | One mux client process on the shared ControlMaster. | `ServerAliveInterval` = `keepAliveInterval` (30 s), `ServerAliveCountMax=3`, sent by the ControlMaster. | ControlMaster process exits (after about 90 s of silence), or a channel's standard output reaches end of file. |
 | FTP, FTPS | One control connection. | `NOOP` every `keepAliveInterval` while idle and during transfers (section 6.6); TCP keep-alive on the control socket. | Socket error, end of file, reply `421`, or no reply within the reply timeout. |
-| S3, WebDAV | A logical handle on one shared `URLSession` per connection. There is no persistent link to keep alive. | None. `URLSession` reuses HTTP connections on its own. | A request fails. |
+| S3, WebDAV | A logical handle on one shared `URLSession` per connection. There is no persistent link to keep alive. | None. `URLSession` reuses HTTP connections on its own. | A request fails. The pool notices an idle loss only with the next request (`HTTPLink`). |
 | Archives | One open libarchive reader on the container file. | None. | Not applicable. |
 
 Rules:

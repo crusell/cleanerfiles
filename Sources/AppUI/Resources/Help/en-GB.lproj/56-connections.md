@@ -4,8 +4,8 @@ A connection is a server that you have saved, with the settings for it. Choose *
 
 ## Add a connection
 
-1. Choose the **+** button, then the protocol: **SFTP**, **SCP**, **FTP** or one of the two kinds of **FTPS**.
-2. Type the name or address of the server in **Server**.
+1. Choose the **+** button, then the protocol: **SFTP**, **SCP**, **FTP**, one of the two kinds of **FTPS**, **S3** or **WebDAV**.
+2. Type the name or address of the server in **Server**, or for S3 and WebDAV the address in **Endpoint** or **URL**.
 3. Fill in the other fields that you need.
 
 A field is saved when you press Return or leave it. A new connection is saved once all its values are valid. If it has no name, it takes the name of the server. A value that is not valid is not saved, and a message below the field says why. **⌘Z** undoes your changes one at a time until you select another connection, but never a password or passphrase.
@@ -43,11 +43,32 @@ These settings are under **Options**.
 - **List command**: how folders are listed on a server that has no more exact way. **Automatic** tries `LIST -a`, which includes hidden files, and uses `LIST` if the server refuses.
 - **Keep-alive during transfers** sends a small command now and then while a file is transferred, so that the connection is not closed as idle. Turn it off if the server objects.
 
+## S3
+
+An S3 connection opens the buckets of an object store. Choose the **Provider** first: it fills in the endpoint, the region and the addressing that the provider needs.
+
+- **Amazon S3**: the endpoint follows the **Region**, and you cannot change it.
+- **Cloudflare R2**: replace `<account id>` in **Endpoint** with the ID of your Cloudflare account. The region is `auto`.
+- **Backblaze B2** and **Wasabi**: the endpoint follows the region that you type.
+- **Other S3-Compatible**: type the endpoint, such as `https://s3.example.com`, and the region that the server expects.
+
+**Access Key ID** and **Secret Key** take the keys that the provider gave you. The secret key goes to the Keychain like a password. With **Bucket** empty, the top folder lists every bucket that the keys may list. With a bucket, only that one is shown.
+
+- **Path-style addressing** puts the bucket in the path of each request rather than in the server name. Most servers other than Amazon need it.
+- **Send ACL headers** sends the permissions of an uploaded object. Leave it off unless the store asks for it.
+- **Ask for a session token**: with temporary keys, you are also asked for their session token when you connect. The token is kept only while the connection is open, and never saved.
+
+If the server refuses the keys, the editor says that the access key ID or the secret key may be wrong, or that the keys may not open the bucket.
+
+## WebDAV
+
+A WebDAV connection opens the folder of its **URL**, such as `https://example.com/dav`. It logs in with **User** and **Password**. **Authentication** is **Automatic** unless the server needs **Basic** or **Digest**. **Server** says which kind of server it is; keep **Automatic** unless CleanerFiles guesses wrong.
+
 ## When a connection is not encrypted
 
-With plain FTP, your password and your files travel unencrypted, and anybody on the way between this Mac and the server can read them. The editor shows a warning that you cannot close, and **Not encrypted** with an open lock beside **Protocol**. A pane on such a connection shows **Not encrypted** in its path bar. This is so for an anonymous login too.
+With plain FTP, or an S3 endpoint or WebDAV URL that begins with `http://`, your files travel unencrypted, and anybody on the way between this Mac and the server can read them. With FTP and WebDAV this is so for your password too. S3 signs each request with the secret key and never sends the key itself, but the requests can be read and repeated. The editor shows a warning that you cannot close, and **Not encrypted** with an open lock beside **Protocol**. A pane on such a connection shows **Not encrypted** in its path bar. This is so for an anonymous login too.
 
-Before CleanerFiles first uses your password, it also asks you. See the topic Passwords and host keys.
+Before CleanerFiles first uses your password or secret key, it also asks you. See the topic Passwords and host keys.
 
 ## Passwords and passphrases
 
@@ -61,9 +82,9 @@ Choose the **+** button, then **New Group…**, to add a group. Drag connections
 
 ## Test a connection
 
-**Test Connection** connects, looks at the initial folder and disconnects again. It opens nothing in your panes. You can test SFTP, SCP, FTP and FTPS connections. It takes up to 30 seconds, and the time stops while a question waits for you. **Cancel** or any change to the connection ends it. **Test Connection** and **Connect** are dimmed while the server is missing or a value is not valid, and for FTP and FTPS while there is no user and Anonymous is off. Testing a new connection also saves it.
+**Test Connection** connects, looks at the initial folder and disconnects again. It opens nothing in your panes. You can test connections of every protocol. It takes up to 30 seconds, and the time stops while a question waits for you. **Cancel** or any change to the connection ends it. **Test Connection** and **Connect** are dimmed while the server is missing or a value is not valid, for FTP and FTPS while there is no user and Anonymous is off, for WebDAV while there is no URL or user, and for S3 while there is no access key ID, region or endpoint. Testing a new connection also saves it.
 
-A test always asks for the password or passphrase, also when one is stored in the Keychain. A test of a plain FTP connection that is not anonymous also shows the warning about encryption every time. Questions appear as sheets on the Connections window. See the topic Passwords and host keys.
+A test always asks for the password or passphrase, also when one is stored in the Keychain. A test of an unencrypted connection that is not anonymous also shows the warning about encryption every time. Questions appear as sheets on the Connections window. See the topic Passwords and host keys.
 
 ## Connect
 

@@ -2063,7 +2063,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - Settled: a folder `a` beside an object `a`. `stat` reports the folder, and `remove` gets the kind of the item, so the object stays (`Unit_Transfer_RemovalByKind`). A move of such a folder without a marker object can end with a failed folder item; nothing is lost.
   - Settled: a finished rename on S3 is also known without the date of the source, which a copy there does not keep (`aRenameThatKeptNoDateIsDone`). One that ended between the copy and the delete is section 9, issue 24.
   - Settled: the expansion of a delete goes on when a folder is gone by the time it is listed (`aFolderThatIsGoneWhenItIsListed`).
-- **Left for later**: the registration of the backend factory and the pool wait for the engine's part. No request has gone to AWS, R2 or B2 (section 9).
+- **Settled in `M6-T14`**: the backend factory is registered (`HTTPLinks`, `S3Connection`). No request has gone to AWS, R2 or B2 (section 9).
 - **Note from `M2-T15`**: Replace Folder on a destination without a Trash removes the old folder entry by entry (`ReplacedEntry`). Where `bulkRemove` is true it should use `removeMany` in batches of 1,000, with a test here.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
@@ -2142,7 +2142,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip` give the file's own bytes or a clear error, never wrong content; the choice is recorded in section 9, item 14.
 - **Out of scope**: Quirk profiles and Nextcloud chunking (`M6-T11`); NTLM beyond the macOS-only transcript test of `M6-T01` if S11 records it as unsupported in the engine.
 - **Settled**: every read asks for the kind first, one round trip more, because three of the five servers answer the `GET` of a folder with a page. A file that is stored with a content coding is refused (section 9, item 14).
-- **Left for later**: the registration of the backend factory and the pool, as for S3.
+- **Settled in `M6-T14`**: the backend factory is registered, as for S3 (`HTTPLinks`, `WebDAVConnection`).
 - **Open, before the backend is registered** (found by reading, not reproduced):
   - In the engine: the space check before a file of 64 MiB or more has to go on after `unsupported`. A server can tell the free space of the root and not that of a folder in it (external storage in Nextcloud), and the upload into that folder now fails.
 - **In the engine, no change needed**: the upload id and the kind of the item in `remove`, which `M6-T05` and `M6-T06` ask for, are not needed here. Two limits stay (found by reading, not reproduced). `DELETE` is recursive: a file that another client adds to a folder between the look and the `DELETE` goes too. A `MOVE` that the server makes by copying has 120 s; after that it is `timedOut`, although the server goes on.
