@@ -2333,12 +2333,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M7-T07: Terminal behaviour: sessions, paste safety, escape-sequence policy and "Follow active pane"
 
-- **Goal**: The terminal is safe by default and comfortable: several sessions, find in scrollback, paste confirmation, no clipboard or image escape sequences, and optional following of the active pane.
+- **Goal**: The terminal is safe by default and comfortable: several sessions, find in scrollback, paste confirmation, no image escape sequences, no clipboard escape sequences unless the user allows writing, and optional following of the active pane.
 - **Modules and files**: `Sources/TerminalUI/` (session switching with ⌃⇥, find in scrollback, paste confirmation for text with a newline, disabling of clipboard-access and inline-image sequences, shell-integration detection for "Follow active pane"); `Sources/AppUI/` (session list, empty state without a local-shell button); `Tests/TerminalUITests/`.
 - **Depends on**: M7-T06.
 - **Read first**: `ui.md` sections 9.7, 14 (D13) and 17 (decision 15); `security.md` sections 4.2 and 15 (terminal rows); DS 16.2; mockup `09-terminal-archive-remote-edit.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_TerminalPolicy'` passes by feeding bytes to the terminal view: an OSC 52 clipboard sequence changes neither the pasteboard nor returns its content; an inline-image sequence renders nothing; pasting text with a newline asks first and the setting turns the question off.
+  - [ ] `swift test --filter 'Unit_App_TerminalPolicy'` passes by feeding bytes to the terminal view: an OSC 52 and an OSC 5522 (Kitty) clipboard sequence change neither the pasteboard nor return its content; with the setting "Allow servers to write to the clipboard", which is off by default, they write text to it and still return nothing (the test uses a pasteboard of its own); an inline-image sequence renders nothing; pasting text with a newline asks first and the setting turns the question off.
   - [ ] "Follow active pane" is enabled only when shell integration was detected in the session, and then sends a `cd` with the quoted pane path when the pane navigates (unit test with a scripted session).
   - [ ] Manual check: open two terminal sessions on two connections and switch with ⌃⇥; ⌘F finds text in the scrollback; the empty state offers no local shell.
 - **Out of scope**: Splitting the bottom panel to show transfers and terminal together (deferred).
