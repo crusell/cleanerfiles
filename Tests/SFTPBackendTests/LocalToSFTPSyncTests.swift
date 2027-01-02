@@ -45,7 +45,7 @@ struct Integration_Sync_LocalToSFTP {
                 try await withCleanup {
                     try await body(
                         SyncedFolders(
-                            source: .init(side: Self.localSide, root: try DiskFileSystem.path(local.path)),
+                            source: .init(side: .local, root: try DiskFileSystem.path(local.path)),
                             destination: .init(side: sftp.side, root: remote), direction: .leftToRight,
                             journal: temporary.appendingPathComponent("journal")))
                 } cleanup: {
@@ -56,17 +56,6 @@ struct Integration_Sync_LocalToSFTP {
             }
         } cleanup: {
             try FileManager.default.removeItem(at: temporary)
-        }
-    }
-
-    /// As the pools of the engine have it.
-    private static var localSide: TransferSide {
-        TransferSide(
-            files: LocalFS(),
-            status: SessionStatus(
-                isConnected: true, transferSlots: nil, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
-        ) {
-            TransferSession(fileSystem: LocalFS()) {}
         }
     }
 }
