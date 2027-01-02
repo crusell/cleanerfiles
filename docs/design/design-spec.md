@@ -466,7 +466,7 @@ Table (`NSTableView` with expandable rows, 30 pt rows, opaque): columns directio
 | Done | green, full; fades to no bar after 3 s | "done 14:01" | reveal |
 | Verifying (if enabled) | accent, indeterminate | "Verifying…" | none |
 
-Panel states: **empty** (centred: "No Transfers", "Copy files to the other pane with F5, or drag them across."; the panel itself is not a drop target); **loading** (restoring a saved queue at launch: rows appear as "Waiting" at once; no spinner screen); **error** (individual rows fail; if the queue itself cannot be restored, a red banner in the panel offers Discard Queue and Show Details); **offline** (orange banner under the header: "No connection to web01. 2 transfers will resume automatically."; affected rows show "Waiting for connection").
+Panel states: **empty** (centred: "No Transfers", "Copy files to the other pane with F5, or drag them across.", with the first shortcut that the command has now, or without one; the panel itself is not a drop target); **loading** (restoring a saved queue at launch: rows appear as "Waiting" at once; no spinner screen); **error** (individual rows fail; if the queue itself cannot be restored, a red banner in the panel offers Discard Queue and Show Details); **offline** (orange banner under the header: "No connection to web01. 2 transfers will resume automatically."; affected rows show "Waiting for connection").
 
 Reorder by drag to change priority within the Waiting rows. Concurrency per server is a setting (default 3).
 

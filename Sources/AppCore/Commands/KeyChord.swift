@@ -41,6 +41,13 @@ public struct KeyChord: Hashable, Sendable {
         KeyChord(.control, .function(6)), KeyChord([.control, .shift], .function(6)),
         KeyChord(.command, .tab), KeyChord(.command, .space),
         KeyChord(.command, "q"), KeyChord(.command, "h"),
+        // Items that macOS puts into the menus: Show Toolbar, Enter Full Screen, Emoji & Symbols, Close All and Paste and
+        // Match Style.
+        KeyChord([.option, .command], "t"), KeyChord([.control, .command], "f"),
+        KeyChord([.control, .command], .space), KeyChord([.option, .command], "w"),
+        KeyChord([.option, .shift, .command], "v"),
+        // The menu Help, on a US and a Swedish layout.
+        KeyChord([.shift, .command], "/"), KeyChord([.shift, .command], "+"),
     ]
 }
 

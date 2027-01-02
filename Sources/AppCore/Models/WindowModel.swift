@@ -64,6 +64,8 @@ public final class WindowModel {
     public var hasSheet = false
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
+    /// Carries out a command that only the app can do, such as to open another window. Set by `MainWindows`.
+    @ObservationIgnored public var onAppCommand: ((Command) -> Void)?
     /// Moves the focus to the file view of the active pane.
     @ObservationIgnored public var onFocusFileView: (() -> Void)?
     /// Lets the user type a folder for the active pane.

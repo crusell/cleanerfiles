@@ -11,6 +11,25 @@ public struct KeyBindingTable: Equatable, Sendable {
             uniqueKeysWithValues: bindings.flatMap { command, chords in chords.map { ($0, command) } })
     }
 
+    /// The preset overlaid with what the user has changed (ui.md section 3.3). A chord of an override is taken from the
+    /// command that has it in the preset.
+    public init(_ preset: ShortcutPreset, overrides: [Command: [KeyChord]] = [:]) {
+        guard !overrides.isEmpty else {
+            self = preset.table
+            return
+        }
+        var taken: Set<KeyChord> = []
+        var bindings: [Command: [KeyChord]] = [:]
+        // In a fixed order, because what is stored can have a chord twice.
+        for (command, chords) in overrides.sorted(by: { $0.key.id < $1.key.id }) {
+            bindings[command] = chords.filter { taken.insert($0).inserted }
+        }
+        for (command, chords) in preset.table.bindings where overrides[command] == nil {
+            bindings[command] = chords.filter { !taken.contains($0) }
+        }
+        self.init(bindings.filter { !$0.value.isEmpty })
+    }
+
     public func chords(for command: Command) -> [KeyChord] {
         bindings[command] ?? []
     }

@@ -11,15 +11,26 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
-    /// Only SwiftUI can open a window, and the app delegate has no environment.
-    private func connectNewWindow() {
+    /// Only SwiftUI can open a window, and neither the app delegate nor a window model has the environment.
+    private func connectWindows() {
         windows.onNewWindow = { [openWindow, weak windows] in
             if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
+        }
+        windows.onAppCommand = { [help, openWindow, openSettings] command in
+            switch command {
+            case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
+            case .help, .keyboardShortcuts:
+                help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
+                openWindow(id: HelpWindow.sceneID)
+            case .connections: openWindow(id: ConnectionsWindow.sceneID)
+            case .settings: openSettings()
+            default: break
+            }
         }
     }
 
     var body: some Commands {
-        let _ = connectNewWindow()
+        let _ = connectWindows()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.
@@ -41,25 +52,15 @@ struct AppCommands: Commands {
     }
 
     private func items(_ menu: MenuBar.Menu) -> some View {
-        MenuItems(menu: menu, window: window, perform: perform)
+        MenuItems(menu: menu, window: window, settings: windows.settings, perform: perform)
     }
 
     private func perform(_ command: Command) {
         switch command {
-        case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
-        case .help, .keyboardShortcuts:
-            help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
-            openWindow(id: HelpWindow.sceneID)
-        case .connections: openWindow(id: ConnectionsWindow.sceneID)
-        case .settings: openSettings()
+        case _ where window != nil: window?.perform(command)
         // Another window, such as the About panel, has no model.
-        case .closeTab where window == nil, .closeWindow where window == nil:
-            NSApplication.shared.keyWindow?.performClose(nil)
-        case .showTransfers:
-            window?.perform(command)
-            // The panel that a key opens takes the focus (ui.md section 3.4).
-            if window?.bottomPanel.tab != nil { window?.bottomPanelHasFocus = true }
-        default: window?.perform(command)
+        case .closeTab, .closeWindow: NSApplication.shared.keyWindow?.performClose(nil)
+        default: windows.onAppCommand?(command)
         }
     }
 }
@@ -69,6 +70,7 @@ struct MenuItems: View {
     let menu: MenuBar.Menu
     /// nil when no main window is in front.
     let window: WindowModel?
+    let settings: SettingsModel
     let perform: (Command) -> Void
 
     var body: some View {
@@ -101,7 +103,7 @@ struct MenuItems: View {
         return Toggle(
             title(of: command), isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
         )
-        .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
+        .keyboardShortcut(settings.shortcuts.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
         .help(help(for: command, state))
     }
@@ -126,7 +128,8 @@ struct MenuItems: View {
     func state(of command: Command) -> CommandState {
         if let window { return window.menuState(of: command) }
         return switch command {
-        case .newWindow, .closeTab, .closeWindow, .connections, .settings, .help, .keyboardShortcuts: .enabled
+        case .newWindow, .closeTab, .closeWindow, .connections, .settings, .help, .keyboardShortcuts:
+            settings.menuStateElsewhere(of: command)
         default: .disabled(.notAvailableYet)
         }
     }

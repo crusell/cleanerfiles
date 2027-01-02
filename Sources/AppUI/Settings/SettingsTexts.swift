@@ -13,6 +13,22 @@ enum SettingsTexts {
         case .transfers: text("settings.tab.transfers")
         case .connections: text("settings.tab.connections")
         case .editing: text("settings.tab.editing")
+        case .shortcuts: text("settings.tab.shortcuts")
+        }
+    }
+
+    static func name(of preset: ShortcutPreset) -> String {
+        switch preset {
+        case .cleaner: text("shortcuts.preset.cleaner")
+        case .finder: text("shortcuts.preset.finder")
+        case .commander: text("shortcuts.preset.commander")
+        }
+    }
+
+    static func text(_ problem: ShortcutsModel.Problem) -> String {
+        switch problem {
+        case .cannotBeUsed(let chord): text("shortcuts.cannotBeUsed \(chord.symbols)")
+        case .used(let chord, let command): text("shortcuts.used \(chord.symbols) \(command.title)")
         }
     }
 

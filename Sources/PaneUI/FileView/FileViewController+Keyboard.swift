@@ -28,7 +28,7 @@ extension FileViewController {
         let chord = KeyChord(event)
         if isReturnAtParentRow(event) {
             perform(.open)
-        } else if !isTypedSpace(event), let command = chord.flatMap(KeyBindingTable.cleaner.command) {
+        } else if !isTypedSpace(event), let command = window.settings.shortcuts.command(for: event) {
             typeSelect = TypeSelect()
             if command == .cancel { content.cancelOperation(nil) } else { perform(command) }
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {

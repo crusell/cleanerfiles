@@ -48,6 +48,11 @@ extension WindowModel {
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
         case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
+        case .toggleFocusRowAndMoveDown:
+            // The parent row cannot be selected.
+            if isAtParentRow(tab) { return moveFocusRow(.down) }
+            let names = tab.listing.rows.orderedNames
+            if tab.selection.toggleFocusRowOrFirst(in: names) { moveFocusRow(.down, inLine: true) }
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(settings.newTab(at: tab.location))
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
@@ -65,7 +70,11 @@ extension WindowModel {
         case .calculateSize:
             inspectorVisible = true
             inspector?.calculateSize()
-        case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+        case .showTransfers:
+            bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+            // The panel that a key opens takes the focus (ui.md section 3.4).
+            bottomPanelHasFocus = bottomPanel.tab != nil
+        case .newWindow, .connections, .settings, .help, .keyboardShortcuts: onAppCommand?(command)
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
             .deleteImmediately, .copy, .cut, .paste, .moveItemHere, .copyPath:
             fileCommands.perform(command)
@@ -176,7 +185,8 @@ extension WindowModel {
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
-            .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
+            .moveFocusRowDown, .toggleFocusRow, .toggleFocusRowAndMoveDown, .home, .desktop, .documents, .downloads,
+            .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
             .keyboardShortcuts, .bigger, .smaller, .connections, .settings, .openContextMenu:
             return .enabled

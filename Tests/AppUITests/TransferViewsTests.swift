@@ -237,10 +237,11 @@ struct Unit_App_TransferViews {
     func emptyState() async {
         let panel = await Panel()
         expectText(TransfersEmptyState.title)
-        expectText(TransfersEmptyState.text)
-        #expect(TransfersEmptyState.text.contains("F5"))
-        #expect(TransfersEmptyState.text.localizedCaseInsensitiveContains("drag"))
-        #expect(rendered(TransfersEmptyState()).height > 0)
+        let text = TransfersEmptyState.text(.cleaner)
+        expectText(text)
+        #expect(text.contains("F5"))
+        #expect(text.localizedCaseInsensitiveContains("drag"))
+        #expect(rendered(TransfersEmptyState(shortcuts: .cleaner)).height > 0)
         #expect(rendered(BottomPanelView(model: panel.model).frame(height: 244)).height == 244)
     }
 

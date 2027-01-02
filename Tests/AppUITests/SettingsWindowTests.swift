@@ -23,6 +23,7 @@ struct Unit_App_SettingsWindow {
             .general: "New windows open with", .appearance: "Emphasise the active pane",
             .panes: "Always show tab bar", .transfers: "When a file exists", .connections: "Unknown host keys",
             .editing: "Edit files with",
+            .shortcuts: "Preset",
         ]
         for tab in SettingsWindow.Tab.allCases {
             let texts = texts(tab, fixture)
@@ -119,6 +120,6 @@ struct Unit_App_SettingsWindow {
 
     @Test("Settings… works without a main window")
     func menuItem() {
-        #expect(MenuItems(menu: .app, window: nil) { _ in }.state(of: .settings) == .enabled)
+        #expect(MenuItems(menu: .app, window: nil, settings: SettingsModel()) { _ in }.state(of: .settings) == .enabled)
     }
 }

@@ -14,7 +14,7 @@ public enum Command: Hashable, Sendable {
         closeWindow
 
     case undo, redo, cut, copy, paste, moveItemHere, copyPath, copyURL, selectAll, selectByPattern, invertSelection
-    case deselectAll, moveFocusRowUp, moveFocusRowDown, toggleFocusRow, find, filterInPane
+    case deselectAll, moveFocusRowUp, moveFocusRowDown, toggleFocusRow, toggleFocusRowAndMoveDown, find, filterInPane
 
     case showHiddenFiles, showParentFolderRow, bigger, smaller, showSidebar, showInspector, showTransfers, showTerminal,
         showTabBar
@@ -88,6 +88,7 @@ public enum Command: Hashable, Sendable {
         case .moveFocusRowUp: "edit.moveFocusRowUp"
         case .moveFocusRowDown: "edit.moveFocusRowDown"
         case .toggleFocusRow: "edit.toggleFocusRow"
+        case .toggleFocusRowAndMoveDown: "edit.toggleFocusRowAndMoveDown"
         case .find: "edit.find"
         case .filterInPane: "edit.filterInPane"
         case .showHiddenFiles: "view.showHiddenFiles"

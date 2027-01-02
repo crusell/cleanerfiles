@@ -230,7 +230,8 @@ struct Unit_App_QuickConnectSheet {
         let remote = try #require(fixture.window.remote)
         try await wait("Saved") { remote.saved.count == 2 }
         let model = fixture.window.model
-        let hosting = NSHostingMenu(rootView: MenuItems(menu: .server, window: model) { _ in })
+        let hosting = NSHostingMenu(
+            rootView: MenuItems(menu: .server, window: model, settings: model.settings) { _ in })
         hosting.update()
         let submenu = try #require(
             hosting.items.first { $0.title == Command.title(for: "server.connect") }?.submenu)
