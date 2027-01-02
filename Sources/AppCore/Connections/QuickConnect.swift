@@ -134,15 +134,31 @@ public enum QuickConnect: Equatable, Sendable {
         default: return .unsupportedScheme
         }
 
-        // S3 and WebDAV accept an empty host, because they have a URL of their own, which VFS lacks until M6-T14:
-        // until then `host` is the bucket or the server, `initialPath` the prefix or the path, and plain HTTP
-        // is told from HTTPS by its port.
         guard !host.isEmpty else { return .invalidURL }
-        if port == nil, scheme == "http" || scheme == "dav" { port = 80 }
 
         var connection = ConnectionSpec(protocol: `protocol`, host: String(host))
         connection.port = port
         connection.user = user
+        switch connection.options {
+        // The host is the bucket of Amazon S3, and the path a prefix in it.
+        case .s3(var s3):
+            guard port == nil else { return .invalidURL }
+            s3.bucket = String(host)
+            connection.options = .s3(s3)
+            connection.name = String(host)
+        // The whole address is the URL, with the path of the root folder as typed.
+        case .webdav(var webdav):
+            guard String(path).removingPercentEncoding != nil else { return .invalidURL }
+            let secure = scheme == "https" || scheme == "davs"
+            let shownHost = host.contains(":") ? "[\(host)]" : String(host)
+            webdav.url = (secure ? "https" : "http") + "://" + shownHost + (port.map { ":\($0)" } ?? "") + path
+            connection.options = .webdav(webdav)
+            connection.name = String(host)
+            connection = connection.derivingHost
+            guard connection.invalidFields().isEmpty else { return .invalidURL }
+            return .connection(connection)
+        case .sftp, .scp, .smb, .ftp: break
+        }
         // An FTP address without a user means an anonymous login.
         if user == nil, var ftp = connection.options.ftp {
             ftp.anonymous = true
@@ -152,6 +168,7 @@ public enum QuickConnect: Equatable, Sendable {
             guard let decoded = String(path).removingPercentEncoding else { return .invalidURL }
             connection.initialPath = decoded
         }
+        connection = connection.derivingHost
         guard connection.invalidFields().isEmpty, (try? connection.initialFolder) != nil else { return .invalidURL }
         return .connection(connection)
     }
