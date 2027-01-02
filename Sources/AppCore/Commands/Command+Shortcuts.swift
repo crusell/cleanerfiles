@@ -5,6 +5,12 @@ extension Command {
         .hide, .hideOthers, .quit, .undo, .redo, .cut, .copy, .paste, .selectAll, .minimise, .cancel,
     ]
 
+    /// Whose menu items macOS or SwiftUI provides.
+    public static let ofSystem: [Command] =
+        withFixedShortcuts.filter { $0 != .cancel } + [.zoom, .enterFullScreen, .customiseToolbar]
+
+    var isOfSystem: Bool { Self.ofSystem.contains(self) }
+
     /// Those of a menu that can have a shortcut of the user's own, in the order of the menu. A folder, server or list is
     /// not among them.
     public static func withShortcuts(in menu: MenuBar.Menu) -> [Command] {

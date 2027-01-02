@@ -123,12 +123,14 @@ extension WindowModel {
     }
 
     /// As `state(of:)`, but a menu item must not take a key from a view that needs it.
-    /// While the window has a sheet, that has the keyboard, and only what is not about the window is left.
+    /// While the window has a sheet or the palette, that has the keyboard, and only what is not about the window is left.
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
         guard state.isEnabled else { return state }
-        if hasSheet {
-            if [.newWindow, .connections, .help, .keyboardShortcuts].contains(command) {
+        if hasSheet || hasPalette {
+            if [.newWindow, .connections, .help, .keyboardShortcuts].contains(command)
+                || command == .commandPalette && !hasSheet
+            {
                 return settings.menuStateElsewhere(of: command)
             }
             state.disabledReason = .keyIsInUse

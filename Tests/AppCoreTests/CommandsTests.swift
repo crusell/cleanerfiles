@@ -457,7 +457,8 @@ struct Unit_App_Commands {
             "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
             "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
             "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…", "Settings…",
-            "Open context menu for the selection",
+            "Open context menu for the selection", "Command Palette…", "Hide", "Hide Others", "Quit", "Minimise",
+            "Zoom and tiling items", "Enter Full Screen", "Customise Toolbar…",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

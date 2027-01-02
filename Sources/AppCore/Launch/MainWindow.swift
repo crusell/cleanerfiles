@@ -18,6 +18,10 @@ public final class MainWindow {
     /// The same one in all windows. nil where nothing connects.
     public let remote: RemoteConnections?
     let services: FolderServices
+    /// Those of all windows.
+    fileprivate(set) var recentCommands = RecentCommands()
+    /// Carries a command out as the menu bar does. nil: the model does it alone.
+    fileprivate var onCommand: ((Command) -> Void)?
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
     /// Puts the window in front of the others, also when it is in the Dock.
@@ -67,6 +71,11 @@ public final class MainWindow {
 
     public func folder(_ side: PaneSide) -> PaneFolder {
         side == .first ? folders.first : folders.second
+    }
+
+    /// As the menu item does.
+    func perform(_ command: Command) {
+        if let onCommand { onCommand(command) } else { model.perform(command) }
     }
 
     /// The window is on the screen.
@@ -208,6 +217,9 @@ public final class MainWindows {
     }
     /// Opens another window, or the first one if that is not there yet.
     public var onNewWindow: (() -> Void)?
+    /// Carries out a command of the menu bar, some of which only the app can do. Set by whoever has the menu bar.
+    public var onCommand: ((Command, WindowModel) -> Void)?
+    private let recentCommands = RecentCommands()
     private var hasOpenedWindow = false
     /// An app that has just been launched opens a window by itself. Whether SwiftUI does so for a service too is not
     /// documented.
@@ -300,6 +312,12 @@ public final class MainWindows {
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }
         window.model.folderSizes = folderSizes
+        window.recentCommands = recentCommands
+        // The menu bar can come after the first window.
+        window.onCommand = { [weak self, weak model = window.model] command in
+            guard let model else { return }
+            if let onCommand = self?.onCommand { onCommand(command, model) } else { model.perform(command) }
+        }
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)

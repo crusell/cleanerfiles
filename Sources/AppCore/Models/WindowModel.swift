@@ -62,12 +62,16 @@ public final class WindowModel {
     /// Whether a sheet or an alert hangs on the window and has its keyboard. `keyFocus` knows nothing of it. Set by
     /// whoever shows the window.
     public var hasSheet = false
+    /// As `hasSheet`: the command palette is open over the window.
+    public var hasPalette = false
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
     /// Moves the focus to the file view of the active pane.
     @ObservationIgnored public var onFocusFileView: (() -> Void)?
     /// Lets the user type a folder for the active pane.
     @ObservationIgnored public var onGoToFolder: (() -> Void)?
+    /// Opens the command palette, or closes it.
+    @ObservationIgnored public var onCommandPalette: (() -> Void)?
     /// Moves the focus to the search field of the toolbar. False when the field is not there.
     @ObservationIgnored public var onFind: (() -> Bool)?
     /// Moves the focus to the filter field of the active pane.

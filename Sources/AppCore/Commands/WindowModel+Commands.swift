@@ -32,6 +32,7 @@ extension WindowModel {
         case .documents: goHome("Documents")
         case .downloads: goHome("Downloads")
         case .goToFolder: onGoToFolder?()
+        case .commandPalette: onCommandPalette?()
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
@@ -184,7 +185,10 @@ extension WindowModel {
             .moveFocusRowDown, .toggleFocusRow, .toggleFocusRowAndMoveDown, .home, .desktop, .documents, .downloads,
             .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts, .bigger, .smaller, .connections, .settings, .openContextMenu:
+            .keyboardShortcuts, .bigger, .smaller, .connections, .settings, .openContextMenu,
+            .commandPalette,
+            // macOS carries these out.
+            .hide, .hideOthers, .quit, .minimise, .zoom, .enterFullScreen, .customiseToolbar:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(
