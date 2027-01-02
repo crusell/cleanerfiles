@@ -33,6 +33,7 @@ Select items and choose **Edit › Copy** or **Edit › Cut**. Show the folder t
 - Items that you copy on a server can be pasted in CleanerFiles, but not in the Finder. Drag them there instead.
 - **Edit › Move Item Here** always moves what is on the pasteboard.
 - **Edit › Copy Path** puts the paths of the selected items on the pasteboard as text.
+- **Edit › Copy URL** does the same with their addresses. The address of an item on a server works in **Server › Connect to Server…** and never holds a password.
 - Press Esc to end a cut. Anything else that is copied, in any app, ends it too.
 
 Cut, Paste and Move Item Here work in folders on a server too. A move between two volumes, two servers, or this Mac and a server is refused, because CleanerFiles would have to copy and then delete, and folders would lose their tags, extended attributes, access control lists and creation dates on the way.
@@ -61,6 +62,13 @@ The extension of a file stays as it is, unless a Change Case rule is set to chan
 The preview shows the current and the new name of every item and says what is wrong. **Rename** is off while two items would get the same name, while a new name is already used in the folder, also by a hidden item, or while a new name is empty, too long or has a slash in it. It is also off for a name with characters that cannot be read, shown as �, until a rule replaces them. A Replace Text rule that finds nothing in a name says so in the row.
 
 While the items are being renamed, **Stop** ends the rename; items that already have their new names keep them. If some items cannot be renamed, the sheet stays open and marks them. **Retry Failed** tries them again, unless you stopped the rename. In a folder on this Mac, **Edit › Undo** gives all the items their old names back in one step. A rename on a server cannot be undone.
+
+## Open with another app and share
+
+- Choose an app in **File › Open With** to open the selected items in it. The menu lists the apps that can open all of them, with the usual one first.
+- Choose **File › Share…** to send them with AirDrop, Mail or another service.
+
+Both are for items on this Mac.
 
 ## New folder and new file
 

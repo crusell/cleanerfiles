@@ -4095,11 +4095,32 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing to undo or redo" } }
       }
     },
+    "palette.reason.onePaneShows" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only one pane is shown" } }
+      }
+    },
     "palette.reason.oneSelected" : {
       "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only one item is selected" } }
+      }
+    },
+    "palette.reason.onlyOnMac" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Only for items on this Mac" } }
+      }
+    },
+    "palette.reason.onlyTab" : {
+      "comment" : "Why a command in the command palette is disabled. A few words, at the end of its row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The pane has one tab" } }
       }
     },
     "palette.reason.readOnly" : {
@@ -4821,6 +4842,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Items with the tag “%@”" } }
+      }
+    },
+    "selectByPattern.cancel" : {
+      "comment" : "Select by Pattern sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "selectByPattern.hint" : {
+      "comment" : "Select by Pattern sheet: below the field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "* stands for any text and ? for one character. Capital and small letters are the same." } }
+      }
+    },
+    "selectByPattern.matches %lld" : {
+      "comment" : "Select by Pattern sheet: how many items of the folder fit what is typed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item matches" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items match" } }
+            }
+          }
+        }
+      }
+    },
+    "selectByPattern.pattern" : {
+      "comment" : "Select by Pattern sheet: the field, for VoiceOver",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Pattern" } }
+      }
+    },
+    "selectByPattern.select" : {
+      "comment" : "Select by Pattern sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Select" } }
+      }
+    },
+    "selectByPattern.title" : {
+      "comment" : "Select by Pattern sheet: title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Select by Pattern" } }
       }
     },
     "settings.cacheSize" : {

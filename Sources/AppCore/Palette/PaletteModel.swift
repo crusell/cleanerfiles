@@ -132,15 +132,20 @@ import VFS
         items.isEmpty ? [] : [Group(id: kind, items: items)]
     }
 
-    /// The best ones. What can run comes before what cannot, and the commands of macOS, which everybody knows, come after
-    /// ours: "hid" is Show Hidden Files and not Hide.
+    /// The best ones. What can run comes before what cannot, and the commands of macOS, which everybody knows, and the
+    /// apps of Open With come after ours: "hid" is Show Hidden Files and not Hide.
     private func ranked(_ items: [Item]) -> [(rank: Int, item: Item)] {
         let matches = items.enumerated().compactMap { index, item -> (rank: Int, index: Int, item: Item)? in
             let inTitle = PaletteMatch(text, in: item.title)
             let inAddress = item.isServer ? item.detail.flatMap { PaletteMatch(text, in: $0) } : nil
             guard let match = [inTitle, inAddress].compactMap(\.self).min() else { return nil }
-            let isOfSystem = if case .command(let command) = item.id { command.isOfSystem } else { false }
-            return (match.rawValue * 4 + (item.state.isEnabled ? 0 : 2) + (isOfSystem ? 1 : 0), index, item)
+            let isLater =
+                switch item.id {
+                case .command(.openWith): true
+                case .command(let command): command.isOfSystem
+                default: false
+                }
+            return (match.rawValue * 4 + (item.state.isEnabled ? 0 : 2) + (isLater ? 1 : 0), index, item)
         }
         return matches.sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }.prefix(Self.groupLimit)
             .map { ($0.rank, $0.item) }

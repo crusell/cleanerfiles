@@ -63,7 +63,8 @@ struct CommandRow {
         "Prepare Copy to Other Pane": [.prepareCopyToOtherPane],
         "Prepare Move to Other Pane": [.prepareMoveToOtherPane],
         "Rename": [.rename], "Rename Items…": [.batchRename], "Duplicate": [.duplicate],
-        "Extract Here": [.extractHere], "Extract to Other Pane": [.extractToOtherPane], "Open With": [.openWith],
+        "Extract Here": [.extractHere], "Extract to Other Pane": [.extractToOtherPane],
+        "Open With": [.openWith(someApp)],
         "Share…": [.share], "Get Info": [.getInfo], "Calculate Size": [.calculateSize],
         "Move to Trash or Delete…": [.trashOrDelete],
         "Delete Immediately…": [.deleteImmediately],
@@ -108,4 +109,5 @@ struct CommandRow {
     ]
 
     private static let someID = UUID()
+    static let someApp = Application(url: URL(filePath: "/Applications/Some.app"), name: "Some")
 }

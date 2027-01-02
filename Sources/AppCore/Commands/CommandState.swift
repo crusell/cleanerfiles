@@ -35,6 +35,11 @@ public struct CommandState: Equatable, Sendable {
         case connectionUnknown
         /// The window is too narrow.
         case noRoomForInspector
+        /// Open With and Share…, for an item on a server or in an archive.
+        case onlyOnMac
+        /// A pane keeps its last tab.
+        case onlyTab
+        case onePaneShows
         case notAvailableYet
     }
 

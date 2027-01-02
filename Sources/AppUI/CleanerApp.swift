@@ -62,7 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
         defaults: .standard, settings: settings, transfers: engine.transfers, prompts: engine.prompts,
         conflicts: engine.conflicts, coordinator: engine.coordinator, previews: engine.previews,
-        remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system
+        remoteEdits: engine.remoteEdits, pasteboard: pasteboard, staging: .system,
+        applications: .workspace()
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
@@ -126,8 +127,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter.
-    func applicationDidBecomeActive(_ notification: Notification) { pasteboard.refresh() }
+    /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter. An app can have been
+    /// installed meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        pasteboard.refresh()
+        windows.applications.forget()
+    }
 
     /// Another app, which can be an editor.
     @objc private func appDidQuit(_ notification: Notification) {

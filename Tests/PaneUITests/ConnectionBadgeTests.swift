@@ -135,6 +135,7 @@ private final class Servers {
 
 private let disconnect = "title of server.disconnect"
 private let reconnect = "title of server.reconnect"
+private let copyURL = "title of edit.copyURL"
 
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(2)))
@@ -258,8 +259,9 @@ struct Unit_App_ConnectionBadge {
         app.model.activePane = .second
         app.pressBadge()
         #expect(app.model.activePane == .first)
-        #expect(app.menus.last?.items.map(\.title) == [disconnect, reconnect])
-        #expect(app.enabled == [disconnect: true, reconnect: false])
+        #expect(app.menus.last?.items.map(\.title) == [disconnect, reconnect, copyURL])
+        // Only a saved server has a URL here.
+        #expect(app.enabled == [disconnect: true, reconnect: false, copyURL: false])
 
         app.model.activePane = .second
         try app.choose(disconnect)
@@ -269,7 +271,7 @@ struct Unit_App_ConnectionBadge {
 
         app.report(app.first, .disconnected(.requested))
         app.pressBadge()
-        #expect(app.enabled == [disconnect: false, reconnect: true])
+        #expect(app.enabled == [disconnect: false, reconnect: true, copyURL: false])
         app.model.activePane = .second
         let before = app.requests.values.count
         try app.choose(reconnect)

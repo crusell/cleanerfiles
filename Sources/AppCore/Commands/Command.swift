@@ -8,8 +8,9 @@ public enum Command: Hashable, Sendable {
     case settings, hide, hideOthers, quit
 
     case newWindow, newTab, newFolder, newFile, open, editInExternalEditor, quickLook, copyToOtherPane
+    case openWith(Application)
     case moveToOtherPane, prepareCopyToOtherPane, prepareMoveToOtherPane, rename, batchRename, duplicate
-    case extractHere, extractToOtherPane, openWith, share, getInfo, calculateSize, trashOrDelete, deleteImmediately,
+    case extractHere, extractToOtherPane, share, getInfo, calculateSize, trashOrDelete, deleteImmediately,
         closeTab,
         closeWindow
 
@@ -42,7 +43,7 @@ public enum Command: Hashable, Sendable {
 
     case openContextMenu, cancel
 
-    /// Stable, because the user's own shortcuts are stored under it. A folder, server, list or preset is not part of it.
+    /// Stable, because the user's own shortcuts are stored under it. A folder, server, list, preset or app is not part of it.
     public var id: String {
         switch self {
         case .settings: "app.settings"

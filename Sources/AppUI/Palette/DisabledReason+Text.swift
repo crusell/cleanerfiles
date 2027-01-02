@@ -30,6 +30,9 @@ extension CommandState.DisabledReason {
         case .alreadyConnected: String(localized: "palette.reason.alreadyConnected", bundle: .module)
         case .connectionUnknown: String(localized: "palette.reason.connectionUnknown", bundle: .module)
         case .noRoomForInspector: String(localized: "palette.reason.noRoomForInspector", bundle: .module)
+        case .onlyOnMac: String(localized: "palette.reason.onlyOnMac", bundle: .module)
+        case .onlyTab: String(localized: "palette.reason.onlyTab", bundle: .module)
+        case .onePaneShows: String(localized: "palette.reason.onePaneShows", bundle: .module)
         case .notAvailableYet: String(localized: "palette.reason.notAvailableYet", bundle: .module)
         }
     }

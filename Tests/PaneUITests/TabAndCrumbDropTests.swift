@@ -25,6 +25,45 @@ struct Unit_App_TabAndCrumbDrop {
         return app
     }
 
+    @Test("A tab dropped on the other pane moves there, outside the window into a new one, and elsewhere stays")
+    func dragOfTab() async throws {
+        let app = try await twoTabs()
+        defer { app.close() }
+        let (first, second) = (app.model.panes.first, app.model.panes.second)
+        var moved: [TabModel] = []
+        app.model.onTabForNewWindow = { moved.append($0) }
+
+        func drag(to point: NSPoint) {
+            let button = app.pane.tabStrip.tabButtons[0]
+            let start = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            button.mouseDown(with: mouse(.leftMouseDown, at: start, in: app.window))
+            button.mouseDragged(with: mouse(.leftMouseDragged, at: start, in: app.window))
+            button.mouseUp(with: mouse(.leftMouseUp, at: point, in: app.window))
+        }
+        func middle(_ view: NSView) -> NSPoint {
+            view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        }
+        drag(to: middle(app.pane.view))
+        #expect(first.tabs.count == 2 && second.tabs.count == 1 && moved.isEmpty)
+
+        let tab = first.tabs[0]
+        drag(to: middle(app.content.paneArea.panes[1].view))
+        #expect(first.tabs.count == 1 && second.tabs.contains { $0 === tab } && moved.isEmpty)
+
+        // A pane keeps its only tab.
+        drag(to: NSPoint(x: -50, y: 100))
+        #expect(first.tabs.count == 1 && moved.isEmpty)
+
+        first.addTab(TabModel(location: app.location("right")))
+        first.selectTab(at: 0)
+        try await app.wait {
+            app.pane.tabStrip.tabButtons.map { ObjectIdentifier($0.tab) } == first.tabs.map(ObjectIdentifier.init)
+        }
+        let other = first.tabs[0]
+        drag(to: NSPoint(x: -50, y: 100))
+        #expect(first.tabs.count == 1 && moved.map(ObjectIdentifier.init) == [ObjectIdentifier(other)])
+    }
+
     private func move(_ info: FakeDraggingInfo, toTab index: Int, of strip: TabStripView) {
         let button = strip.tabButtons[index]
         info.draggingLocation = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)

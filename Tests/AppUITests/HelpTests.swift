@@ -78,7 +78,7 @@ struct Unit_App_Help {
                 case .submenu(let id, let commands):
                     let parents = [menuTitle, Command.title(for: id)]
                     // The app fills these itself.
-                    if id == "go.location" || id == "server.connect" || !commands.isEmpty {
+                    if ["go.location", "server.connect", "file.openWith"].contains(id) || !commands.isEmpty {
                         paths.insert(parents.joined(separator: " › "))
                     }
                     for command in commands { add(command, parents) }
@@ -86,7 +86,7 @@ struct Unit_App_Help {
             }
         }
         // SwiftUI's own items, which the file views answer.
-        for command in [Command.cut, .copy, .paste] {
+        for command in [Command.cut, .copy, .paste, .selectAll] {
             #expect(window.state(of: command) != .disabled(.notAvailableYet))
             paths.insert([MenuBar.title(for: "edit"), command.title].joined(separator: " › "))
         }

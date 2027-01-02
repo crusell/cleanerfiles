@@ -427,6 +427,10 @@ public final class PaneViewController: NSViewController {
         _ = fileViewController?.openContextMenu()
     }
 
+    func share() {
+        fileViewController?.share()
+    }
+
     func focusFileView() {
         view.window?.makeFirstResponder(fileViewController?.content)
     }

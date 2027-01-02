@@ -37,12 +37,18 @@ public final class WindowModel {
         didSet { leaveHiddenSidebar() }
     }
     var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
-    public var inspectorVisible = false
+    public var inspectorVisible = false {
+        didSet { leaveHiddenInspector() }
+    }
     /// As `hasRoomForSidebar`.
-    public var hasRoomForInspector = true
+    public var hasRoomForInspector = true {
+        didSet { leaveHiddenInspector() }
+    }
     var showsInspector: Bool { inspectorVisible && hasRoomForInspector }
     /// Follows the focus, and setting it moves the focus.
     public var sidebarHasFocus = false
+    /// As `sidebarHasFocus`.
+    public var inspectorHasFocus = false
     /// Hiding it moves the focus to the active pane.
     public var bottomPanel = BottomPanelState() {
         didSet {
@@ -84,6 +90,10 @@ public final class WindowModel {
     @ObservationIgnored public var onQuickLook: (() -> Void)?
     /// Opens the context menu of the selection in the active pane, or of the folder when nothing is selected.
     @ObservationIgnored public var onOpenContextMenu: (() -> Void)?
+    /// Opens the share picker of macOS at the selection of the active pane.
+    @ObservationIgnored public var onShare: (() -> Void)?
+    /// Opens a window that begins with this tab, which has left its pane. Set by `MainWindows`.
+    @ObservationIgnored var onTabForNewWindow: ((TabModel) -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
     @ObservationIgnored var onOpen: (() -> Void)?
     /// Opens a connection in the active pane.
@@ -108,6 +118,10 @@ public final class WindowModel {
     public var connectSheet: QuickConnectModel?
     /// Rename Items…, while its sheet is open.
     public internal(set) var batchRename: BatchRenameModel?
+    /// Select by Pattern…, while its sheet is open.
+    public internal(set) var patternSelection: PatternSelection?
+    /// Those of Open With. nil until the window has them.
+    var applications: Applications?
     public let fileCommands: FileCommandsModel
     /// The same one in all windows.
     public let pasteboard: PasteboardModel
@@ -193,31 +207,43 @@ public final class WindowModel {
         onFocusFileView?()
     }
 
+    private func leaveHiddenInspector() {
+        guard inspectorHasFocus, !showsInspector else { return }
+        inspectorHasFocus = false
+        onFocusFileView?()
+    }
+
     private enum Region: Equatable {
         case sidebar
         case pane(PaneSide)
         case bottomPanel
+        case inspector
     }
 
-    /// Moves the focus by `step` among the visible regions: the sidebar, the panes and the bottom panel. The inspector
-    /// comes with its view.
+    /// Moves the focus by `step` among the visible regions: the sidebar, the panes, the bottom panel and the inspector.
     func moveFocus(by step: Int) {
         let regions =
             (showsSidebar ? [Region.sidebar] : []) + visiblePanes.map(Region.pane)
-            + (bottomPanel.tab == nil ? [] : [.bottomPanel])
-        let focused: Region = sidebarHasFocus ? .sidebar : bottomPanelHasFocus ? .bottomPanel : .pane(activePane)
+            + (bottomPanel.tab == nil ? [] : [.bottomPanel]) + (showsInspector ? [.inspector] : [])
+        let focused: Region =
+            sidebarHasFocus
+            ? .sidebar
+            : bottomPanelHasFocus ? .bottomPanel : inspectorHasFocus ? .inspector : .pane(activePane)
         let current = regions.firstIndex(of: focused) ?? 0
         switch regions[(current + step + regions.count) % regions.count] {
         case .pane(let side):
             activePane = side
             onFocusFileView?()
-            bottomPanelHasFocus = false
+            (bottomPanelHasFocus, inspectorHasFocus) = (false, false)
         case .sidebar:
-            bottomPanelHasFocus = false
+            (bottomPanelHasFocus, inspectorHasFocus) = (false, false)
             sidebarHasFocus = true
         case .bottomPanel:
-            sidebarHasFocus = false
+            (sidebarHasFocus, inspectorHasFocus) = (false, false)
             bottomPanelHasFocus = true
+        case .inspector:
+            (sidebarHasFocus, bottomPanelHasFocus) = (false, false)
+            inspectorHasFocus = true
         }
     }
 

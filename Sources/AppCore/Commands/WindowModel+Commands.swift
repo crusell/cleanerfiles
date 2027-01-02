@@ -45,6 +45,18 @@ extension WindowModel {
             } else {
                 pasteboard.clearCut()
             }
+        case .openWith(let application): openSelection(with: application)
+        case .share: onShare?()
+        case .copyURL: copyURL()
+        case .invertSelection: invertSelection()
+        case .deselectAll: tab.selection = Selection()
+        case .selectByPattern: selectByPattern()
+        case .swapPanes: swapPanes()
+        case .equalisePanes: paneSplit = 0.5
+        case .showPreviousTab: showTab(by: -1)
+        case .showNextTab: showTab(by: 1)
+        case .moveTabToOtherPane: moveTabToOtherPane(at: pane(activePane).selectedTab, from: activePane)
+        case .moveTabToNewWindow: moveTabToNewWindow(at: pane(activePane).selectedTab, from: activePane)
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
@@ -193,7 +205,7 @@ extension WindowModel {
             .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
             .keyboardShortcuts, .bigger, .smaller, .connections, .settings, .openContextMenu,
-            .commandPalette,
+            .commandPalette, .invertSelection, .selectByPattern, .swapPanes,
             // macOS carries these out.
             .hide, .hideOthers, .quit, .minimise, .zoom, .enterFullScreen, .customiseToolbar:
             return .enabled
@@ -287,6 +299,11 @@ extension WindowModel {
         case .copy, .cut, .paste, .moveItemHere, .copyPath: return stateForPasteboard(command)
         case .startPreparedTransfers: return stateForPrepared
         case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
+        case .openWith, .share: return stateForLocalItems
+        case .copyURL: return stateForCopyURL
+        case .deselectAll: return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+        case .equalisePanes: return layout == .single ? .disabled(.onePaneShows) : .enabled
+        case .showPreviousTab, .showNextTab, .moveTabToOtherPane, .moveTabToNewWindow: return stateForTabs
         case .undo: return stateForUndo(.undo)
         case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }

@@ -1750,6 +1750,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
 - **Note from `M3-T20`**: Copy URL joins the menu of the badge (`PathBarViewController.showConnectionMenu`).
+- **Left**: the manual check has not been done by a person; the tests open no share picker and drag no tab with a real mouse. Synchronise Folders… and Sync Presets wait for `M4-T04`, and Show Terminal for milestone 8; the test expects them disabled until then.
 
 #### M4-T16: Parent folder row
 

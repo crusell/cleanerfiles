@@ -34,6 +34,7 @@ struct MainWindowView: View {
                 .inspector(isPresented: inspector) {
                     if let model = window.model.inspector {
                         InspectorView(inspector: model)
+                            .modifier(InspectorFocus(window: window.model))
                             .inspectorColumnWidth(min: Self.minimumInspectorWidth, ideal: 252, max: 360)
                     }
                 }
@@ -52,6 +53,7 @@ struct MainWindowView: View {
         .modifier(TransferListSheets(window: window.model))
         .modifier(ConnectToServerSheets(window: window))
         .modifier(BatchRenameSheets(window: window.model))
+        .modifier(SelectByPatternSheets(window: window.model))
         .onAppear {
             for id in others() { openWindow(id: Self.sceneID, value: id) }
         }

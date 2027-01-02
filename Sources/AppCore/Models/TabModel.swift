@@ -68,6 +68,8 @@ public final class TabModel {
             updateFolderColumns()
         }
     }
+    /// Counts the calls of `listingChanged`, for whoever waits for a row.
+    private(set) var rowChanges = 0
     /// Whether the keyboard is at the parent row. Never stored, and no part of `selection`, which holds names.
     package private(set) var isAtParentRow = false
     /// The name of the top visible row.
@@ -229,6 +231,7 @@ public final class TabModel {
 
     /// To be called when the rows of `listing` have changed, which is not observable.
     func listingChanged() {
+        rowChanges += 1
         selectFirst()
         updateFolderColumns()
     }

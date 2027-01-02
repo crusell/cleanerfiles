@@ -32,9 +32,7 @@ extension FileViewController {
         if window.isAtParentRow(tab), dataSource.hasParentRow, folder === tab {
             row = ListingDataSource.parentRow
         } else {
-            let selected = content.shownSelectedRows
-            let visible = content.fileRows(in: content.visibleRect)
-            row = selected.first(where: visible.contains) ?? selected.first
+            row = firstSelectedRow
         }
         if let row { content.scrollToRow(row) }
         guard let menu = contextMenu(atRow: row) else { return false }
@@ -46,6 +44,21 @@ extension FileViewController {
         }
         popUpMenu(menu, point, content)
         return true
+    }
+
+    /// One that shows, if there is one.
+    private var firstSelectedRow: Int? {
+        let selected = content.shownSelectedRows
+        let visible = content.fileRows(in: content.visibleRect)
+        return selected.first(where: visible.contains) ?? selected.first
+    }
+
+    /// The share picker of macOS, at the first selected row.
+    package func share() {
+        let files = window.selectedFileURLs
+        guard !files.isEmpty, let row = firstSelectedRow else { return }
+        content.scrollToRow(row)
+        showShare(files, content.frame(ofRow: row), content)
     }
 
     package func emptySpaceMenu() -> NSMenu? { contextMenu(atRow: nil) }
@@ -110,7 +123,9 @@ extension FileViewController {
     /// Without a key equivalent, which the menu bar has already.
     private func menuItem(for command: Command, isAllowed: Bool) -> NSMenuItem {
         let state = window.state(of: command)
-        let item = NSMenuItem(title: title(command.id), action: #selector(performContextItem), keyEquivalent: "")
+        // An app is named by itself.
+        let name = if case .openWith(let application) = command { application.name } else { title(command.id) }
+        let item = NSMenuItem(title: name, action: #selector(performContextItem), keyEquivalent: "")
         item.target = self
         item.representedObject = command
         item.isEnabled = isAllowed && state.isEnabled

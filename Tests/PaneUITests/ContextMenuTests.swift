@@ -1,10 +1,10 @@
-import AppCore
 import AppKit
 import Foundation
 import TestSupport
 import Testing
 import VFS
 
+@testable import AppCore
 @testable import PaneUI
 
 private let modes: [ViewMode] = [.list, .columns, .icons]
@@ -70,7 +70,7 @@ struct Unit_App_ContextMenu {
         #expect(
             enabled(items) == [
                 "file.open", "file.quickLook", "file.copyToOtherPane", "file.moveToOtherPane", "file.rename",
-                "file.duplicate", "file.getInfo", "file.calculateSize", "file.trashOrDelete",
+                "file.duplicate", "file.getInfo", "file.calculateSize", "file.share", "file.trashOrDelete",
             ])
         #expect(items.items.allSatisfy { $0.keyEquivalent.isEmpty })
 
@@ -94,6 +94,42 @@ struct Unit_App_ContextMenu {
         let menu = try rightClick("folder", in: app)
         #expect(selected(app) == ["folder"])
         #expect(ids(menu) == itemIDs)
+    }
+
+    @Test("Open With has the apps by their names, and an app gets the selected files")
+    func openWith() async throws {
+        let app = try await FileCommandApp(["a.txt", "b.txt"])
+        defer { app.close() }
+        let opened = Recorder<[String]>()
+        app.model.applications = Applications { _ in
+            ["Edit", "View"].map { Application(url: URL(filePath: "/Applications/\($0).app"), name: $0) }
+        } open: { files, application in
+            opened.append([application.name] + files.map(\.lastPathComponent))
+        }
+        await app.select("a.txt", "b.txt")
+        let menu = try rightClick("b.txt", in: app)
+        let item = try #require(menu.items.first { $0.title == "file.openWith" })
+        #expect(item.isEnabled)
+        let apps = try #require(item.submenu)
+        #expect(apps.items.map(\.title) == ["Edit", "View"])
+        apps.performActionForItem(at: 1)
+        #expect(opened.values == [["View", "a.txt", "b.txt"]])
+    }
+
+    @Test("Share… opens the picker at the first selected row, with the selected files", arguments: modes)
+    func share(_ mode: ViewMode) async throws {
+        let app = try await FileCommandApp(mode: mode)
+        defer { app.close() }
+        var shared: [(files: [URL], frame: NSRect)] = []
+        app.fileView.showShare = { files, frame, _ in shared.append((files, frame)) }
+        app.model.perform(.share)
+        #expect(shared.isEmpty, "Nothing is selected")
+        await app.select("a", "b")
+        app.model.perform(.share)
+        #expect(shared.map { $0.files.map(\.lastPathComponent).sorted() } == [["a", "b"]])
+        let view = app.fileView
+        let row = try #require(view.dataSource.row(of: name("a")))
+        #expect(shared.first?.frame == view.content.frame(ofRow: row))
     }
 
     @Test("A right click makes the pane active")

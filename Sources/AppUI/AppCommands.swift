@@ -125,10 +125,11 @@ struct MenuItems: View {
 }
 
 extension Command {
-    /// A folder to go to and a saved list are named by themselves.
+    /// A folder to go to, a saved list and an app are named by themselves.
     var title: String {
         if case .go(let location) = self { return location.path.name }
         if case .openTransferList(let name) = self { return VisibleName.isolated(name) }
+        if case .openWith(let application) = self { return VisibleName.isolated(application.name) }
         return Self.title(for: id)
     }
 

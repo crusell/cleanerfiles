@@ -459,6 +459,9 @@ struct Unit_App_Commands {
             "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…", "Settings…",
             "Open context menu for the selection", "Command Palette…", "Hide", "Hide Others", "Quit", "Minimise",
             "Zoom and tiling items", "Enter Full Screen", "Customise Toolbar…",
+            // These have reasons of their own (`Unit_App_MenuCommands`).
+            "Open With", "Share…", "Select by Pattern…", "Invert Selection", "Deselect All", "Swap Panes",
+            "Equalise Panes", "Show Previous Tab", "Show Next Tab", "Move Tab to Other Pane", "Move Tab to New Window",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

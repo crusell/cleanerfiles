@@ -219,6 +219,10 @@ public final class MainWindows {
     /// documented.
     var waitForLaunchWindow: () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
     private var newWindow = WindowID()
+    /// The tabs that windows still to be opened begin with.
+    private var tabsForNewWindows: [WindowID: TabModel] = [:]
+    /// Those of Open With.
+    public let applications: Applications
     /// The folder that the next window which opens goes to.
     private var folderForNextWindow: Location?
     private lazy var folderSizes = transfers.map { FolderSizes(measureTree: $0.measureTree) }
@@ -247,8 +251,9 @@ public final class MainWindows {
         remoteEdits: RemoteEditRegistry? = nil,
         pasteboard: PasteboardModel = PasteboardModel(),
         staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(),
-        openFile: @escaping @MainActor (URL) -> Void
+        applications: Applications = Applications(), openFile: @escaping @MainActor (URL) -> Void
     ) {
+        self.applications = applications
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
         let settings = settings ?? SettingsModel(defaults)
@@ -306,12 +311,21 @@ public final class MainWindows {
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }
         window.model.folderSizes = folderSizes
+        window.model.applications = applications
+        window.model.onTabForNewWindow = { [weak self] in self?.openWindow(with: $0) }
         window.recentCommands = recentCommands
         window.model.onAppCommand = { [weak self] in self?.onAppCommand?($0) }
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window
+    }
+
+    /// The window has an identifier of its own, so that it is none that already waits to open.
+    private func openWindow(with tab: TabModel) {
+        newWindow = WindowID()
+        tabsForNewWindows[newWindow] = tab
+        onNewWindow?()
     }
 
     private func opened(_ window: MainWindow) {
@@ -342,15 +356,20 @@ public final class MainWindows {
             for tab in window.panes.first.tabs + window.panes.second.tabs { tab.foldersFirst = settings.foldersFirst }
             return window
         }
+        let movedTab = tabsForNewWindows.removeValue(forKey: id)
+        let showsHiddenFiles = movedTab?.listing.arrangement.showsHiddenFiles
         defer { launchFolders = nil }
         func pane(_ path: VFSPath?) -> PaneModel {
             PaneModel(tab: settings.newTab(at: Location(fileSystem: .local, path: path ?? services.homeFolder)))
         }
         let window = WindowModel(
-            id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
+            id: id, first: movedTab.map(PaneModel.init) ?? pane(launchFolders?.left),
+            second: pane(launchFolders?.right),
             homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
             transfers: transfers, pasteboard: pasteboard, staging: staging, springLoading: springLoading)
         WindowDefaults(settings).apply(to: window)
+        // The tab stays as it was.
+        if let showsHiddenFiles { window.showsHiddenFiles = showsHiddenFiles }
         return window
     }
 

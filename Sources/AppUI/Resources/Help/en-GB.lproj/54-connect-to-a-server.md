@@ -26,7 +26,7 @@ Leave the password out of an address: you are asked for it when the server wants
 
 ## The state of a connection
 
-The badge at the end of the path bar says how the connection is. Click it to choose Disconnect or Reconnect. **Server › Disconnect** and **Server › Reconnect** do the same.
+The badge at the end of the path bar says how the connection is. Click it to choose Disconnect or Reconnect. **Server › Disconnect** and **Server › Reconnect** do the same. **Copy URL** in that menu copies the address of the selected items, or of the folder.
 
 - **Not Connected**: there is no connection. **Connect** opens it. The pane says whether you disconnected, the server was idle, or the tab was restored.
 - **Connecting**: a spinner with **Cancel**, or press Esc. Questions about host keys and passwords appear as sheets.

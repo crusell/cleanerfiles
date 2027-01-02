@@ -76,10 +76,10 @@ struct Unit_App_Palette {
 
     @Test("Every command is found by its name, with its shortcut, its state and the reason when it is disabled")
     func everyCommand() throws {
-        // Those with a folder, server or preset of their own are in the other groups, or come with their feature.
+        // Those with a folder, server, preset or app of their own are in the other groups, or come with their feature.
         let all = CommandRow.commands.values.joined().filter {
             switch $0 {
-            case .go, .connect, .runSyncPreset: false
+            case .go, .connect, .runSyncPreset, .openWith: false
             default: true
             }
         }
@@ -95,6 +95,21 @@ struct Unit_App_Palette {
             if item.state.disabledReason != nil { disabled += 1 }
         }
         #expect(disabled > 0 && disabled < all.count)
+    }
+
+    @Test("The apps of Open With are named with it, and come after the other commands that match as well")
+    func openWith() async throws {
+        let apps = (1...12).map { Application(url: URL(filePath: "/Applications/\($0).app"), name: "\($0)") }
+        model.applications = Applications { _ in apps }
+        for list in 1...2 { files.release(9, ofList: list) }
+        try await until { model.pane(.first).currentTab.listing.state == .loaded }
+        model.pane(.first).currentTab.selection.select(name("Dog.txt"))
+        let palette = palette("open")
+        #expect(palette.selected?.id == .command(.open))
+        let shown = items(palette, .commands)
+        #expect(shown.contains { $0.title == "file.openWith: file.openWith" })
+        let firstApp = try #require(shown.firstIndex { if case .command(.openWith) = $0.id { true } else { false } })
+        #expect(shown[..<firstApp].allSatisfy { $0.state.isEnabled })
     }
 
     @Test("A command of a submenu is named with it")

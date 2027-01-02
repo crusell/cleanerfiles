@@ -38,6 +38,7 @@ final class PaneAreaViewController: NSSplitViewController {
         splitView.dividerStyle = .thin
         for pane in panes {
             addSplitViewItem(NSSplitViewItem(viewController: pane))
+            pane.tabStrip.onDrop = { [weak self] in self?.dropTab($0, from: $1, at: $2) }
         }
         observe()
     }
@@ -79,6 +80,26 @@ final class PaneAreaViewController: NSSplitViewController {
 
     func openContextMenu() {
         activePane.openContextMenu()
+    }
+
+    func share() {
+        activePane.share()
+    }
+
+    // MARK: - Tabs
+
+    /// The end of a drag that began on a tab: over the other pane the tab moves there, and outside the window into a
+    /// window of its own. Anywhere else it stays.
+    private func dropTab(_ tab: TabModel, from side: PaneSide, at point: NSPoint) {
+        guard let window = view.window, let index = model.pane(side).tabs.firstIndex(where: { $0 === tab }) else {
+            return
+        }
+        let other = panes[side == .first ? 1 : 0].view
+        if model.visiblePanes.contains(side.other), other.bounds.contains(other.convert(point, from: nil)) {
+            model.moveTabToOtherPane(at: index, from: side)
+        } else if !NSRect(origin: .zero, size: window.frame.size).contains(point) {
+            model.moveTabToNewWindow(at: index, from: side)
+        }
     }
 
     // MARK: - Following the window

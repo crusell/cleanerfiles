@@ -41,6 +41,15 @@ public final class PaneModel {
         tabs = reordered
     }
 
+    /// No observer sees `tabs` without the current tab, as for `moveTab`.
+    func exchangeTabs(with other: PaneModel) {
+        let (mine, shown) = (tabs, currentTab)
+        (tabs, currentTab) = (mine + other.tabs, other.currentTab)
+        tabs = other.tabs
+        (other.tabs, other.currentTab) = (other.tabs + mine, shown)
+        other.tabs = mine
+    }
+
     /// `nil`, and nothing changes, for the only tab. The same tab stays selected; if it is the removed one, the tab
     /// that takes its index, or the last.
     func removeTab(at index: Int) -> TabModel? {

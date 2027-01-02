@@ -18,7 +18,7 @@ public enum MenuBar {
         case .file:
             [
                 commands(.newWindow, .newTab, .newFolder, .newFile),
-                commands(.open, .openWith, .editInExternalEditor, .quickLook),
+                commands(.open) + [openWith] + commands(.editInExternalEditor, .quickLook),
                 commands(
                     .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane, .rename,
                     .batchRename, .duplicate, .extractHere, .extractToOtherPane),
@@ -69,6 +69,8 @@ public enum MenuBar {
     /// The saved lists come between them.
     public static let transferLists = [Command.saveTransferList, .manageTransferLists]
 
+    private static let openWith = Item.submenu("file.openWith", [])
+
     private static let sortBy = Item.submenu(
         "view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))
 
@@ -83,7 +85,7 @@ public enum MenuBar {
         switch target {
         case .items(let isLocal):
             [
-                commands(.open, .openWith) + (isLocal ? [] : commands(.editInExternalEditor)) + commands(.quickLook),
+                commands(.open) + [openWith] + (isLocal ? [] : commands(.editInExternalEditor)) + commands(.quickLook),
                 commands(.copyToOtherPane, .moveToOtherPane),
                 commands(.rename, .batchRename, .extractHere, .duplicate),
                 commands(.copy, .copyPath) + (isLocal ? [] : commands(.copyURL)),
@@ -115,6 +117,7 @@ extension WindowModel {
     public func commands(inSubmenu id: String, or fixed: [Command] = []) -> [Command] {
         switch id {
         case "go.location": recentFolders.locations.map(Command.go)
+        case "file.openWith": applicationsForSelection.map(Command.openWith)
         case "server.connect": (remote?.saved ?? []).filter(\.isFavourite).map { .connect($0.id) }
         case "server.transferLists":
             fixed.prefix(1) + (prepared?.savedLists ?? []).map { .openTransferList($0.name) } + fixed.dropFirst()
