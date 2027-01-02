@@ -108,7 +108,10 @@ final class Unit_App_QuickLookPlaceholder {
         #expect(files == 1)
         #expect(url(items)?.path == "/cache/photo.jpg")
         items.close()
-        try await eventually { self.requests.values.contains(.removeFromCache(self.fetched.values[0])) }
+        try await eventually {
+            self.requests.values.contains(
+                .removeFromCache(self.fetched.values[0], purpose: .preview, discardingChanges: false))
+        }
     }
 
     @Test("A large file is fetched after the button or Return")

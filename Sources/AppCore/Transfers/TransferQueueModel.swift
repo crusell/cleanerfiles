@@ -715,7 +715,10 @@ import VFS
     }
 
     public func pause(_ ids: [JobID]) async { await perform("pause", ids.map(Request.pause)) }
-    public func resume(_ ids: [JobID]) async { await perform("resume", ids.map(Request.resume)) }
+    /// False if the engine has refused one.
+    @discardableResult public func resume(_ ids: [JobID]) async -> Bool {
+        await perform("resume", ids.map(Request.resume)).isEmpty
+    }
 
     /// Why the engine would not cancel one of them. Nil also for a job that is no longer in its queue: the next reply
     /// takes the row away.
@@ -723,8 +726,11 @@ import VFS
         await perform("cancel", ids.map(Request.cancel)).first { !Self.isJobGone($0) }
     }
 
-    public func retryFailed(_ id: JobID) async {
-        if await perform("retryFailed", [.retryFailed(id)]).isEmpty { reloadItems(of: id) }
+    /// False if the engine has refused it.
+    @discardableResult public func retryFailed(_ id: JobID) async -> Bool {
+        guard await perform("retryFailed", [.retryFailed(id)]).isEmpty else { return false }
+        reloadItems(of: id)
+        return true
     }
 
     /// Nil means last.
@@ -777,7 +783,7 @@ import VFS
         if case .other("EngineService", 2, _) = error { true } else { false }
     }
 
-    private static let wrongReply = VFSError.protocolViolation(detail: "A reply of the wrong type")
+    nonisolated static let wrongReply = VFSError.protocolViolation(detail: "A reply of the wrong type")
 
     static func vfsError(_ error: any Error) -> VFSError {
         if let error = error as? VFSError { return error }

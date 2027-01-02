@@ -28,8 +28,12 @@ public enum Request: Codable, Sendable, Equatable {
     case resolveConflict(ConflictResolution)
     case syncCompare(SyncSpec)
     /// Runs as a job whose `JobID` is the id of this request, so the app can follow its `jobProgress`.
-    case fetchToCache(Location, purpose: CachePurpose)
-    case removeFromCache(Location)
+    /// `discardingChanges`: the file of the server takes the place of an edit copy with unsent changes, which stays if the
+    /// download fails.
+    case fetchToCache(Location, purpose: CachePurpose, discardingChanges: Bool = false)
+    /// Takes one purpose of the file away. It is deleted when none is left and an edit copy has no unsent changes, or they
+    /// are to be discarded.
+    case removeFromCache(Location, purpose: CachePurpose, discardingChanges: Bool)
     case openTerminalInfo(ConnectionID)
     case measureTree(Location)
     case listSSHConfigHosts

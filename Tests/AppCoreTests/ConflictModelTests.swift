@@ -92,6 +92,18 @@ struct Unit_App_ConflictModel {
         try await until { shown(second) != nil }
     }
 
+    @Test("The question of an edited file waits for Resolve, and still counts")
+    func editedFile() async throws {
+        openWindows()
+        try await load(job)
+        let question = raise(job, item, .remoteChanged)
+        #expect(shown(first) == nil && shown(second) == nil && transfers.totals.needsAttention)
+        conflicts.resolve(job, in: first)
+        #expect(shown(first) == question)
+        conflicts.putAside(job)
+        #expect(shown(first) == nil)
+    }
+
     @Test("Thousands of questions of one job do not make each event slow")
     func manyQuestions() async throws {
         openWindows()

@@ -138,7 +138,7 @@ package final class IconViewController: FileViewController {
             item.icon.show(
                 IconItemView.Content(
                     name: entry.name.display, icon: icon, isDimmed: entry.isHidden || isCut,
-                    spokenText: isCut ? Self.spokenCut(entry.name.display) : nil, isBusy: isBusy(entry.name)),
+                    spokenText: isCut ? Self.spokenCut(entry.name.display) : nil, accessory: accessory(of: entry)),
                 metrics: metrics)
         }
         item.icon.isEmphasized = grid.isEmphasized

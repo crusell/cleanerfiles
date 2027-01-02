@@ -659,7 +659,7 @@ struct Unit_Transfer_Journal {
 
     // MARK: Retention
 
-    @Test func onlyTheNewestThousandTerminalJobsAreKept() throws {
+    @Test func aThousandTerminalJobsAreKept() throws {
         try withDirectory { directory in
             let journal = try open(directory) { date(2000) }
             let terminal = JobState.allCases.filter(\.isTerminal)
@@ -672,7 +672,10 @@ struct Unit_Transfer_Journal {
             for job in jobs { try journal.add(job) }
             let open = try JobState.allCases.filter { !$0.isTerminal }.map { try newJob(state: $0, position: 2000) }
             for job in open { try journal.add(job) }
-            let oldest = jobs.filter { try! #require($0.job.finishedAt) < date(3) }
+            // The completed ones go first, whatever else is older.
+            let oldest = Array(
+                try jobs.filter { $0.job.state == .completed }
+                    .sorted { try #require($0.job.finishedAt) < #require($1.job.finishedAt) }.prefix(3))
             for job in oldest {
                 let item = try newItem(journal.makeItemID(), of: job, state: .failed)
                 try journal.save(

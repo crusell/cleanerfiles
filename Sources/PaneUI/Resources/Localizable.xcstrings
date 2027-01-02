@@ -1,6 +1,27 @@
 {
   "sourceLanguage" : "en-GB",
   "strings" : {
+    "edit.editing" : {
+      "comment" : "What VoiceOver reads for a file that is open in an editor. %@ is its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, Editing" } }
+      }
+    },
+    "edit.problem" : {
+      "comment" : "The same, when saved changes could not be uploaded.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, Editing, changes not uploaded" } }
+      }
+    },
+    "edit.transfer" : {
+      "comment" : "The same, while the file is downloaded or uploaded.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, Editing, transferring" } }
+      }
+    },
     "pane.accessibility.first" : {
       "comment" : "Accessibility label of the first pane of a window: the left one, or the upper one when the panes are stacked.",
       "extractionState" : "manual",
@@ -321,6 +342,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This folder is read-only" } }
       }
     },
+    "pane.status.edits" : {
+      "comment" : "Status bar: the rest of the line, and how many files of the folder are open in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$lld file being edited" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$lld files being edited" } }
+            }
+          }
+        }
+      }
+    },
     "pane.status.error.alreadyExists" : {
       "comment" : "Status bar: why a folder could not be shown.",
       "extractionState" : "manual",
@@ -564,6 +599,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } }
+      }
+    },
+    "pane.status.opening" : {
+      "comment" : "Status bar: a file of a server is downloaded to be opened in an editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Opening “%@”…" } }
       }
     },
     "pane.status.reconnecting" : {

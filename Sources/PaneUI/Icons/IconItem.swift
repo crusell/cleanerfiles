@@ -65,8 +65,8 @@ final class IconItemView: NSView {
         var isDimmed: Bool
         /// What VoiceOver reads instead of the name.
         var spokenText: String?
-        /// The item is being renamed: a spinner at the corner of the icon.
-        var isBusy = false
+        /// At the corner of the icon.
+        var accessory: ItemAccessory?
     }
 
     private(set) var content: Content?
@@ -75,8 +75,7 @@ final class IconItemView: NSView {
     var isEmphasized = false { didSet { redraw(isSelected && isEmphasized != oldValue) } }
     var isFocusRow = false { didSet { redraw(isFocusRow != oldValue) } }
     var isDropTarget = false { didSet { redraw(isDropTarget != oldValue) } }
-    /// Made for a busy item only.
-    private var accessory: NSView?
+    private var accessory: ShownAccessory?
     var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     override var isFlipped: Bool { true }
@@ -88,7 +87,7 @@ final class IconItemView: NSView {
         self.metrics = metrics
         toolTip = content.name
         setAccessibilityIdentifier("pane.icons.item." + content.name)
-        BusyAccessory.update(&accessory, isBusy: content.isBusy, reducesMotion: reducesMotion(), in: self)
+        ShownAccessory.update(&accessory, to: content.accessory, reducesMotion: reducesMotion(), in: self)
         placeAccessory()
         needsDisplay = true
     }
@@ -101,9 +100,9 @@ final class IconItemView: NSView {
     private func placeAccessory() {
         guard let accessory, let metrics else { return }
         let plate = metrics.plate(in: bounds)
-        accessory.frame = NSRect(
-            x: plate.maxX - BusyAccessory.size, y: plate.maxY - BusyAccessory.size, width: BusyAccessory.size,
-            height: BusyAccessory.size)
+        accessory.view.frame = NSRect(
+            x: plate.maxX - ShownAccessory.size, y: plate.maxY - ShownAccessory.size, width: ShownAccessory.size,
+            height: ShownAccessory.size)
     }
 
     private func redraw(_ isNeeded: Bool) {
@@ -191,7 +190,7 @@ final class IconItemView: NSView {
     override func accessibilityLabel() -> String? {
         guard let content else { return nil }
         let name = content.spokenText ?? content.name
-        return content.isBusy ? BusyAccessory.spoken(name) : name
+        return content.accessory?.spoken(name) ?? name
     }
     override func isAccessibilitySelected() -> Bool { isSelected }
 }

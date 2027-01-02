@@ -570,12 +570,12 @@ Mockup: [09-terminal-archive-remote-edit.html](mockups/09-terminal-archive-remot
 
 ### 16.1 Remote editing
 
-Edit in External Editor (F4, or ⌘↓ / double-click on a remote file whose type opens in an editor, per the Editing setting) downloads the file to a private temporary folder, opens it in the chosen editor, and watches it. Each save uploads automatically.
+Edit in External Editor (F4) downloads the file to a private temporary folder, opens it in the editor of its type or else TextEdit, and watches it. A double-click does not edit. Each save uploads automatically.
 
 Indicators, from most local to most global:
 
 1. **Row accessory** in every pane showing that file: `pencil` and "Editing"; progress ring while uploading; red warning triangle on failure.
-2. **Pane banner** (neutral, accent `pencil.circle`): "**name** is open in *Editor*. Saved changes upload automatically · last upload 14:02:11" with **Upload Now** and **Stop Editing**. With several files: "3 files are being edited" and a **Show** link that opens the list.
+2. **Pane banner** (neutral, accent `pencil.circle`): "**name** is open in *Editor*. Saved changes upload automatically · last upload 14:02:11" with **Upload Now** and **Stop Editing**. With several files: "3 files are being edited" and **Show**, which adds a line for each. A file with a conflict or an error always has its own line.
 3. **Status bar**: "… · 1 file being edited".
 4. **Transfers panel**: each upload is a normal row; a "Remote Edits" group lists watched files with editor name, last upload time and a Stop Editing action.
 5. **Notification** on upload failure when Cleaner is in the background.
@@ -587,12 +587,12 @@ States:
 | Loading (downloading to open) | Row accessory ring; status bar "Opening name…". No sheet. |
 | Uploading after save | Neutral banner with ring: "Uploading **name**… 2 KB of 3 KB". Typically visible for under a second. |
 | Uploaded | Banner returns to the watching text with the new time; the row's date and size update. |
-| Conflict (server copy changed since download) | Orange banner: "**name** changed on the server since you opened it (time, by user if known). Your saved changes aren't uploaded yet." Actions: **Compare…** (Quick Look both), **Overwrite**, **Discard Mine**. Nothing uploads until the user chooses. |
+| Conflict (server copy changed since download) | Orange banner: "**name** changed on the server since you opened it (time, by user if known). Your saved changes aren't uploaded yet." Actions: **Overwrite**, **Discard Mine**. Nothing uploads until the user chooses. |
 | Error (upload failed) | Red banner: "**Upload of name failed**: reason. Your edits are safe in the local copy. Will retry when reconnected." Actions: **Retry Now**, **Show Local Copy**. |
 | Offline | As error, with reason "connection lost"; uploads queue and run on reconnect, then the conflict check applies. |
 | Empty | No banner, no accessory. |
 
-Stop Editing with unsaved-to-server changes asks: "Upload your latest changes to "name" before closing?" (Upload, Discard, Cancel). Quitting Cleaner with pending uploads asks the same for all, and termination waits for the uploads. Closing the file in the editor is not detectable in general, so editing ends when the user chooses Stop Editing, disconnects, or after the connection has been closed for the retention period (setting, default 24 hours), with the local copy kept until then.
+Stop Editing with unsaved-to-server changes asks: "Upload your latest changes to "name" before closing?" (Upload, Discard, Cancel). Quitting Cleaner with pending uploads asks the same for all, and termination waits for the uploads. Closing the file in the editor is not detectable in general, so editing ends when the user chooses Stop Editing, the editor quits, or the user disconnects or quits Cleaner.
 
 ### 16.2 Terminal panel
 

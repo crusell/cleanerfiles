@@ -131,6 +131,9 @@ private struct Attempt {
             if !wasCopied { try await finishInterrupted() }
         }
         if removesSource { try await removeSource() }
+        if work.edit != nil {
+            details.resultSnapshot = Snapshot(try await destination.stat(publication.final, followSymlinks: false))
+        }
     }
 
     /// Whether an earlier run has given the new file its final name.
@@ -340,6 +343,38 @@ private struct Attempt {
         }
     }
 
+    /// Whether the edited file `entry` takes the place of `existing`, which the server has now (transfers.md section 19). False
+    /// if the server has the same already. Every other answer is thrown.
+    private mutating func replacesEdited(
+        _ existing: Entry?, _ baseline: Snapshot, _ policy: RemoteChangePolicy, with entry: Entry
+    ) async throws -> Bool {
+        if let existing {
+            // Its content is never what was edited.
+            if !existing.isFileOrLink { throw VFSError.isADirectory(publication.final) }
+            if existing.kind == .file, baseline.isStill(Snapshot(existing)) { return true }
+        }
+        let decision = details.conflict?.decision(for: .remoteChanged)
+        if decision == .skip { throw ConflictOutcome.skip(warning: nil) }
+        let now = existing.map(Snapshot.init)
+        if policy == .overwrite { return true }
+        // Not for what somebody has saved since the user was asked. `resultSnapshot` is what the question was about.
+        if decision == .replace,
+            now == nil || now == details.resultSnapshot
+                || details.resultSnapshot?.isStill(now!) == true
+        {
+            return true
+        }
+        // An earlier upload can have ended before anybody heard of it.
+        if existing?.kind == .file, try await hasContentOfSource() {
+            try await startOver()
+            details.sourceSnapshot = Snapshot(entry)
+            return false
+        }
+        details.resultSnapshot = now
+        try await work.save(details)
+        throw ConflictOutcome.ask(.remoteChanged, source: entry, destination: existing)
+    }
+
     /// Judges what has the final name. Nil if nothing has it any more.
     private mutating func judge(
         _ existing: Entry, _ check: ConflictCheck
@@ -402,7 +437,8 @@ private struct Attempt {
         if isLink, !capabilities.symlinks { throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped) }
         let existing = try await destination.entryIfPresent(at: publication.final)
         hasLookedFree = existing == nil
-        if existing == nil {
+        // The answer about an edited file counts also when that is gone.
+        if existing == nil, work.edit == nil {
             let before = details.conflict
             details.dropDecision()
             // A question about partial data keeps what the journal has.
@@ -412,6 +448,7 @@ private struct Attempt {
         let entry = try await source.stat(from, followSymlinks: work.isForCache)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
+        if let edit = work.edit, try await !replacesEdited(existing, edit.baseline, edit.policy, with: entry) { return }
         let check = ConflictCheck(
             work: work, destination: destination, capabilities: capabilities, source: entry,
             resumable: mayTakeOver(capabilities) ? publication.temporary : nil)
@@ -478,6 +515,7 @@ private struct Attempt {
         } else {
             var preserved = try await preservedAttributes(of: entry, for: capabilities)
             // The look at the source folder can be answered from the cache of a mount.
+            if work.edit != nil, let existing, existing.kind == .file { preserved.keepPermissions(of: existing) }
             if removesSource, let existing, replaces,
                 !isTemporary || check.canBeOneName(from, publication.final) && existing.canBeSameFile(as: entry)
             {

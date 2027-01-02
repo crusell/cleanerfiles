@@ -41,6 +41,12 @@ struct PreservedAttributes: Sendable {
         }
     }
 
+    /// An edited file keeps those that it has on the server.
+    mutating func keepPermissions(of replaced: Entry) {
+        // Never the bits that let a file run as its owner.
+        if capabilities.posixPermissions { permissions = replaced.permissions.map { $0.mode & 0o777 } }
+    }
+
     /// For a moved file that replaces one that can be itself, seen on another way. If it is, only the new date tells
     /// before the source is removed (transfers.md section 6.3).
     mutating func leaveNewDate() {

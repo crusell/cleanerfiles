@@ -79,7 +79,7 @@ import AppKit
 }
 
 /// Puts the alert up as a sheet of the front window, or as a window of its own when there is none that shows.
-@MainActor private final class AlertPresenter: NSObject {
+@MainActor final class AlertPresenter: NSObject {
     private var respond: QuitPrompt.Respond?
 
     func present(_ alert: NSAlert, respond: @escaping QuitPrompt.Respond) {

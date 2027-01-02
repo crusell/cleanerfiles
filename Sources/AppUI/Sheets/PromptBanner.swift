@@ -92,9 +92,13 @@ struct PromptBanner: View {
 
     var body: some View {
         let rows = PromptBannerContent(connection, coordinator: coordinator).rows
-        if !rows.isEmpty {
+        let edits = window.remoteEdits.map { RemoteEditBannerContent(connection, edits: $0) }
+        if !rows.isEmpty || edits?.isEmpty == false {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows, id: \.kind) { row($0) }
+                if let registry = window.remoteEdits, let edits {
+                    RemoteEditBanner(content: edits, edits: registry)
+                }
             }
             .controlSize(.small)
             .padding(.horizontal, 10)
@@ -102,17 +106,18 @@ struct PromptBanner: View {
             // The pane takes the ideal height, which has to be the one for the width that the pane gives.
             .frame(minWidth: 0, idealWidth: width > 0 ? width : nil, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-            .background(tint(of: rows).opacity(0.12))
-            .border(tint(of: rows), width: contrast == .increased ? 1 : 0)
+            .background(tint(of: rows, edits).opacity(0.12))
+            .border(tint(of: rows, edits), width: contrast == .increased ? 1 : 0)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("connection.banner")
         }
     }
 
     /// That of the first row.
-    private func tint(of rows: [PromptBannerContent.Row]) -> Color {
+    private func tint(of rows: [PromptBannerContent.Row], _ edits: RemoteEditBannerContent?) -> Color {
         switch rows.first?.kind {
         case .offline, .stopped: .red
+        case nil: edits?.tint ?? .secondary
         default: .orange
         }
     }

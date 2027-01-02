@@ -219,6 +219,11 @@ struct Unit_App_ServerCommands {
         main.model.perform(.cancel)
         try await app.engine.settle()
         #expect(app.disconnects == 0 && main.folders.first.tab.filter == nil)
+        // Files that are open in an editor stay so, and nobody is asked about them.
+        main.model.remote?.beforeDisconnect = { _ in
+            Issue.record("Esc is no Disconnect")
+            return false
+        }
         main.model.perform(.cancel)
         _ = try await app.engine.next(.disconnect(spec.id))
         #expect(main.folders.first.tab.location == (try folder(spec, "srv")))
