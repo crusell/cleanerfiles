@@ -728,6 +728,27 @@ final class Unit_App_RemoteEdit {
         }
     }
 
+    @Test("What happens before the sessions are restored does not forget them", arguments: [true, false])
+    func earlyEnd(opensFile: Bool) async throws {
+        _ = try await open()
+        try server.write("mine")
+        let next = makeRegistry()
+        if opensFile {
+            next.edit(notes)
+            try await until { next.sessions.first?.state != .downloading }
+            #expect(storedCount == 1, "The new session has taken the place of the old one")
+        } else {
+            next.removeDiscarded()
+            #expect(storedCount == 1)
+            await next.restore()
+            #expect(next.prompt == .recovered(name: "notes.txt"))
+        }
+    }
+
+    private var storedCount: Int? {
+        (try? Data(contentsOf: store)).flatMap { try? JSONDecoder().decode([StoredEditSession].self, from: $0) }?.count
+    }
+
     @Test("A session whose copy has gone is not restored, and a broken file is no obstacle")
     func nothingToRestore() async throws {
         _ = try await open()

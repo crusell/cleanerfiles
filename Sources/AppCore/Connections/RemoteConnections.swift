@@ -110,11 +110,18 @@ import VFS
     public func disconnect(_ id: ConnectionID) {
         Task {
             if let beforeDisconnect, await !beforeDisconnect(id) { return }
-            do {
-                try await coordinator.disconnect(id)
-            } catch {
-                log.error("Cannot disconnect: \(.public(String(reflecting: type(of: error))))")
-            }
+            await end(id)
+        }
+    }
+
+    /// Esc while it connects. What the app does with files of the connection goes on when it is back.
+    func cancelConnect(_ id: ConnectionID) { Task { await end(id) } }
+
+    private func end(_ id: ConnectionID) async {
+        do {
+            try await coordinator.disconnect(id)
+        } catch {
+            log.error("Cannot disconnect: \(.public(String(reflecting: type(of: error))))")
         }
     }
 

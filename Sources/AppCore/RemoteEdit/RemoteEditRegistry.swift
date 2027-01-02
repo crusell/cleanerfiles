@@ -47,6 +47,8 @@ import VFS
     /// A new session for the file waits for these, or it could lose its copy.
     @ObservationIgnored private var removals: [Location: Task<Void, Never>] = [:]
     @ObservationIgnored private var connected: Set<ConnectionID> = []
+    /// What `restore` has yet to look at. Until then it is stored again with the sessions of this run.
+    @ObservationIgnored private lazy var earlier = storedSessions()
 
     package init(
         engine: JobEngine, transfers: TransferQueueModel, connections: ConnectionStates, system: RemoteEditSystem,
@@ -134,6 +136,7 @@ import VFS
             try Task.checkCancellation()
             session.state = .watching
             watch(session, changes)
+            earlier.removeAll { $0.remote == session.remote }
             save()
             // Changes of an earlier session that ended without its app.
             check(session)
@@ -570,12 +573,12 @@ import VFS
 
     /// Call it once, when the queue has been read.
     package func restore() async {
-        guard let store, let data = try? Data(contentsOf: store) else { return }
-        guard let stored = try? JSONDecoder().decode([StoredEditSession].self, from: data) else {
-            return log.error("Cannot read the edit sessions of the last run")
-        }
-        for session in stored.map(\.session) where self.session(of: session.location) == nil {
-            guard session.stamp != nil, let file = session.file, let editor = session.editor else { continue }
+        guard !earlier.isEmpty else { return }
+        while !earlier.isEmpty {
+            let session = earlier.removeFirst().session
+            guard self.session(of: session.location) == nil, session.stamp != nil, let file = session.file,
+                let editor = session.editor
+            else { continue }
             sessions.append(session)
             let isUnsent = session.hasUnsentChanges
             session.waitsForUser = isUnsent
@@ -594,6 +597,14 @@ import VFS
         save()
     }
 
+    private func storedSessions() -> [StoredEditSession] {
+        guard let store, let data = try? Data(contentsOf: store) else { return [] }
+        do { return try JSONDecoder().decode([StoredEditSession].self, from: data) } catch {
+            log.error("Cannot read the edit sessions of the last run")
+            return []
+        }
+    }
+
     private func recover(_ session: RemoteEditSession, _ choice: Choice) {
         switch choice {
         case .upload: uploadNow(session)
@@ -610,7 +621,7 @@ import VFS
     /// After every change that the next launch needs to know of.
     private func save() {
         guard let store else { return }
-        let stored = sessions.compactMap(StoredEditSession.init)
+        let stored = earlier + sessions.compactMap(StoredEditSession.init)
         do {
             if stored.isEmpty {
                 try? FileManager.default.removeItem(at: store)
