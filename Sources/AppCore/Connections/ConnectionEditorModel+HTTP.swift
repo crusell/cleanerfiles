@@ -42,11 +42,12 @@ extension ConnectionSpec {
 }
 
 extension S3Options {
-    /// Also the endpoint, where the preset's template has the region and the endpoint still follows it.
+    /// Also the endpoint, where the preset's template has the region and the endpoint still follows it: empty while
+    /// the region is, so that it follows the next one.
     mutating func change(region new: String) {
         let preset = S3Preset.preset(for: provider)
         if provider != .aws, endpoint.isEmpty || endpoint == preset.endpoint(region: region) {
-            endpoint = preset.endpoint(region: new) ?? endpoint
+            endpoint = preset.endpoint(region: new) ?? ""
         }
         region = new
     }
