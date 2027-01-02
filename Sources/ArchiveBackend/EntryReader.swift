@@ -3,7 +3,7 @@ import Foundation
 import VFS
 
 /// Reads the content of entries with one `ArchiveReader`, which can only go forward. Every call is made on the queue
-/// of the archive.
+/// of its session.
 struct EntryReader {
     /// What of an archive entry is read.
     struct Place {

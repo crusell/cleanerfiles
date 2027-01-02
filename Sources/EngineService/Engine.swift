@@ -28,6 +28,7 @@ final class Engine: Sendable {
     let clock: EngineClock
     let backends: BackendRegistry
     let pools: ConnectionPools
+    let archives: ArchivePool
     let jobs: JobHost
     let plans = SyncPlanStore()
     private let greeting = Greeting()
@@ -49,12 +50,38 @@ final class Engine: Sendable {
                 }
                 return try backends.makeLink(for: spec, context)
             })
+        archives = ArchivePool(
+            clock: clock,
+            indexDirectory: { [greeting] in
+                greeting.hello.withLock { $0?.cacheDirectory }.map {
+                    URL(filePath: $0, directoryHint: .isDirectory).appending(path: "ArchiveIndex")
+                }
+            }, isConnected: { [pools] in pools.status(of: $0).isConnected })
         jobs = JobHost(
-            sessions: pools, clock: clock, activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })
-        // `jobs` holds the pools.
+            sessions: EngineSessions(pools: pools, archives: archives), clock: clock,
+            activeFileSystemsChanged: { [pools, archives] in
+                pools.jobFileSystemsChanged()
+                archives.update()
+            })
+        // `jobs` holds the pools, and `archives` holds `pools`.
         pools.observe(
-            statusChanged: { [weak jobs] in jobs?.sessionsChanged() },
+            statusChanged: { [weak jobs, weak archives] in
+                archives?.update()
+                jobs?.sessionsChanged()
+            },
             jobFileSystems: { [weak jobs] in jobs?.fileSystemsOfActiveJobs() ?? [] })
+        archives.observe(
+            ArchivePool.Surroundings(
+                stat: { [weak self] container in
+                    guard let self else { throw VFSError.cancelled }
+                    return try await fileSystem(container.fileSystem).stat(container.path, followSymlinks: true)
+                },
+                fetch: { [weak self] container in
+                    guard let self else { throw VFSError.cancelled }
+                    return try await fetchToCache(container, for: .archive, as: JobID())
+                },
+                jobFileSystems: { [weak jobs] in jobs?.fileSystemsOfActiveJobs() ?? [] },
+                statusChanged: { [weak jobs] in jobs?.sessionsChanged() }))
     }
 
     /// The values of the last `hello`, with the settings of a later `updateSettings`. nil before the first `hello`.
@@ -92,10 +119,21 @@ final class Engine: Sendable {
     }
 
     /// The file system for a request. Throws `connectionLost` for a connection that is not open, also when a restart of
-    /// the engine closed it. One that was disconnected as idle connects again.
+    /// the engine closed it. One that was disconnected as idle connects again. An archive is opened, and gives each name
+    /// once.
     func fileSystem(_ id: FileSystemID) async throws -> any FileSystem {
         if case .connection(let connection) = id, !backends.has(id) { return try await pools.fileSystem(connection) }
+        if case .archive(let container) = id, !backends.has(id) {
+            return try await archives.transferSession(container)
+        }
         return try backends.fileSystem(id)
+    }
+
+    /// The file system for a listing or a single entry that the app shows. Of an archive it gives the entries while they
+    /// are being found.
+    func browseFileSystem(_ id: FileSystemID, looksAtServer: Bool) async throws -> any FileSystem {
+        guard case .archive(let container) = id, !backends.has(id) else { return try await fileSystem(id) }
+        return try await archives.browseSession(container, looksAtServer: looksAtServer)
     }
 
     /// The file system for a comparison whose last one has lost its connection. Waits while the connection comes back by
@@ -104,6 +142,10 @@ final class Engine: Sendable {
     func fileSystemAfterLoss(_ id: FileSystemID) async throws -> any FileSystem {
         if case .connection(let connection) = id, !backends.has(id) {
             return try await pools.fileSystemAfterLoss(connection)
+        }
+        if case .archive(let container) = id, !backends.has(id) {
+            if case .connection = container.fileSystem { _ = try await fileSystemAfterLoss(container.fileSystem) }
+            return try await archives.transferSession(container)
         }
         return try backends.fileSystem(id)
     }
@@ -126,6 +168,12 @@ final class Engine: Sendable {
         }
     }
 
+    /// An archive that was opened from the file is closed.
+    func removeFromCache(_ location: Location) async throws {
+        defer { archives.close(location) }
+        try await cache?.remove(location)
+    }
+
     /// The host aliases of the user's `ssh` configuration (protocols.md section 3.4). `@concurrent`, because it reads
     /// files.
     @concurrent
@@ -136,14 +184,26 @@ final class Engine: Sendable {
         return SSHConfigHosts.aliases(homeDirectory: Self.homeDirectory(for: hello, account: account.home))
     }
 
+    /// Refuses new connections and archives. The result closes the connections that stand, and waits for the archives that
+    /// were being opened.
+    func beginClosingSessions() -> @Sendable () async -> Void {
+        let openings = archives.beginShutdown()
+        let connections = pools.beginShutdown()
+        return {
+            // First, so that nothing waits for a server.
+            await connections()
+            await openings()
+        }
+    }
+
     /// For the exit of the engine: the queue ends, and then the connections. Returns at once, and has the rules of
     /// `IdleExit`.
     func beginShutdown() -> Task<Void, Never> {
-        let closeConnections = pools.beginShutdown()
+        let closeSessions = beginClosingSessions()
         let queue = jobs.beginShutdown()
         return Task {
             await queue.value
-            await closeConnections()
+            await closeSessions()
         }
     }
 

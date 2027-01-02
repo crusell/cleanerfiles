@@ -544,7 +544,7 @@ Other backends raise the same engine-initiated requests directly, without askpas
 
 ### 7.4 Quick Look and remote editing
 
-The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<ConnectionID>/<hash of path>/<filename>` via a normal (high-priority) job and returns the local URL. The app hands that URL to `QLPreviewPanel` or the chosen editor. For editing, `AppCore` watches the cached file and submits an upload job on each save. The app deletes a cached file with `removeFromCache` when it no longer needs it. Rules, limits and cleanup are in [ui.md](ui.md) and [transfers.md](transfers.md).
+The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<ConnectionID>/<hash of path>/<filename>` via a normal (high-priority) job and returns the local URL. A member of an archive is fetched the same way: it lies under the `ConnectionID` of the server that the archive is on, or under `Remote/Mac/` for an archive on this Mac, because such an archive has no `ConnectionID`; its hash takes in the path of the archive as well as that of the member ([transfers.md](transfers.md) section 15). The app hands that URL to `QLPreviewPanel` or the chosen editor. For editing, `AppCore` watches the cached file and submits an upload job on each save. The app deletes a cached file with `removeFromCache` when it no longer needs it. The container of an archive on a server is downloaded to the same place, and the archive is opened from there. Rules, limits and cleanup are in [ui.md](ui.md) and [transfers.md](transfers.md).
 
 ### 7.5 Terminal
 

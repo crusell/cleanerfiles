@@ -29,10 +29,24 @@ final class Unit_Engine_Cache: Sendable {
         Location(fileSystem: .connection(connection), path: try VFSPath.root.appending(FileName(raw: Data(name.utf8))))
     }
 
+    /// `path` has components separated by slashes.
+    private func location(_ path: String, on fileSystem: FileSystemID) throws -> Location {
+        Location(
+            fileSystem: fileSystem,
+            path: try path.split(separator: "/").reduce(VFSPath.root) {
+                try $0.appending(FileName(raw: Data($1.utf8)))
+            })
+    }
+
+    private func member(_ path: String, of archive: String, on fileSystem: FileSystemID) throws -> Location {
+        try location(path, on: .archive(container: try location(archive, on: fileSystem)))
+    }
+
     /// Fetches a file of `size` bytes that the server changed at `modified`.
     @discardableResult
     private func fetch(
-        _ name: String, size: Int = 10, modified: Int64? = 1, purpose: CachePurpose = .preview,
+        _ name: String, at place: Location? = nil, size: Int = 10, modified: Int64? = 1,
+        purpose: CachePurpose = .preview,
         cap: UInt64 = 100, from cache: FileCache, failing error: VFSError? = nil,
         whileAsked: @Sendable () throws -> Void = {}
     ) async throws -> CachedFile {
@@ -40,7 +54,8 @@ final class Unit_Engine_Cache: Sendable {
             name: FileName(raw: Data(name.utf8)), kind: .file, size: UInt64(size),
             modified: modified.map { Timestamp(seconds: $0, nanoseconds: 0, precision: .second, zoneKnown: true) },
             isHidden: false, backendSpecific: [:])
-        return try await cache.fetch(try location(name), for: purpose, cap: cap) {
+        let place = try place ?? location(name)
+        return try await cache.fetch(place, for: purpose, cap: cap) {
             try whileAsked()
             return entry
         } download: { item in
@@ -65,6 +80,102 @@ final class Unit_Engine_Cache: Sendable {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
             #expect(attributes[.posixPermissions] as? Int == mode)
         }
+    }
+
+    /// A copy is found by the name of its folder, so that of a file of a connection stays what it was.
+    @Test func theFolderOfAFileOfAConnectionKeepsItsName() async throws {
+        let place = try location("docs/a.txt", on: .connection(connection))
+        let file = URL(filePath: try await fetch("a.txt", at: place, from: makeCache()).path)
+        #expect(file.deletingLastPathComponent().lastPathComponent == "f238fe284c35edf8147efd7e6f091691")
+    }
+
+    @Test(arguments: [false, true])
+    func aMemberOfAnArchiveLiesWithTheFilesOfItsServerOrOfTheMac(isLocal: Bool) async throws {
+        let place = try member("docs/a.txt", of: "box.zip", on: isLocal ? .local : .connection(connection))
+        let cache = makeCache()
+        let cached = try await fetch("a.txt", at: place, from: cache)
+        let file = URL(filePath: cached.path)
+        let folder = file.deletingLastPathComponent()
+        let owner = folder.deletingLastPathComponent()
+        #expect(isThere(cached))
+        #expect(file.lastPathComponent == "a.txt")
+        #expect(folder.lastPathComponent.wholeMatch(of: /[0-9a-f]{32}/) != nil)
+        #expect(owner.lastPathComponent == (isLocal ? "Mac" : connection.uuidString))
+        #expect(owner.deletingLastPathComponent().lastPathComponent == "Remote")
+        for (url, mode) in [(owner, 0o700), (folder, 0o700), (folder.appending(path: "entry.json"), 0o600)] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
+            #expect(attributes[.posixPermissions] as? Int == mode)
+        }
+
+        try await fetch("a.txt", at: place, from: cache)
+        #expect(downloadCount == 1)
+        try await fetch("a.txt", at: place, modified: 2, from: cache)
+        try await fetch("a.txt", at: place, size: 11, modified: 2, from: cache)
+        #expect(downloadCount == 3)
+    }
+
+    @Test func noTwoMembersAndNoFileOfTheServerShareAFolder() async throws {
+        let server = FileSystemID.connection(connection)
+        let places = try [
+            location("a.txt", on: server),
+            location("box.zip/a.txt", on: server),
+            member("a.txt", of: "box.zip", on: server),
+            member("sub/a.txt", of: "box.zip", on: server),
+            member("a.txt", of: "other.zip", on: server),
+            member("a.txt", of: "box.zip", on: .local),
+            // Only where the path of the archive ends is different.
+            member("c/a.txt", of: "b", on: server),
+            member("a.txt", of: "b/c", on: server),
+        ]
+        let cache = makeCache()
+        var folders: Set<String> = []
+        for place in places {
+            let file = URL(filePath: try await fetch("a.txt", at: place, cap: 1_000, from: cache).path)
+            folders.insert(file.deletingLastPathComponent().path(percentEncoded: false))
+        }
+        #expect(folders.count == places.count)
+        #expect(downloadCount == places.count)
+    }
+
+    @Test(arguments: [false, true])
+    func aPreviewOfAMemberIsRemovedLikeAnyOther(isLocal: Bool) async throws {
+        let container: FileSystemID = isLocal ? .local : .connection(connection)
+        func place(_ name: String) throws -> Location { try member(name, of: "box.zip", on: container) }
+        let cache = makeCache()
+
+        let a = try await fetch("a", at: place("a"), size: 60, from: cache)
+        pass(days: 1)
+        let b = try await fetch("b", at: place("b"), size: 60, from: cache)
+        #expect(!isThere(a) && isThere(b))
+
+        try await cache.remove(try place("b"))
+        #expect(!isThere(b))
+
+        let old = try await fetch("old", at: place("old"), from: cache)
+        pass(days: 4)
+        let new = try await fetch("new", at: place("new"), from: cache)
+        pass(days: 3.5)
+        await makeCache().cleanUp()
+        #expect(!isThere(old) && isThere(new))
+    }
+
+    @Test func aLocalFileAndAnArchiveInAnArchiveAreUnsupported() async throws {
+        let cache = makeCache()
+        var places = [try location("a.txt", on: .local)]
+        for container in [.local, FileSystemID.connection(connection)] {
+            let inner = try member("inner.zip", of: "box.zip", on: container)
+            places.append(try location("a.txt", on: .archive(container: inner)))
+        }
+        for place in places {
+            await #expect(throws: VFSError.unsupported(operation: "fetchToCache")) {
+                try await fetch("a.txt", at: place, from: cache)
+            }
+            await #expect(throws: VFSError.unsupported(operation: "fetchToCache")) {
+                try await cache.remove(place)
+            }
+        }
+        #expect(downloadCount == 0)
+        #expect(!FileManager.default.fileExists(atPath: support.path(percentEncoded: false)))
     }
 
     @Test func onlyAChangedFileIsDownloadedAgain() async throws {

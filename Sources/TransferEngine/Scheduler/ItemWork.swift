@@ -347,9 +347,9 @@ extension ItemWork {
     var isForCache: Bool { if case .fetchToCache = spec.operation { true } else { false } }
 
     /// Whether the new file is marked as downloaded: what comes from a server, also out of an archive there, to the
-    /// Mac. The cache does not ask the setting (security.md section 15).
+    /// Mac. The cache is always marked, whatever the source is and whatever the setting says (security.md section 4.4).
     var isDownload: Bool {
-        (quarantinesDownloads || isForCache) && destination?.id == .local && source?.id.connectionID != nil
+        destination?.id == .local && (isForCache || quarantinesDownloads && source?.id.connectionID != nil)
     }
 
     /// Whether an error of something that the item can do without ends the run all the same: the item is performed again
