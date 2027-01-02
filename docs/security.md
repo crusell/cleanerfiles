@@ -515,6 +515,8 @@ Not synced and never leaving the Mac through us: host keys, TLS pins, plain-text
 
 ### 12.1 iCloud sync of connection metadata
 
+Release 2 (product owner, 2027-01-02). Release 1 has no iCloud or push entitlement, makes no synchronizable item and contains no extension.
+
 This section is the specification that `ConnectionStore` implements; the decision record is [ADR 0012](adr/0012-credentials-keychain-icloud-sync.md). Only the app process uses CloudKit (section 5.1). Secrets travel separately as synchronizable Keychain items (section 5.2) and are never part of a record.
 
 **Container, database and zone.** The container is `iCloud.org.crusell.cleanerfiles`. Only its private database is used, in the production environment for release builds. All records live in one custom record zone named `Connections`, which the app creates the first time the user turns sync on for a connection. Nothing is written to the default zone, the public database or a shared database.

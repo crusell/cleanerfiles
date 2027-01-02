@@ -4,6 +4,8 @@
 
 Accepted, 2026-12-28, pending spike S6 (CloudKit and synchronizable Keychain under Developer ID). Spike S1 (askpass prompt classification) passed with changes.
 
+Amended 2027-01-02 (product owner): iCloud sync, that is CloudKit and synchronizable items, comes in release 2. Release 1 keeps secrets as local items in the data protection keychain (roadmap task `M8-T10`); the access group, service and account names do not change, so release 2 finds them.
+
 ## Context
 
 The app stores connections to SFTP, legacy SCP, FTP, FTPS, S3 and WebDAV servers and can sync them between the user's Macs. A connection has two parts with very different sensitivity: **metadata** (name, protocol, host, port, user, paths, options) and **secrets** (password, key passphrase, S3 secret access key).

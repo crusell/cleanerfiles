@@ -17,7 +17,8 @@ Fixed product decisions (made by the product owner):
 | Distribution | Developer ID with notarization and hardened runtime. No Mac App Store build, no App Sandbox for the main app. |
 | UI stack | AppKit file panes (`NSTableView`/`NSOutlineView`/`NSCollectionView`) inside a SwiftUI shell. |
 | Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, and 7z and RAR without encryption, also in volumes, ISO 9660 and CAB; creating archives is deferred). |
-| Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
+| Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look. |
+| Features in release 2 | iCloud sync of connections, Finder Sync and Share extensions (product owner, 2027-01-02). |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
 | Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
 | Language | English (British spelling in UI copy), all strings in String Catalogs. |
