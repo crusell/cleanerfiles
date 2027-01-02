@@ -3,8 +3,8 @@ import HTTPTransport
 import Synchronization
 import VFS
 
-/// Answers the challenges of a server. Asks for the password at the first one and keeps it until `drop`
-/// (security.md section 5.5).
+/// Answers the challenges of a server. Asks for the password at the first one and keeps it until the server refuses it,
+/// or until `drop` (security.md section 5.5).
 final class PasswordAnswers: Sendable {
     typealias Ask = @Sendable () async throws -> Secret
 
@@ -28,8 +28,11 @@ final class PasswordAnswers: Sendable {
 
     func answer(_ challenge: HTTPChallenge) async throws -> HTTPChallengeAnswer {
         guard accepts(challenge.method) else { return .otherMethod }
-        // It was wrong, and it stays wrong.
-        guard challenge.previousFailures == 0 else { return .none }
+        guard challenge.previousFailures == 0 else {
+            // Not tried again, and not kept: the next challenge asks, and whoever answers decides.
+            state.withLock { $0.question = nil }
+            return .none
+        }
         let question = state.withLock { state in
             if state.question == nil, let ask = state.ask { state.question = Task { try await ask() } }
             return state.question

@@ -366,10 +366,12 @@ public final class PromptCoordinator: EngineRequestHandler {
             }
         }
 
-        // ssh asks three times and may then log in in another way, so a wrong third answer could look right.
+        // ssh asks three times and may then log in in another way, so a wrong third answer could look right. A secret
+        // is stored once it has led to a connection, so one asked for after that, by a WebDAV server that wants a login
+        // only for changes, never is.
         let question = CredentialQuestion(
-            request: request, connection: target.spec, offersRemember: reference != nil && count < 3,
-            note: note)
+            request: request, connection: target.spec,
+            offersRemember: reference != nil && count < 3 && connections.states[connection] != .connected, note: note)
         let secret: Secret
         let remember: Bool
         switch await ask(.credential(question), of: connection, during: attempt) {

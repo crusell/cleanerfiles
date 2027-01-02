@@ -221,6 +221,25 @@ struct Unit_App_CredentialPrompts {
         try await until { fixture.stored == ["typed"] }
     }
 
+    /// A WebDAV server can let everybody read and want a login only for changes (protocols.md section 8.2). A secret
+    /// is stored only when it has led to a connection, so one typed then could never be.
+    @Test("After the login the Keychain may answer once, and the sheet offers no Remember")
+    func afterTheLogin() async throws {
+        try await fixture.keep("stored", for: spec)
+        try await fixture.connect(spec)
+        fixture.report(spec, .connected)
+        #expect(await fixture.ask(.password, spec).value == .secret("stored"))
+        // It waits for Review, as any question of work in the background.
+        let reply = fixture.ask(.password, spec)
+        try await until { !fixture.queue.background.isEmpty }
+        fixture.queue.review(try #require(fixture.queue.background.first).id, in: window)
+        let question = try await fixture.waitForQuestion()
+        #expect(question.note == .rejected && !question.offersRemember)
+        try fixture.type("typed", remember: true)
+        #expect(await reply.value == .secret("typed"))
+        #expect(try await fixture.settledItems() == ["stored"])
+    }
+
     @Test("A new attempt may use the Keychain again", arguments: [true, false])
     func newAttempt(isExplicit: Bool) async throws {
         try await fixture.keep("stored", for: spec)

@@ -37,6 +37,9 @@ func vfsError(_ error: any Error, at path: VFSPath, _ operation: String) -> VFSE
 }
 
 extension S3Refusal {
+    /// The keys no longer work for any request. A signature can be refused for one request alone.
+    var endsTheLogin: Bool { ["InvalidAccessKeyId", "ExpiredToken", "InvalidToken"].contains(code) }
+
     var isAboutTheKeys: Bool {
         ["InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken"].contains(code)
     }

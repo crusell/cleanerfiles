@@ -50,6 +50,8 @@ final class S3Client: Sendable {
     private let signer: RequestSigner
     private let now: @Sendable () -> Date
     private let corrections = Mutex(Corrections())
+    /// Says when the keys no longer work, for example because the session token has expired.
+    let loginRefusal = LoginRefusal()
 
     init(
         _ configuration: S3Configuration, limits: S3TimeLimits = S3TimeLimits(), signer: RequestSigner,
@@ -139,6 +141,7 @@ final class S3Client: Sendable {
                 // It was the right one: the refusal is about something else.
                 keep(region, for: request.bucket)
             }
+            if refusal.endsTheLogin { loginRefusal.refuse(.authenticationFailed(reason: refusal.code ?? "")) }
             throw refusal
         }
     }

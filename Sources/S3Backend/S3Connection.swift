@@ -20,6 +20,8 @@ public enum S3Connection {
             accessKeyID: spec.user ?? "")
         let fileSystem = try await S3FileSystem.connect(
             configuration, id: .connection(spec.id), checkServer: checkServer, needCredential: needCredential)
-        return HTTPConnection(fileSystem: fileSystem) { [client = fileSystem.client] in client.invalidate() }
+        return HTTPConnection(fileSystem: fileSystem, refusal: fileSystem.client.loginRefusal) {
+            [client = fileSystem.client] in client.invalidate()
+        }
     }
 }

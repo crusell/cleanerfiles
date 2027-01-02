@@ -283,6 +283,106 @@ struct Unit_Engine_HTTPLink {
         await pinned.close()
     }
 
+    // MARK: After the login
+
+    /// Keeps what the backend is given, for a test to use after `connect`.
+    final class Later: Sendable {
+        let refusal = LoginRefusal()
+        let asks: CredentialKind?
+        let needCredential = Mutex<HTTPLink.NeedCredential?>(nil)
+        let checkServer = Mutex<HTTPTransport.ServerTrustHook?>(nil)
+
+        init(asks: CredentialKind? = nil) { self.asks = asks }
+
+        var open: HTTPLink.Open {
+            { [self] spec, checkServer, needCredential in
+                self.needCredential.withLock { $0 = needCredential }
+                self.checkServer.withLock { $0 = checkServer }
+                if let asks { _ = try await needCredential(request(asks, spec)) }
+                return HTTPConnection(fileSystem: InMemoryFileSystem(id: .connection(spec.id)), refusal: refusal) {}
+            }
+        }
+
+        func ask(_ kind: CredentialKind, _ spec: ConnectionSpec) async throws -> String {
+            let needCredential = try #require(self.needCredential.withLock { $0 })
+            return Backend.text(try await needCredential(request(kind, spec)))
+        }
+
+        private func request(_ kind: CredentialKind, _ spec: ConnectionSpec) -> CredentialRequest {
+            CredentialRequest(kind: kind, fileSystem: .connection(spec.id), prompt: spec.user ?? "")
+        }
+    }
+
+    private var webDAV: ConnectionSpec {
+        var spec = ConnectionSpec(name: "DAV", protocol: .webdav, host: "127.0.0.1")
+        spec.user = "test"
+        var options = WebDAVOptions()
+        options.url = "https://127.0.0.1/dav"
+        spec.options = .webdav(options)
+        return spec
+    }
+
+    /// A server that lets everybody read and wants a login only for changes (protocols.md section 8.2).
+    @Test("The first password question after the login is asked, once, and the password is not held")
+    func laterPassword() async throws {
+        let (spec, later) = (webDAV, Later())
+        let link = try #require(
+            try HTTPLinks(evaluate: evaluating(Recorder()), open: later.open).makeLink(spec, BackendContext())
+                as? HTTPLink)
+        try await link.connect(prompts: prompts(spec))
+        #expect(questions == 0)
+        let answers = answer(["secret"])
+        #expect(try await later.ask(.password, spec) == "secret")
+        #expect(try await withDeadline(.seconds(10)) { try await answers.value } == [.password])
+        #expect(link.heldSecrets.isEmpty, "The file system keeps it, and drops it when the server refuses it")
+        await #expect(throws: VFSError.authenticationFailed(reason: "no secret")) {
+            _ = try await later.ask(.password, spec)
+        }
+        // A certificate still asks nobody.
+        let checkServer = try #require(later.checkServer.withLock { $0 })
+        let leaf = try await TestCertificates.made().selfSigned
+        await #expect(throws: VFSError.self) {
+            try await checkServer(HTTPServerIdentity(host: "127.0.0.1", port: 443, certificates: [leaf]))
+        }
+        #expect(questions == 1)
+
+        // Nor does anything after a reconnection.
+        try await link.connect(prompts: prompts(spec, reconnection: true))
+        await #expect(throws: VFSError.authenticationFailed(reason: "no secret")) {
+            _ = try await later.ask(.password, spec)
+        }
+        #expect(questions == 1)
+        // A connect may ask again.
+        try await link.connect(prompts: prompts(spec))
+        let again = answer(["secret"])
+        _ = try await later.ask(.password, spec)
+        #expect(try await withDeadline(.seconds(10)) { try await again.value } == [.password])
+        await link.close()
+    }
+
+    /// For example an expired session token (protocols.md section 7.2).
+    @Test("When the server refuses the login later, the link is lost with its secrets")
+    func refusedLater() async throws {
+        let (spec, later) = (spec(sessionToken: false), Later(asks: .s3SecretKey))
+        let link = try #require(
+            try HTTPLinks(open: later.open).makeLink(spec, BackendContext()) as? HTTPLink)
+        let answers = answer(["right"])
+        try await link.connect(prompts: prompts(spec))
+        _ = try await withDeadline(.seconds(10)) { try await answers.value }
+        #expect(link.heldSecrets == [.s3SecretKey])
+
+        let waiting = Task { await link.waitForLoss() }
+        try await Task.sleep(for: .milliseconds(50))
+        waiting.cancel()
+        #expect(await waiting.value == .cancelled, "Nothing is lost before")
+
+        later.refusal.refuse(.authenticationFailed(reason: "ExpiredToken"))
+        let lost = try await withDeadline(.seconds(10)) { await link.waitForLoss() }
+        #expect(lost == .authenticationFailed(reason: "ExpiredToken"))
+        #expect(link.heldSecrets.isEmpty, "The next connect asks again")
+        await link.close()
+    }
+
     @Test("Close ends a login that waits for an answer")
     func closeDuringLogin() async throws {
         let (spec, backend) = (spec(), Backend())

@@ -19,7 +19,11 @@ The server may also ask a question of its own, for example for a one-time code. 
 
 ## S3 keys
 
-An S3 connection asks for its **Secret Key**. The sheet shows the **Access Key ID** that it belongs to. With **Ask for a session token** on, it also asks for the **Session Token** of temporary keys. The secret key can be remembered in the Keychain, the session token never: it is asked for each time you connect.
+An S3 connection asks for its **Secret Key**. The sheet shows the **Access Key ID** that it belongs to. With **Ask for a session token** on, it also asks for the **Session Token** of temporary keys. The secret key can be remembered in the Keychain, the session token never: it is asked for each time you connect. When temporary keys expire while you work, the connection ends, and the next connect asks for new keys.
+
+## WebDAV servers that ask later
+
+Some WebDAV servers let everybody read, and ask for a password only when you change something. CleanerFiles then asks once, when you first make a change, unless the Keychain has the password. The question waits for **Review**, and it offers no **Remember in Keychain**, because a password is remembered only when it has led to a connection. If the server refuses the password, connect again to be asked once more.
 
 ## Remember in Keychain
 

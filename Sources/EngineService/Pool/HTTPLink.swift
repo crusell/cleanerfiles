@@ -5,10 +5,10 @@ import VFS
 
 /// The file system of an S3 or WebDAV connection, which every session shares with its URLSession, and its secrets
 /// (protocols.md sections 7 and 8). The secret key, the session token and the password are kept until `close`, or until
-/// the server refuses them in an attempt that may ask again. None is ever written anywhere.
+/// the server refuses them. None is ever written anywhere.
 ///
-/// `waitForLoss` is that of the protocol: HTTP has no lasting connection, and the pool notices a loss with the next
-/// request.
+/// HTTP has no lasting connection, so a loss is noticed with the next request. `waitForLoss` tells only when the server
+/// no longer accepts the login, for example after the session token of temporary S3 keys has expired.
 final class HTTPLink: BackendLink {
     typealias NeedCredential = @Sendable (CredentialRequest) async throws -> Secret
     typealias Open =
@@ -20,8 +20,11 @@ final class HTTPLink: BackendLink {
         var secrets: [CredentialKind: Secret] = [:]
         var connection: HTTPConnection?
         var login: Task<HTTPConnection, any Error>?
-        /// Those of the attempt that runs. A later handshake or challenge has nobody to ask.
+        /// Those of the attempt that runs.
         var prompts: ConnectionPrompts?
+        /// Those of the last attempt that was not a reconnection, for the first password question after it: a WebDAV
+        /// server can let everybody read and want a login only for changes. A later handshake asks nobody.
+        var later: ConnectionPrompts?
     }
 
     /// What one attempt has done with the secrets.
@@ -84,11 +87,23 @@ final class HTTPLink: BackendLink {
         return BackendSession(fileSystem: connection.fileSystem, close: {})
     }
 
+    /// The next connect asks again.
+    func waitForLoss() async -> VFSError {
+        guard let refusal = state.withLock({ $0.connection?.refusal }) else {
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3_600)) }
+            return .cancelled
+        }
+        let error = await refusal.wait()
+        if error != .cancelled { state.withLock { $0.secrets = [:] } }
+        return error
+    }
+
     func close() async {
         let (login, connection) = state.withLock { state in
             state.isClosed = true
             state.secrets = [:]
             state.prompts = nil
+            state.later = nil
             defer { state.connection = nil }
             return (state.login, state.connection)
         }
@@ -104,6 +119,7 @@ final class HTTPLink: BackendLink {
         let login = try state.withLock { state in
             guard !state.isClosed else { throw VFSError.connectionLost }
             state.prompts = prompts
+            state.later = nil
             let login = Task {
                 try await self.open(self.spec, self.checkServer) { try await self.secret(for: $0, notes) }
             }
@@ -120,6 +136,7 @@ final class HTTPLink: BackendLink {
             state.prompts = nil
             guard case .success(let connection) = result, !state.isClosed, !Task.isCancelled else { return false }
             state.connection = connection
+            if !prompts.isReconnection { state.later = prompts }
             return true
         }
         let connection = try result.get()
@@ -142,7 +159,12 @@ final class HTTPLink: BackendLink {
     private var currentPrompts: ConnectionPrompts? { state.withLock { $0.prompts } }
 
     private func secret(for request: CredentialRequest, _ notes: Notes) async throws -> Secret {
-        let (held, prompts) = state.withLock { ($0.secrets[request.kind], $0.prompts) }
+        let (held, prompts, isLater) = state.withLock { state -> (Secret?, ConnectionPrompts?, Bool) in
+            if let held = state.secrets[request.kind] { return (held, nil, false) }
+            if let prompts = state.prompts { return (nil, prompts, false) }
+            guard request.kind == .password, let later = state.later.take() else { return (nil, nil, false) }
+            return (nil, later, true)
+        }
         if let held {
             notes.hadSecret.store(true, ordering: .relaxed)
             return held
@@ -151,7 +173,8 @@ final class HTTPLink: BackendLink {
         let secret = try await prompts.needCredential(request.kind, prompt: request.prompt)
         try state.withLock {
             guard !$0.isClosed else { throw VFSError.cancelled }
-            $0.secrets[request.kind] = secret
+            // A later password is kept by the file system, which drops it when the server refuses it.
+            if !isLater { $0.secrets[request.kind] = secret }
         }
         notes.hasAsked.store(true, ordering: .relaxed)
         notes.hadSecret.store(true, ordering: .relaxed)
