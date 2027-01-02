@@ -1020,7 +1020,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_App_PreparedTransfers'` passes against a fake engine: preparing submits nothing; entries for three folders and both operations become exactly one `JobSpec` per operation and folder at Go, with the chosen conflict policy; the same entry twice is kept once; an entry with a missing source or a deleted connection stays with its reason while the others start; an entry whose `submit` fails stays; pressing Go twice submits each job once.
   - [x] `swift test --filter 'Unit_App_TransferListStore'` passes: prepared entries are back after a restart, and a damaged file is set aside and reported instead of overwritten.
   - [ ] Manual step on the debug bundle: press ⇧F5 for files to two different folders, expected: nothing is copied and the Prepared section shows two groups; quit and reopen, expected: they are still there; press Go, expected: both jobs complete and the section disappears.
-- **Note for later tasks**: `Prepare Copy` and `Prepare Move` are available between two local folders only, like F5 and F6; the model and the file take any `Location`. "Change Destination…" opens the panel of macOS and so offers local folders only. Both need the servers of M3. A build of `M2-T25` that saves `transfer-lists.json` drops the lists of `M2-T26`, as both write version 1; that matters only if one was released.
+- **Note for later tasks**: `Prepare Copy` and `Prepare Move` are available between two local folders only, like F5 and F6; the model and the file take any `Location`. "Change Destination…" opens the panel of macOS and so offers local folders only. Servers came with the first part of `M4-T15`, also for F5 and F6. A build of `M2-T25` that saves `transfer-lists.json` drops the lists of `M2-T26`, as both write version 1; that matters only if one was released.
 - **Out of scope**: Saved lists (`M2-T26`); dragging onto the Prepared section.
 
 #### M2-T26: Saved transfer lists
@@ -1750,6 +1750,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
 - **Note from `M3-T20`**: Copy URL joins the menu of the badge (`PathBarViewController.showConnectionMenu`).
+- **Done first** (2027-01-02): Copy, Move and Prepare to Other Pane, Cut, Paste and Move Item Here with folders on servers, which `M2-T22` left to milestone 3 and no task there had. Not tried in the app with a real server.
 
 #### M4-T16: Parent folder row
 
