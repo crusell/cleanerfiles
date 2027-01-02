@@ -109,13 +109,17 @@ final class Engine: Sendable {
     }
 
     /// Runs as the job `id`, unless the cache has the file as it is on the server now.
-    func fetchToCache(_ location: Location, for purpose: CachePurpose, as id: JobID) async throws -> CachedFile {
+    func fetchToCache(
+        _ location: Location, for purpose: CachePurpose, discardingChanges: Bool, as id: JobID
+    ) async throws -> CachedFile {
         guard let cache, let hello else { throw VFSError.unsupported(operation: "fetchToCache") }
         let spec = JobSpec(
             operation: .fetchToCache(source: location, purpose: purpose), conflictPolicy: .overwrite,
             origin: purpose == .edit ? .remoteEdit : .preview, showInQueue: purpose != .preview)
         do {
-            return try await cache.fetch(location, for: purpose, cap: hello.settings.cacheSizeLimit) {
+            return try await cache.fetch(
+                location, for: purpose, discardingChanges: discardingChanges, cap: hello.settings.cacheSizeLimit
+            ) {
                 try await self.fileSystem(location.fileSystem).stat(location.path, followSymlinks: true)
             } download: { [jobs] item in
                 try await jobs.download(item, spec, as: id)

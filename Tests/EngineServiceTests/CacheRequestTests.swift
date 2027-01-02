@@ -88,6 +88,33 @@ struct Unit_Engine_CacheRequests {
         #expect(try await client.jobs().isEmpty)
     }
 
+    /// Try Again in the panel would write into the cache when nobody waits for the file.
+    @Test func aFetchForEditingThatEndsEarlyLeavesTheQueue() async throws {
+        try await server.writeFile(.named("a"), Self.content)
+        let client = try await connect()
+        reads.shut()
+        let request = client.post(.fetchToCache(location("a"), purpose: .edit))
+        try await waitUntil { reads.waiterCount > 0 }
+        client.post(.cancelRequest(request.id))
+        #expect(await request.reply == .failure(.cancelled))
+        #expect(cachedFiles.isEmpty)
+        #expect(try await client.jobs().isEmpty)
+    }
+
+    @Test func aFetchForEditingThatIsPausedGoesOn() async throws {
+        try await server.writeFile(.named("a"), Self.content)
+        let client = try await connect()
+        reads.shut()
+        let request = client.post(.fetchToCache(location("a"), purpose: .edit))
+        try await waitUntil { reads.waiterCount > 0 }
+        #expect(await client.ask(.pause(request.id)) == .done)
+        try await waitUntil { client.stateChanges.last?.state == .paused }
+        reads.open()
+        #expect(await client.ask(.resume(request.id)) == .done)
+        let file = try cachedFile(await request.reply)
+        #expect(FileManager.default.contents(atPath: file.path) == Self.content)
+    }
+
     @Test func aLinkGivesTheFileThatItPointsTo() async throws {
         try await server.writeFile(.named("a"), Self.content)
         try await server.createSymlink(at: .named("link"), target: "a")
@@ -112,7 +139,7 @@ struct Unit_Engine_CacheRequests {
         try await server.writeFile(.named("a"), Self.content)
         let client = try await connect()
         let file = try cachedFile(await client.ask(.fetchToCache(location("a"), purpose: .preview)))
-        #expect(await client.ask(.removeFromCache(location("a"))) == .done)
+        #expect(await client.ask(.removeFromCache(location("a"), purpose: .preview, discardingChanges: false)) == .done)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 

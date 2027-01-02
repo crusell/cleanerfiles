@@ -20,7 +20,7 @@ enum Samples {
             .pause(id), .resume(id), .cancel(id),
             .resolveConflict(ConflictResolution(jobID: id, itemID: 7, decision: .keepBoth, applyToAll: true)),
             .syncCompare(syncSpec), .fetchToCache(location, purpose: .preview),
-            .removeFromCache(location), .openTerminalInfo(id),
+            .removeFromCache(location, purpose: .edit, discardingChanges: true), .openTerminalInfo(id),
             .measureTree(location), .listSSHConfigHosts, .listJobs, .jobItems(id, page: 2), .retryFailed(id),
             .removeJobs([id]),
             .reorder(id, before: otherID), .syncPlanPage(id, page: 3), .discardSyncPlan(id), .probeFullDiskAccess,
