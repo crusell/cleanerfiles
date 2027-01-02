@@ -52,6 +52,14 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         }
     }
 
+    /// The host and port that the connection talks to: those of `addressURL` for S3 and WebDAV, with the default port
+    /// of its scheme.
+    public var endpoint: (host: String, port: UInt16?) {
+        guard let url = addressURL, let urlHost = url.host(), !urlHost.isEmpty else { return (host, port) }
+        let port = url.port.flatMap(UInt16.init(exactly:)) ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+        return (urlHost, port)
+    }
+
     /// The same, and a password too: false for an anonymous login.
     public var sendsPasswordUnencrypted: Bool { isUnencrypted && options.ftp?.anonymous != true }
 

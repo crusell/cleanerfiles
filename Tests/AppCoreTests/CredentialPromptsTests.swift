@@ -89,6 +89,14 @@ final class CoordinatorFixture {
         return try #require(question(in: window))
     }
 
+    /// The sheet for S3 with a session token.
+    func type(_ text: String, token: String, remember: Bool) throws {
+        let secret = Secret(bytes: text.utf8) { [erased] _ in erased.append(text) }
+        let token = Secret(bytes: token.utf8) { [erased] _ in erased.append(token) }
+        queue.answer(
+            try #require(queue.prompt(in: window)).id, with: .keys(secret, sessionToken: token, remember: remember))
+    }
+
     func type(_ text: String, remember: Bool, in window: WindowID? = nil) throws {
         let secret = Secret(bytes: text.utf8) { [erased] _ in erased.append(text) }
         queue.answer(
@@ -181,10 +189,13 @@ struct Unit_App_CredentialPrompts {
     }
 
     @Test(
-        "Kinds without a sheet get cancel", arguments: [CredentialKind.s3SecretKey, .s3SessionToken, .archivePassword])
+        "The password of an archive has no sheet yet, and no archive gets a secret of a connection",
+        arguments: [CredentialKind.s3SecretKey, .s3SessionToken, .archivePassword])
     func otherKinds(_ kind: CredentialKind) async throws {
         try await fixture.connect(spec)
-        #expect(await fixture.ask(kind, spec).value == .cancelled)
+        if kind == .archivePassword {
+            #expect(await fixture.ask(kind, spec).value == .cancelled)
+        }
         let archive = FileSystemID.archive(container: Location(fileSystem: .connection(spec.id), path: .root))
         let request = CredentialRequest(kind: kind, fileSystem: archive, prompt: "")
         guard case .cancelled = await fixture.coordinator.needCredential(request) else {
@@ -564,5 +575,85 @@ struct Unit_App_CredentialPrompts {
         #expect(try await fixture.settledItems() == (isStored ? ["stored"] : []))
         #expect(!fixture.keychain.calls.contains { $0.kind == .add })
         #expect(fixture.erased.values.contains("three"))
+    }
+
+    // MARK: - S3
+
+    private static func bucket(sessionToken: Bool = false) -> ConnectionSpec {
+        var spec = ConnectionSpec(name: "Garage", protocol: .s3, host: "127.0.0.1")
+        spec.user = "GKEXAMPLEKEYID"
+        var s3 = S3Options()
+        s3.provider = .generic
+        s3.endpoint = "https://127.0.0.1:9001"
+        s3.useSessionToken = sessionToken
+        spec.options = .s3(s3)
+        return spec
+    }
+
+    @Test("The secret key is bound to the endpoint's host and port and the access key ID")
+    func s3Binding() throws {
+        let spec = Self.bucket()
+        let reference = try #require(
+            spec.credentialReference(
+                for: CredentialRequest(kind: .s3SecretKey, fileSystem: .connection(spec.id), prompt: "")))
+        #expect(reference.binding == Data("v1|s3|127.0.0.1|9001|GKEXAMPLEKEYID".utf8))
+        #expect(reference.service == .s3Secret)
+        var amazon = spec
+        amazon.options = .s3(S3Options())
+        #expect(
+            amazon.accountReference?.binding == Data("v1|s3|s3.us-east-1.amazonaws.com|443|GKEXAMPLEKEYID".utf8))
+        #expect(
+            sftp().credentialReference(
+                for: CredentialRequest(kind: .s3SecretKey, fileSystem: .connection(spec.id), prompt: "")) == nil)
+    }
+
+    @Test("The secret key comes from the Keychain once, and a typed one is stored after the connection is connected")
+    func s3SecretKey() async throws {
+        let spec = Self.bucket()
+        try await fixture.connect(spec)
+        let question = try await fixture.answer(.s3SecretKey, spec, prompt: "GKEXAMPLEKEYID", with: "typed-secret")
+        #expect(question.offersRemember && !question.asksSessionToken)
+        fixture.report(spec, .connected)
+        try await until { fixture.stored == ["typed-secret"] }
+
+        try await fixture.connect(spec)
+        #expect(await fixture.ask(.s3SecretKey, spec).value == .secret("typed-secret"))
+    }
+
+    @Test("The session token is typed with the secret key, answers the next request and is never stored")
+    func s3SessionToken() async throws {
+        let spec = Self.bucket(sessionToken: true)
+        try await fixture.connect(spec)
+        let secret = fixture.ask(.s3SecretKey, spec, prompt: "GKEXAMPLEKEYID")
+        let question = try await fixture.waitForQuestion()
+        #expect(question.asksSessionToken && question.offersRemember)
+        // Without the token the sheet's answer does not fit.
+        try fixture.type("typed-secret", token: "typed-token", remember: true)
+        #expect(await secret.value == .secret("typed-secret"))
+        #expect(await fixture.ask(.s3SessionToken, spec).value == .secret("typed-token"))
+        fixture.report(spec, .connected)
+        try await until { fixture.stored == ["typed-secret"] }
+        #expect(try await fixture.settledItems() == ["typed-secret"])
+        try await until { fixture.erased.values.contains("typed-token") }
+
+        // With the key from the Keychain, the token is asked for alone, and never offers Remember.
+        try await fixture.connect(spec)
+        #expect(await fixture.ask(.s3SecretKey, spec).value == .secret("typed-secret"))
+        let token = fixture.ask(.s3SessionToken, spec, prompt: "GKEXAMPLEKEYID")
+        let alone = try await fixture.waitForQuestion()
+        #expect(alone.request.kind == .s3SessionToken && !alone.offersRemember && !alone.asksSessionToken)
+        try fixture.type("second-token", remember: true)
+        #expect(await token.value == .secret("second-token"))
+        #expect(try await fixture.settledItems() == ["typed-secret"])
+    }
+
+    @Test("An answer without the token, when it is asked for, is a cancel")
+    func s3AnswerWithoutToken() async throws {
+        let spec = Self.bucket(sessionToken: true)
+        try await fixture.connect(spec)
+        let secret = fixture.ask(.s3SecretKey, spec)
+        _ = try await fixture.waitForQuestion()
+        try fixture.type("typed-secret", remember: true)
+        #expect(await secret.value == .cancelled)
     }
 }

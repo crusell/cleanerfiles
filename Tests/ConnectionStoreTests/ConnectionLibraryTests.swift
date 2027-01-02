@@ -554,6 +554,63 @@ struct Unit_App_ConnectionStoreLibrary {
         }
     }
 
+    /// A URL with the case of its scheme and host, its default port or the last slash of its path changed is the same
+    /// address; any other change is another.
+    @Test(
+        "Another URL or endpoint forgets the pin and the acknowledgement",
+        arguments: [
+            (ConnectionProtocol.webdav, "https://dav.example.com/files", "HTTPS://Dav.Example.com:443/files/", false),
+            (.webdav, "http://dav.example.com/files", "http://dav.example.com:80/files", false),
+            (.webdav, "https://dav.example.com/files", "http://dav.example.com/files", true),
+            (.webdav, "https://dav.example.com/files", "https://dav.example.com/other", true),
+            (.webdav, "https://dav.example.com/files", "https://dav.example.com:8443/files", true),
+            (.s3, "http://127.0.0.1:9001", "HTTP://127.0.0.1:9001/", false),
+            (.s3, "http://127.0.0.1:9001", "http://127.0.0.1:9002", true),
+            (.s3, "https://s3.example.com", "http://s3.example.com", true),
+        ])
+    func trustOfAnotherURL(proto: ConnectionProtocol, old: String, new: String, forgets: Bool) async throws {
+        func spec(_ url: String) -> ConnectionSpec {
+            var spec = ConnectionSpec(name: "a", protocol: proto, host: "")
+            if proto == .s3 {
+                var s3 = S3Options()
+                s3.provider = .generic
+                s3.endpoint = url
+                spec.options = .s3(s3)
+            } else {
+                var webDAV = WebDAVOptions()
+                webDAV.url = url
+                spec.options = .webdav(webDAV)
+            }
+            return spec
+        }
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = spec(old)
+        try await library.save(server)
+        try await library.setCertificatePin(pin, for: server.id)
+        try await library.acknowledgeUnencrypted(acceptedFor: server)
+        var edited = spec(new).withID(server.id)
+        edited.sortIndex = server.sortIndex
+        try await library.save(edited)
+        #expect(await library.certificatePin(for: server.id) == (forgets ? nil : pin))
+        #expect(await library.hasAcknowledgedUnencrypted(edited) == !forgets)
+    }
+
+    @Test("The region of Amazon S3 is part of its address; the bucket is not")
+    func amazonAddress() {
+        var spec = ConnectionSpec(protocol: .s3, host: "")
+        var s3 = S3Options()
+        spec.options = .s3(s3)
+        var other = spec
+        s3.bucket = "photos"
+        other.options = .s3(s3)
+        #expect(spec.hasAddress(of: other))
+        s3.region = "eu-north-1"
+        other.options = .s3(s3)
+        #expect(!spec.hasAddress(of: other))
+    }
+
     private func ftp() -> ConnectionSpec {
         var spec = ConnectionSpec(name: "a", protocol: .ftp, host: "h")
         spec.port = 21

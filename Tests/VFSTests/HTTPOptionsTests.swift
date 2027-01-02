@@ -125,6 +125,13 @@ struct Unit_VFS_HTTPOptions {
         spec.options = .webdav(webDAV)
         #expect(!spec.isUnencrypted)
         #expect(ConnectionSpec(protocol: .sftp, host: "h").addressURL == nil)
+        #expect(spec.endpoint == ("dav.example.com", 443))
+        webDAV.url = "http://[::1]:8080/files"
+        spec.options = .webdav(webDAV)
+        #expect(spec.endpoint == ("::1", 8080))
+        var sftp = ConnectionSpec(protocol: .sftp, host: "h")
+        sftp.port = 2222
+        #expect(sftp.endpoint == ("h", 2222))
     }
 
     @Test("The endpoint, region, bucket and URL are checked")

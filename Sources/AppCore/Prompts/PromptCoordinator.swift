@@ -292,15 +292,22 @@ public final class PromptCoordinator: EngineRequestHandler {
             }
         }
         switch request.kind {
-        case .password, .keyPassphrase: return await secret(for: request, of: target, during: attempt)
+        case .password, .keyPassphrase, .s3SecretKey: return await secret(for: request, of: target, during: attempt)
+        case .s3SessionToken:
+            // Typed with the secret key; asked for alone when the Keychain had the key.
+            if let token = attempt.sessionToken {
+                attempt.sessionToken = nil
+                return .secret(token)
+            }
+            fallthrough
         case .oneTimeCode:
             let question = CredentialQuestion(
                 request: request, connection: target.spec, offersRemember: false, note: nil)
             guard case .credential(let code, _) = await ask(.credential(question), of: connection, during: attempt)
             else { return .cancelled }
             return .secret(code)
-        // Their sheets come with M6-T14 and M7-T05.
-        case .s3SecretKey, .s3SessionToken, .archivePassword: return .cancelled
+        // Its sheet comes with M7-T05.
+        case .archivePassword: return .cancelled
         }
     }
 
@@ -357,10 +364,15 @@ public final class PromptCoordinator: EngineRequestHandler {
         let question = CredentialQuestion(
             request: request, connection: target.spec, offersRemember: reference != nil && count < 3,
             note: note)
-        guard
-            case .credential(let secret, let remember) = await ask(
-                .credential(question), of: connection, during: attempt)
-        else { return .cancelled }
+        let secret: Secret
+        let remember: Bool
+        switch await ask(.credential(question), of: connection, during: attempt) {
+        case .credential(let typed, let tick) where !question.asksSessionToken: (secret, remember) = (typed, tick)
+        case .keys(let typed, let token, let tick) where question.asksSessionToken:
+            (secret, remember) = (typed, tick)
+            if isCurrent(attempt, of: connection) { attempt.sessionToken = token }
+        default: return .cancelled
+        }
         if remember, question.offersRemember, let reference, isCurrent(attempt, of: connection),
             attempt.secretRequests == number
         {
@@ -417,6 +429,7 @@ public final class PromptCoordinator: EngineRequestHandler {
         let answer = await prompts.ask(request, origin: attempt.origin)
         if Task.isCancelled {
             attempt.remembered = nil
+            attempt.sessionToken = nil
             unanswered.remove(connection)
             if case .cancel = answer, !prompts.isOver, connections.states[connection] != .disconnected(.requested),
                 !prompts.waiting.contains(where: { $0.connection == connection })
@@ -428,9 +441,12 @@ public final class PromptCoordinator: EngineRequestHandler {
         switch answer {
         case .timedOut:
             attempt.remembered = nil
+            attempt.sessionToken = nil
             unanswered.insert(connection)
-        case .cancel: attempt.remembered = nil
-        case .credential, .hostKey, .certificate, .connectAnyway: break
+        case .cancel:
+            attempt.remembered = nil
+            attempt.sessionToken = nil
+        case .credential, .keys, .hostKey, .certificate, .connectAnyway: break
         }
         return answer
     }

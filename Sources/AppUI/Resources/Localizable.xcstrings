@@ -2723,6 +2723,55 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remember in Keychain" } }
       }
     },
+    "credential.s3.accessKeyID" : {
+      "comment" : "Credential sheet for S3: label of the access key ID",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Access Key ID" } }
+      }
+    },
+    "credential.s3.endpointChanged" : {
+      "comment" : "Credential sheet for S3: a secret key is stored for another endpoint or access key ID",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The endpoint or access key ID of this connection has changed since this secret key was saved." } }
+      }
+    },
+    "credential.s3.rejected" : {
+      "comment" : "Credential sheet for S3: the keys were asked for again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Those keys weren’t accepted." } }
+      }
+    },
+    "credential.s3.secret" : {
+      "comment" : "Credential sheet for S3: label of the field for the secret access key",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Secret Key" } }
+      }
+    },
+    "credential.s3.title %@" : {
+      "comment" : "Credential sheet for S3: title; the name of the connection, or the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Access Keys for “%@”" } }
+      }
+    },
+    "credential.s3.token" : {
+      "comment" : "Credential sheet for S3: label of the field for the session token of temporary keys",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Session Token" } }
+      }
+    },
+    "credential.s3.tokenTitle" : {
+      "comment" : "Credential sheet for S3: title when only the session token is asked for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter the Session Token" } }
+      }
+    },
     "credential.subtitle %@ %@" : {
       "comment" : "Credential sheet: host and protocol",
       "extractionState" : "manual",
@@ -4870,6 +4919,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password and all files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them." } }
+      }
+    },
+    "unencrypted.body.s3" : {
+      "comment" : "Warning before the keys of an unencrypted S3 connection are used: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "All files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them and repeat its requests. The secret key itself is not sent." } }
       }
     },
     "unencrypted.cancel" : {

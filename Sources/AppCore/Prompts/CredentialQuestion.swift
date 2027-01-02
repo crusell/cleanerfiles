@@ -15,6 +15,11 @@ public struct CredentialQuestion: Sendable, Equatable {
     public let offersRemember: Bool
     public let note: Note?
 
+    /// The sheet for the secret key of S3 asks for the session token too, which is never stored (security.md section 9).
+    public var asksSessionToken: Bool {
+        request.kind == .s3SecretKey && connection.options.s3?.useSessionToken == true
+    }
+
     public init(
         request: CredentialRequest, connection: ConnectionSpec, offersRemember: Bool, note: Note?
     ) {

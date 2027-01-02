@@ -19,14 +19,16 @@ struct UnencryptedSheetContent: Equatable {
         func text(_ key: String.LocalizationValue) -> String {
             String(localized: key, bundle: .module, locale: locale)
         }
-        let host = VisibleName.isolated(serverText: connection.host)
+        let endpoint = connection.endpoint
+        let host = VisibleName.isolated(serverText: endpoint.host)
         // An ad-hoc connection can have no name.
         let name = connection.name.isEmpty ? host : VisibleName.isolated(serverText: connection.name)
         title = text("unencrypted.title \(name)")
-        body = text("unencrypted.body")
+        // S3 signs its requests with the secret key, which does not travel.
+        body = text(connection.protocol == .s3 ? "unencrypted.body.s3" : "unencrypted.body")
         addressLabel = text("unencrypted.label.address")
         address =
-            (connection.port ?? connection.protocol.defaultPort).map {
+            (endpoint.port ?? connection.protocol.defaultPort).map {
                 text("unencrypted.address \(host) \(String($0))")
             } ?? host
         note = isSaved ? text("unencrypted.note") : nil
