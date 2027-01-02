@@ -155,6 +155,7 @@ struct Unit_App_MenuItems {
         }
         #expect(event(down, [.function, .command]).canBeMenuKey)
         #expect(!event(down, [.function, .numericPad]).canBeMenuKey)
+        #expect(event("\u{1B}", .shift).canBeMenuKey)
         #expect(!event("a").canBeMenuKey)
         #expect(!event("A", .shift).canBeMenuKey)
 

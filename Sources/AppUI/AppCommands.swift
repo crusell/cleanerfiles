@@ -127,7 +127,8 @@ struct MenuItems: View {
     func state(of command: Command) -> CommandState {
         if let window { return window.menuState(of: command) }
         return switch command {
-        case .newWindow, .closeTab, .closeWindow, .connections, .settings, .help, .keyboardShortcuts: .enabled
+        case .newWindow, .closeTab, .closeWindow, .connections, .settings, .help, .keyboardShortcuts:
+            settings.menuStateElsewhere(of: command)
         default: .disabled(.notAvailableYet)
         }
     }

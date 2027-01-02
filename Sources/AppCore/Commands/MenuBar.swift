@@ -122,28 +122,30 @@ extension WindowModel {
         }
     }
 
-    /// As `state(of:)`, but a menu item must not take a key from a view that needs it. Without modifiers, or with ⌥ or ⇧
-    /// alone, a key belongs to every view but the file view. The arrow keys and ⌫ with ⌘ also edit text.
+    /// As `state(of:)`, but a menu item must not take a key from a view that needs it.
     /// While the window has a sheet, that has the keyboard, and only what is not about the window is left.
     public func menuState(of command: Command) -> CommandState {
         var state = state(of: command)
-        if state.isEnabled, hasSheet, ![.newWindow, .connections, .help, .keyboardShortcuts].contains(command) {
+        guard state.isEnabled else { return state }
+        if hasSheet {
+            if [.newWindow, .connections, .help, .keyboardShortcuts].contains(command) {
+                return settings.menuStateElsewhere(of: command)
+            }
             state.disabledReason = .keyIsInUse
             return state
         }
-        guard state.isEnabled, let chord = settings.shortcuts.chords(for: command).first else { return state }
-        let isTaken =
-            switch chord.key {
-            case .function: false
-            // Focus Next and Previous Region: any view but a text field has to let the focus go on.
-            case .tab where chord.modifiers.contains(.option): keyFocus == .text
-            case _ where chord.modifiers.isSubset(of: [.option, .shift]): keyFocus != .fileView
-            // Move to Trash is for the files of the pane, and not for what is selected in the list.
-            case .delete: keyFocus == .text || preparedListHasFocus && keyFocus != .fileView
-            case .up, .down, .left, .right: keyFocus == .text
-            default: false
-            }
-        if isTaken { state.disabledReason = .keyIsInUse }
+        guard let chord = settings.shortcuts.chords(for: command).first else { return state }
+        // Move to Trash is for the files of the pane, and not for what is selected in the list.
+        let isForList = chord.key == .delete && preparedListHasFocus && keyFocus != .fileView
+        if isForList || chord.isNeeded(by: keyFocus) { state.disabledReason = .keyIsInUse }
         return state
+    }
+}
+
+extension SettingsModel {
+    /// Of a command that works without a main window, while a sheet or another window has the keyboard. There may be a text
+    /// field there.
+    public func menuStateElsewhere(of command: Command) -> CommandState {
+        shortcuts.chords(for: command).first?.isNeeded(by: .text) == true ? .disabled(.keyIsInUse) : .enabled
     }
 }

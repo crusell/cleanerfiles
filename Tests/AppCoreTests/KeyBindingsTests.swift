@@ -160,9 +160,15 @@ struct Unit_App_KeyBindings {
             ("a", false), ("shift+a", false), ("opt+a", false), ("cmd+a", false), ("cmd+j", true), ("ctrl+a", true),
             ("up", false), ("shift+down", false), ("opt+left", true), ("cmd+c", false), ("cmd+q", false),
             ("shift+cmd+/", false), ("space", true), ("insert", true), ("delete", true), ("f9", true), ("tab", true),
+            ("opt+cmd+t", false), ("ctrl+cmd+f", false), ("escape", false), ("cmd+.", false), ("shift+escape", true),
         ])
     func recordable(text: String, canBeRecorded: Bool) throws {
         #expect(try chords(text)[0].canBeRecorded == canBeRecorded)
+    }
+
+    @Test("A character that cannot be stored cannot be recorded")
+    func vowelSign() {
+        #expect(!KeyChord(.command, .character("\u{E31}")).canBeRecorded)
     }
 }
 
@@ -274,6 +280,35 @@ struct Unit_App_ShortcutSettings {
         model.restoreDefaults()
         #expect(settings.shortcuts == .cleaner && settings.shortcutPreset == .cleaner)
         #expect(SettingsModel(defaults).shortcuts == .cleaner)
+    }
+
+    @Test("Another preset ends the recording, also with a conflict")
+    func presetWhileRecording() {
+        model.record(.copyToOtherPane, replacing: chord("f5"))
+        #expect(model.takesKeys)
+        model.press(chord("f3"))
+        #expect(!model.takesKeys)
+        model.preset = .finder
+        #expect(model.recording == nil && settings.shortcutPreset == .finder)
+        model.replace()
+        #expect(settings.shortcutOverrides.isEmpty)
+    }
+
+    @Test("A command that works without a window leaves a key that types or edits to the other window")
+    func elsewhere() {
+        for (text, isEnabled) in [
+            ("delete", false), ("space", false), ("opt+return", false), ("cmd+delete", false), ("ctrl+d", false),
+            ("cmd+j", true), ("f9", true), ("ctrl+`", true),
+        ] {
+            settings.shortcutOverrides = [.closeWindow: [chord(text)]]
+            #expect(settings.menuStateElsewhere(of: .closeWindow).isEnabled == isEnabled, "\(text)")
+        }
+    }
+
+    @Test("⌃ with a letter edits text, so it gives no command there")
+    func controlLetter() {
+        #expect(chord("ctrl+d").isNeeded(by: .text) && !chord("ctrl+d").isNeeded(by: .fileView))
+        #expect(!chord("ctrl+cmd+p").isNeeded(by: .text) && !chord("ctrl+`").isNeeded(by: .text))
     }
 
     @Test("Of what is stored, only what does not fit is left out")

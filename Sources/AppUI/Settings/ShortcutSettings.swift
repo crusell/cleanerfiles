@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Settings › Shortcuts (design-spec.md section 18.1). `ShortcutsModel` decides what can be recorded.
 struct ShortcutSettings: View {
-    @Bindable var settings: SettingsModel
+    let settings: SettingsModel
     @State private var model: ShortcutsModel
     @State private var query = ""
     @State private var recorder = KeyRecorder()
@@ -15,17 +15,10 @@ struct ShortcutSettings: View {
         _model = State(initialValue: model ?? ShortcutsModel(settings: settings))
     }
 
-    /// A conflict is answered with its buttons, also by key.
-    private var takesKeys: Bool {
-        guard let recording = model.recording else { return false }
-        if case .used = recording.problem { return false }
-        return true
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                SettingsPicker("shortcuts.preset", $settings.shortcutPreset, ShortcutPreset.allCases) {
+                SettingsPicker("shortcuts.preset", $model.preset, ShortcutPreset.allCases) {
                     SettingsTexts.name(of: $0)
                 }
                 .fixedSize()
@@ -44,9 +37,7 @@ struct ShortcutSettings: View {
         }
         .padding(20)
         .frame(height: 460)
-        .onChange(of: takesKeys) { _, takesKeys in
-            if takesKeys { recorder.start(model) } else { recorder.stop() }
-        }
+        .onAppear { recorder.start(model) }
         .onDisappear {
             recorder.stop()
             model.cancel()
@@ -150,10 +141,11 @@ struct ShortcutSection: Identifiable {
     static func all(matching query: String, _ shortcuts: KeyBindingTable) -> [ShortcutSection] {
         let menus = MenuBar.Menu.allCases.map { ("\($0)", Command.withShortcuts(in: $0)) }
         return (menus + [("context", Command.contextCommands)]).compactMap { id, own in
-            let commands = (own + Command.withFixedShortcuts.filter { $0.id.hasPrefix(id + ".") }).filter { command in
-                query.isEmpty || command.title.localizedStandardContains(query)
-                    || shortcuts.chords(for: command).contains { $0.symbols.localizedStandardContains(query) }
-            }
+            let commands = (own + Command.withFixedShortcuts.filter { $0.id.hasPrefix(id + ".") && !own.contains($0) })
+                .filter { command in
+                    query.isEmpty || command.title.localizedStandardContains(query)
+                        || shortcuts.chords(for: command).contains { $0.symbols.localizedStandardContains(query) }
+                }
             return commands.isEmpty ? nil : ShortcutSection(id: id, commands: commands)
         }
     }
@@ -162,15 +154,17 @@ struct ShortcutSection: Identifiable {
 /// Takes the keys from the app while a shortcut is recorded, before the menus see them.
 @MainActor final class KeyRecorder {
     private var monitor: Any?
+    /// The key that was recorded last. While it is held down, its repeats must not answer the conflict or give the command.
+    private var held: UInt16?
 
     func start(_ model: ShortcutsModel) {
         stop()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak model] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak model] event in
             // AppKit calls the monitor on the main thread.
-            MainActor.assumeIsolated {
-                if let model { Self.take(event, for: model) }
+            let isTaken = MainActor.assumeIsolated {
+                if let self, let model { self.takes(event, for: model) } else { false }
             }
-            return nil
+            return isTaken ? nil : event
         }
     }
 
@@ -179,9 +173,14 @@ struct ShortcutSection: Identifiable {
         monitor = nil
     }
 
-    static func take(_ event: NSEvent, for model: ShortcutsModel) {
+    func takes(_ event: NSEvent, for model: ShortcutsModel) -> Bool {
+        if event.isARepeat, event.keyCode == held { return true }
+        held = nil
+        guard model.takesKeys else { return false }
+        held = event.keyCode
         // A key that types nothing by itself, such as a dead key, is no chord.
-        guard let (chord, typed) = KeyChord.recorded(event) else { return }
+        guard let (chord, typed) = KeyChord.recorded(event) else { return true }
         if chord == KeyChord([], .escape) { model.cancel() } else { model.press(chord, typed: typed) }
+        return true
     }
 }

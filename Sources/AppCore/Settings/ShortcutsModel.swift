@@ -24,6 +24,22 @@ import Observation
 
     public init(settings: SettingsModel) { self.settings = settings }
 
+    /// Another preset ends the recording, because its rows can have other chords.
+    public var preset: ShortcutPreset {
+        get { settings.shortcutPreset }
+        set {
+            cancel()
+            settings.shortcutPreset = newValue
+        }
+    }
+
+    /// A conflict is answered with its buttons, also by key.
+    public var takesKeys: Bool {
+        guard let recording else { return false }
+        if case .used = recording.problem { return false }
+        return true
+    }
+
     public func record(_ command: Command, replacing chord: KeyChord? = nil) {
         recording = Recording(command: command, replaced: chord)
         pending = nil

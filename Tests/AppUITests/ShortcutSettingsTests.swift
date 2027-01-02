@@ -12,11 +12,13 @@ import Testing
 struct Unit_App_ShortcutsTab {
     private let settings = SettingsModel()
 
-    private func key(_ text: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws -> NSEvent {
+    private func key(
+        _ text: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0, isRepeat: Bool = false
+    ) throws -> NSEvent {
         try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 1, windowNumber: 0, context: nil,
-                characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+                characters: text, charactersIgnoringModifiers: text, isARepeat: isRepeat, keyCode: code))
     }
 
     @Test("The list has every command with a name and its shortcuts once, by menu")
@@ -43,11 +45,12 @@ struct Unit_App_ShortcutsTab {
         let panel = NSWindow.neverShown(ShortcutRow(settings: settings, model: model, command: .settings))
         try panel.elements.press(button: "Add a shortcut for Settings…")
         #expect(model.recording?.command == .settings && model.recording?.replaced == nil)
-        KeyRecorder.take(try key("\u{1B}", code: 53), for: model)
+        let recorder = KeyRecorder()
+        #expect(recorder.takes(try key("\u{1B}", code: 53), for: model))
         #expect(model.recording == nil)
 
         model.record(.settings)
-        KeyRecorder.take(try key("r", .command, code: 15), for: model)
+        #expect(recorder.takes(try key("r", .command, code: 15), for: model))
         let message = "⌘R is already used by Reload. Replace?"
         #expect(model.recording?.problem.map(SettingsTexts.text) == message)
         try await wait("The message") { panel.elements.texts.contains { $0.contains(message) } }
@@ -59,6 +62,27 @@ struct Unit_App_ShortcutsTab {
         }
         try panel.elements.press(button: "Remove the shortcut ⌘R of Settings…")
         #expect(settings.shortcuts.chords(for: .settings).map(\.symbols) == ["⌘,"])
+    }
+
+    @Test("A key that is held down does not answer the conflict, but the next press does")
+    func heldKey() throws {
+        let (model, recorder) = (ShortcutsModel(settings: settings), KeyRecorder())
+        #expect(!recorder.takes(try key("\r", code: 36), for: model), "Nothing is recorded")
+        model.record(.open)
+        #expect(recorder.takes(try key("\r", code: 36), for: model))
+        #expect(model.recording?.problem == .used(KeyChord([], .return), by: .rename))
+        #expect(recorder.takes(try key("\r", code: 36, isRepeat: true), for: model))
+        #expect(!recorder.takes(try key("\r", code: 36), for: model))
+    }
+
+    @Test("On a Cyrillic layout the Latin letter of the key is recorded")
+    func cyrillic() throws {
+        let (model, recorder) = (ShortcutsModel(settings: settings), KeyRecorder())
+        model.record(.reload)
+        #expect(recorder.takes(try key("с", .command, code: 8), for: model))
+        #expect(model.recording?.problem == .cannotBeUsed(KeyChord(.command, "c")))
+        #expect(recorder.takes(try key("С", [.command, .shift], code: 8), for: model))
+        #expect(settings.shortcuts.chords(for: .reload).last == KeyChord([.shift, .command], "c"))
     }
 
     @Test("A shortcut of macOS has no button")

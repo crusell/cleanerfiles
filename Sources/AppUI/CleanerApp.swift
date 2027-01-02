@@ -199,7 +199,7 @@ extension NSEvent {
     /// often.
     var canBeMenuKey: Bool {
         if !modifierFlags.isDisjoint(with: [.command, .control, .option]) { return true }
-        guard let specialKey else { return charactersIgnoringModifiers == " " }
+        guard let specialKey else { return [" ", "\u{1B}"].contains(charactersIgnoringModifiers) }
         return ![.upArrow, .downArrow, .leftArrow, .rightArrow].contains(specialKey)
     }
 }

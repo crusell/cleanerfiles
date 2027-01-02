@@ -141,7 +141,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
     /// keeps the others, such as ← and → for several items.
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
         guard event.type == .keyDown else { return false }
-        if KeyChord(event).flatMap(folder.window.settings.shortcuts.command) == .quickLook {
+        if folder.window.settings.shortcuts.command(for: event) == .quickLook {
             pane?.closeQuickLook()
             return true
         }
