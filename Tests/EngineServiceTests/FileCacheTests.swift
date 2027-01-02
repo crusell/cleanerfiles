@@ -46,7 +46,7 @@ final class Unit_Engine_Cache: Sendable {
     @discardableResult
     private func fetch(
         _ name: String, at place: Location? = nil, size: Int = 10, modified: Int64? = 1,
-        purpose: CachePurpose = .preview,
+        purpose: CachePurpose = .preview, discardingChanges: Bool = false,
         cap: UInt64 = 100, from cache: FileCache, failing error: VFSError? = nil,
         whileAsked: @Sendable () throws -> Void = {}
     ) async throws -> CachedFile {
@@ -55,7 +55,7 @@ final class Unit_Engine_Cache: Sendable {
             modified: modified.map { Timestamp(seconds: $0, nanoseconds: 0, precision: .second, zoneKnown: true) },
             isHidden: false, backendSpecific: [:])
         let place = try place ?? location(name)
-        return try await cache.fetch(place, for: purpose, cap: cap) {
+        return try await cache.fetch(place, for: purpose, discardingChanges: discardingChanges, cap: cap) {
             try whileAsked()
             return entry
         } download: { item in
@@ -148,7 +148,7 @@ final class Unit_Engine_Cache: Sendable {
         let b = try await fetch("b", at: place("b"), size: 60, from: cache)
         #expect(!isThere(a) && isThere(b))
 
-        try await cache.remove(try place("b"))
+        try await cache.remove(try place("b"), for: .preview)
         #expect(!isThere(b))
 
         let old = try await fetch("old", at: place("old"), from: cache)
@@ -171,7 +171,7 @@ final class Unit_Engine_Cache: Sendable {
                 try await fetch("a.txt", at: place, from: cache)
             }
             await #expect(throws: VFSError.unsupported(operation: "fetchToCache")) {
-                try await cache.remove(place)
+                try await cache.remove(place, for: .preview)
             }
         }
         #expect(downloadCount == 0)
@@ -214,12 +214,12 @@ final class Unit_Engine_Cache: Sendable {
 
         try await fetch("b", size: 90, from: cache)
         try await fetch("c", size: 99, from: cache)
-        try await cache.remove(try location("a"))
+        try await cache.remove(try location("a"), for: .edit)
         pass(days: 30)
         await cache.cleanUp()
         let again = try await fetch("a", size: 50, modified: 9, from: cache)
 
-        #expect(again == edited)
+        #expect(again == CachedFile(path: edited.path, snapshot: edited.snapshot, hasUnsentChanges: true))
         #expect(FileManager.default.contents(atPath: edited.path) == changed)
     }
 
@@ -227,22 +227,131 @@ final class Unit_Engine_Cache: Sendable {
         let cache = makeCache()
         let file = try await fetch("a", purpose: .edit, from: cache)
         let edited = Data("edited".utf8)
-        let again = try await fetch("a", modified: 2, from: cache) {
+        let again = try await fetch("a", modified: 2, purpose: .edit, from: cache) {
             try edited.write(to: URL(filePath: file.path))
         }
-        #expect(again == file)
+        #expect(again == CachedFile(path: file.path, snapshot: file.snapshot, hasUnsentChanges: true))
         #expect(FileManager.default.contents(atPath: file.path) == edited)
     }
 
-    @Test func aPreviewOfAFileThatIsEditedKeepsItAnEditCopy() async throws {
+    /// The editor has it open, and a new file there would look like a save.
+    @Test func aPreviewOfAFileThatIsEditedShowsTheEditCopy() async throws {
         let cache = makeCache()
+        let copy = try await fetch("a", purpose: .edit, from: cache)
+        #expect(try await fetch("a", modified: 2, from: cache) == copy)
+        #expect(downloadCount == 1)
+        try await fetch("a", modified: 2, purpose: .edit, from: cache)
+        #expect(downloadCount == 2, "Editing starts with what the server has")
+    }
+
+    @Test(arguments: [CachePurpose.preview, .edit])
+    func aFileStaysUntilItsLastPurposeIsGone(first: CachePurpose) async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", purpose: .preview, from: cache)
         try await fetch("a", purpose: .edit, from: cache)
-        let file = try await fetch("a", modified: 2, from: cache)
-        #expect(downloadCount == 2)
+        try await cache.remove(try location("a"), for: first)
+        try await cache.remove(try location("a"), for: first)
+        #expect(isThere(file))
+        try await cache.remove(try location("a"), for: first == .edit ? .preview : .edit)
+        #expect(!isThere(file))
+    }
+
+    @Test func changesGoOnlyWhenTheyAreToBeDiscarded() async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", purpose: .edit, from: cache)
+        try await fetch("a", from: cache)
+        try Data("edited".utf8).write(to: URL(filePath: file.path))
+        try await cache.remove(try location("a"), for: .edit)
+        try await cache.remove(try location("a"), for: .preview)
+        #expect(isThere(file))
+        try await cache.remove(try location("a"), for: .edit, discardingChanges: true)
+        #expect(!isThere(file))
+    }
+
+    @Test(arguments: [nil, VFSError.connectionLost])
+    func discardedChangesGoOnlyWhenTheNewFileIsThere(error: VFSError?) async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", purpose: .edit, from: cache)
         let edited = Data("edited".utf8)
         try edited.write(to: URL(filePath: file.path))
-        try await cache.remove(try location("a"))
-        #expect(FileManager.default.contents(atPath: file.path) == edited)
+        func discard() async throws -> CachedFile {
+            try await fetch(
+                "a", size: 20, modified: 2, purpose: .edit, discardingChanges: true, from: cache, failing: error)
+        }
+
+        if let error {
+            await #expect(throws: error) { try await discard() }
+            #expect(FileManager.default.contents(atPath: file.path) == edited)
+            try await cache.remove(try location("a"), for: .edit)
+            #expect(isThere(file), "The changes are still unsent")
+        } else {
+            let new = try await discard()
+            #expect(new.path == file.path && new.snapshot.size == 20)
+            #expect(FileManager.default.contents(atPath: file.path) == Data(count: 20))
+            try await cache.remove(try location("a"), for: .edit)
+            #expect(!isThere(file))
+        }
+    }
+
+    /// The record names the new file before that takes its place, so that the file itself tells whether it has.
+    @Test(arguments: [false, true])
+    func aCrashWhileTheCopyIsReplacedLosesNothing(hasMoved: Bool) async throws {
+        let cache = makeCache()
+        // Without a date nothing but the record can tell.
+        let file = URL(filePath: try await fetch("a", modified: nil, purpose: .edit, from: cache).path)
+        let edited = Data("edited".utf8)
+        try edited.write(to: file)
+        let entry = file.deletingLastPathComponent().appending(path: "entry.json")
+        func record() throws -> [String: Any] {
+            try #require(JSONSerialization.jsonObject(with: Data(contentsOf: entry)) as? [String: Any])
+        }
+        var old = try record()
+        try await fetch("a", size: 20, modified: nil, purpose: .edit, discardingChanges: true, from: cache)
+        let new = try record()
+        old["next"] = ["snapshot": new["snapshot"], "copy": new["copy"]]
+        try JSONSerialization.data(withJSONObject: old).write(to: entry)
+        let replacement = file.deletingLastPathComponent().appending(path: "replacement")
+        if !hasMoved {
+            try FileManager.default.moveItem(at: file, to: replacement)
+            try edited.write(to: file)
+        }
+
+        let next = makeCache()
+        await next.cleanUp()
+        #expect(!FileManager.default.fileExists(atPath: replacement.path))
+        #expect(FileManager.default.contents(atPath: file.path) == (hasMoved ? Data(count: 20) : edited))
+        try await next.remove(try location("a"), for: .edit)
+        #expect(FileManager.default.fileExists(atPath: file.path) == !hasMoved, "Only the edit is unsent")
+    }
+
+    @Test func aSaveDuringTheUploadStaysUnsent() async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", purpose: .edit, from: cache)
+        let url = URL(filePath: file.path)
+        func stamp(_ date: Int64, _ text: String) throws -> Snapshot {
+            try Data(text.utf8).write(to: url)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: TimeInterval(date))], ofItemAtPath: file.path)
+            return Snapshot(
+                size: UInt64(text.utf8.count),
+                modified: Timestamp(seconds: date, nanoseconds: 0, precision: .nanosecond, zoneKnown: true), etag: nil)
+        }
+        let first = try stamp(1000, "first")
+        let second = try stamp(2000, "other")
+        try await cache.noteUpload(of: try location("a"), sent: first, snapshot: first)
+        try await cache.remove(try location("a"), for: .edit)
+        #expect(isThere(file))
+        try await cache.noteUpload(of: try location("a"), sent: second, snapshot: second)
+        try await cache.remove(try location("a"), for: .edit)
+        #expect(!isThere(file))
+    }
+
+    @Test func whatIsPreviewedAndEditedIsNotEvicted() async throws {
+        let cache = makeCache()
+        let file = try await fetch("a", size: 60, from: cache)
+        try await fetch("a", size: 60, purpose: .edit, from: cache)
+        try await fetch("b", size: 60, from: cache)
+        #expect(isThere(file))
     }
 
     @Test func theStartRemovesWhatWasNotUsedForSevenDays() async throws {
@@ -295,8 +404,8 @@ final class Unit_Engine_Cache: Sendable {
     @Test func aRemovedFileIsGone() async throws {
         let cache = makeCache()
         let file = try await fetch("a", from: cache)
-        try await cache.remove(try location("a"))
-        try await cache.remove(try location("never"))
+        try await cache.remove(try location("a"), for: .preview)
+        try await cache.remove(try location("never"), for: .preview)
         #expect(!isThere(file))
     }
 

@@ -245,7 +245,7 @@ struct Unit_Engine_Archives: JobFixtures {
         #expect(server.downloads(of: "a.tar") == 2)
 
         #expect(isOpen(archive, engine))
-        #expect(await client.ask(.removeFromCache(server.location("a.tar"))) == .done)
+        #expect(await client.ask(.removeFromCache(server.location("a.tar"), purpose: .archive, discardingChanges: false)) == .done)
         #expect(!isOpen(archive, engine))
         #expect(cachedFiles.isEmpty)
     }
@@ -582,7 +582,7 @@ struct Unit_Engine_Archives: JobFixtures {
         #expect(try cachedFile(await second.reply) == file)
         #expect(!client.stateChanges.contains { $0.jobID == second.id })
 
-        #expect(await client.ask(.removeFromCache(member)) == .done)
+        #expect(await client.ask(.removeFromCache(member, purpose: .preview, discardingChanges: false)) == .done)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 

@@ -40,6 +40,8 @@ D: close
 S: 226 Directory send OK.
 
 # A download, and its rest from byte 2.
+C: SIZE /pub/notes.txt
+S: 213 7
 C: EPSV
 S: 229 Entering Extended Passive Mode (|||{dataport}|)
 C: RETR /pub/notes.txt

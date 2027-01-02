@@ -134,7 +134,12 @@ import VFS
         removal = Task { [removal, requested, engine] in
             await removal?.value
             await withDiscardingTaskGroup { group in
-                for file in requested { group.addTask { _ = try? await engine.send(.removeFromCache(file)) } }
+                for file in requested {
+                    group.addTask {
+                        _ = try? await engine.send(
+                            .removeFromCache(file, purpose: .preview, discardingChanges: false))
+                    }
+                }
             }
         }
         requested = []

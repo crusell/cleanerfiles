@@ -182,6 +182,52 @@ struct Transcript_FTP_PassiveMode {
         }
     }
 
+    /// So a transfer that goes on later starts there, and not before what had arrived.
+    @Test func aRefusalDoesNotCutTheData() async throws {
+        try await playTransfer(
+            retrieve + "D: hello\nS: 426 Aborted\nD[delay=200]: world\nD: close" + transferPWD
+        ) { session in
+            let source = try await session.download("RETR", name)
+            var received = Data()
+            await #expect(throws: VFSError.connectionLost) {
+                while let piece = try await source.read(upTo: 100) { received += piece }
+            }
+            #expect(received == Data("hello\r\nworld\r\n".utf8))
+            try await expectInStep(session)
+        }
+    }
+
+    /// The server never closes the data connection. The reason is that of its reply all the same.
+    @Test func aRefusalWithoutAnEndOfTheDataEndsTheWait() async throws {
+        let clock = ManualClock()
+        try await playTransfer(
+            retrieve + "D: hello\nS: 451 Disk error\nR: end" + transferPWD, keepsAlive: false,
+            limits: FTPTimeLimits(keepAlive: .seconds(600)), clock: clock
+        ) { session in
+            let source = try await session.download("RETR", name)
+            #expect(try await source.read(upTo: 100)?.count == 7)
+            try await waitUntil { await !session.isWaitingForReply }
+            await #expect(throws: VFSError.other(domain: "ftp", code: 451, message: "Disk error")) {
+                // Two looks at most, each after 10 s. A data stall needs 60 s.
+                let ended = Recorder<Void>()
+                let reading = Task {
+                    defer { ended.append(()) }
+                    return try await source.read(upTo: 100)
+                }
+                var looks = 0
+                while ended.values.isEmpty, looks < 5 {
+                    if clock.sleeps.contains(.seconds(10)) {
+                        clock.advance(by: .seconds(10))
+                        looks += 1
+                    }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                _ = try await reading.value
+            }
+            try await expectInStep(session)
+        }
+    }
+
     @Test func aDownloadWithoutAFinalReplyTimesOut() async throws {
         let clock = ManualClock()
         try await playTransfer(retrieve + "D: hello\nD: close", keepsAlive: false, limits: onlyReply, clock: clock) {

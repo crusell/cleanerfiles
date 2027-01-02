@@ -56,6 +56,6 @@ extension WindowModel {
             // Esc ends a connect and starts none: an earlier folder on another closed server waits for Connect.
             tab.shownVisit = tab.visit
         }
-        if !leaves || !isInOpenTab(connection) { remote?.disconnect(connection) }
+        if !leaves || !isInOpenTab(connection) { remote?.cancelConnect(connection) }
     }
 }

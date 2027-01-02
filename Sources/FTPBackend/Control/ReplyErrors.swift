@@ -7,7 +7,8 @@ extension Reply {
         ServerText.cleaned(lines.map { String(decoding: $0, as: UTF8.self) }.joined(separator: " "))
     }
 
-    /// The rows of protocols.md section 6.5 that need no path. `421` never gets here, because it ends the connection.
+    /// The rows of protocols.md section 6.5 that need no path. `421` and `500 OOPS` never get
+    /// here, because they end the connection.
     func refusal(of command: String) -> VFSError {
         switch code {
         case 500, 501, 502, 504: .unsupported(operation: command)

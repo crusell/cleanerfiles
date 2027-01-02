@@ -59,6 +59,7 @@ final class Engine: Sendable {
             }, isConnected: { [pools] in pools.status(of: $0).isConnected })
         jobs = JobHost(
             sessions: EngineSessions(pools: pools, archives: archives), clock: clock,
+            cache: { [greeting] in greeting.cache.withLock { $0 } },
             activeFileSystemsChanged: { [pools, archives] in
                 pools.jobFileSystemsChanged()
                 archives.update()
@@ -78,7 +79,7 @@ final class Engine: Sendable {
                 },
                 fetch: { [weak self] container in
                     guard let self else { throw VFSError.cancelled }
-                    return try await fetchToCache(container, for: .archive, as: JobID())
+                    return try await fetchToCache(container, for: .archive, discardingChanges: false, as: JobID())
                 },
                 jobFileSystems: { [weak jobs] in jobs?.fileSystemsOfActiveJobs() ?? [] },
                 statusChanged: { [weak jobs] in jobs?.sessionsChanged() }))
@@ -151,13 +152,17 @@ final class Engine: Sendable {
     }
 
     /// Runs as the job `id`, unless the cache has the file as it is on the server now.
-    func fetchToCache(_ location: Location, for purpose: CachePurpose, as id: JobID) async throws -> CachedFile {
+    func fetchToCache(
+        _ location: Location, for purpose: CachePurpose, discardingChanges: Bool, as id: JobID
+    ) async throws -> CachedFile {
         guard let cache, let hello else { throw VFSError.unsupported(operation: "fetchToCache") }
         let spec = JobSpec(
             operation: .fetchToCache(source: location, purpose: purpose), conflictPolicy: .overwrite,
             origin: purpose == .edit ? .remoteEdit : .preview, showInQueue: purpose != .preview)
         do {
-            return try await cache.fetch(location, for: purpose, cap: hello.settings.cacheSizeLimit) {
+            return try await cache.fetch(
+                location, for: purpose, discardingChanges: discardingChanges, cap: hello.settings.cacheSizeLimit
+            ) {
                 try await self.fileSystem(location.fileSystem).stat(location.path, followSymlinks: true)
             } download: { [jobs] item in
                 try await jobs.download(item, spec, as: id)
@@ -168,10 +173,10 @@ final class Engine: Sendable {
         }
     }
 
-    /// An archive that was opened from the file is closed.
-    func removeFromCache(_ location: Location) async throws {
-        defer { archives.close(location) }
-        try await cache?.remove(location)
+    /// An archive that was opened from the file is closed when its purpose goes.
+    func removeFromCache(_ location: Location, for purpose: CachePurpose, discardingChanges: Bool) async throws {
+        defer { if purpose == .archive { archives.close(location) } }
+        try await cache?.remove(location, for: purpose, discardingChanges: discardingChanges)
     }
 
     /// The host aliases of the user's `ssh` configuration (protocols.md section 3.4). `@concurrent`, because it reads

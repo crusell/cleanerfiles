@@ -13,7 +13,7 @@ import VFS
 @Suite(.serialized, .tags(.ssh), .timeLimit(.minutes(1)))
 struct Integration_Transfer_FTPToSFTP {
     @Test(.requires(.ftpMain), .requires(.sshMain)) func aTreeThereAndBack() async throws {
-        let ftp = try await Self.connectToFTP(.connection(UUID()))
+        let ftp = try await connectToFTP(.ftpMain)
         try await withCleanup {
             let sftp = try await SFTPSide.open()
             try await withCleanup {
@@ -30,9 +30,7 @@ struct Integration_Transfer_FTPToSFTP {
         let ftpID = ftp.id
         let name = "transfer-\(UUID().uuidString)"
         let journal = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        let home = try #require(ftp.session.home)
-        let from = try VFSPath(components: home.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) })
-            .appending("scratch").appending(name)
+        let from = try ftp.scratch(name)
         let to = try sftp.scratch(name)
         try await withCleanup {
             try await ftp.createDirectory(from)
@@ -44,16 +42,7 @@ struct Integration_Transfer_FTPToSFTP {
             // Not what either server gives a new file.
             try await ftp.setAttributes(tree.appending("large"), AttributeChanges(permissions: 0o600))
 
-            let ftpSide = TransferSide(
-                files: ftp,
-                status: SessionStatus(
-                    isConnected: true, transferSlots: 2, canResumeRead: true, canResumeWrite: true,
-                    canRemoveMany: false)
-            ) {
-                let session = try await Self.connectToFTP(ftpID)
-                return TransferSession(fileSystem: session) { await session.disconnect() }
-            }
-            let transfers = try await Transfers.open(journal: journal, sides: [ftpSide, sftp.side])
+            let transfers = try await Transfers.open(journal: journal, sides: [ftp.side(on: .ftpMain), sftp.side])
             func copy(_ source: VFSPath, on: FileSystemID, to directory: VFSPath, on other: FileSystemID) async throws {
                 try await transfers.run(
                     JobSpec(
@@ -101,19 +90,5 @@ struct Integration_Transfer_FTPToSFTP {
             let mode = try #require(entry.permissions?.mode, "\(name)")
             #expect(other.permissions.map { $0.mode & 0o777 } == mode & 0o777, "\(name)")
         }
-    }
-
-    private static func connectToFTP(_ id: FileSystemID) async throws -> FTPFileSystem {
-        let address = try #require(TestEndpoints.ftpMain).split(separator: ":")
-        let port = try #require(UInt16(address[1]))
-        var spec = ConnectionSpec(protocol: .ftp, host: String(address[0]))
-        spec.port = port
-        let user = try #require(TestEndpoints.user)
-        spec.user = user
-        let password = try #require(TestEndpoints.password)
-        let session = try await FTPSession.connect(
-            to: spec, makeTLSConfiguration: { throw VFSError.unsupported(operation: "TLS") },
-            needCredential: { _ in Secret(bytes: password.utf8) })
-        return FTPFileSystem(id: id, session: session)
     }
 }

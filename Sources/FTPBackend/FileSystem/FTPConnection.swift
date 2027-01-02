@@ -4,23 +4,30 @@ import VFS
 /// One pooled session with its file system, the only door of this module for `EngineService`.
 package struct FTPConnection: Sendable {
     package let fileSystem: any FileSystem
-    private let session: FTPSession
+    let session: FTPSession
 
     /// Logs in with the options of `spec`, whose case must be `.ftp`; else nameInvalid("options"). Throws only
-    /// `VFSError`.
+    /// `VFSError`. `reusesTLSSession` false is for tests.
     package static func open(
         _ spec: ConnectionSpec, verifyCertificate: CertificateVerifier?,
         needCredential: @escaping @Sendable (CredentialRequest) async throws -> Secret,
-        limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock()
+        limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock(),
+        reusesTLSSession: Bool = true
     ) async throws -> FTPConnection {
         guard let options = spec.options.ftp else { throw VFSError.nameInvalid(ConnectionField.options.rawValue) }
         let session = try await FTPSession.connect(
             to: spec, anonymously: options.anonymous, mode: options.mode,
             keepsAliveDuringTransfers: options.keepAliveDuringTransfers, asksForUTF8: options.encoding == .utf8,
-            verifyCertificate: verifyCertificate, needCredential: needCredential, limits: limits, clock: clock)
+            verifyCertificate: verifyCertificate, needCredential: needCredential, limits: limits, clock: clock,
+            reusesTLSSession: reusesTLSSession)
         return FTPConnection(
             fileSystem: FTPFileSystem(id: .connection(spec.id), session: session, options: options),
             session: session)
+    }
+
+    /// The control connection has ended, and the next command would fail.
+    package var isLost: Bool {
+        get async { await session.isLost }
     }
 
     /// Forgets the password and closes the control connection.

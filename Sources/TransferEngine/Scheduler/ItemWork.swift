@@ -221,6 +221,7 @@ package struct ItemDetails: Sendable, Equatable {
     package var step: TransferItem.Step
     package var sourceSnapshot: Snapshot?
     package var resultPath: VFSPath?
+    package var resultSnapshot: Snapshot?
     package var wasServerSide: Bool
     package var previousAttributes: AttributeChanges?
     package var warnings: [String]
@@ -239,6 +240,7 @@ package struct ItemDetails: Sendable, Equatable {
         step = item.step
         sourceSnapshot = item.sourceSnapshot
         resultPath = item.item.resultPath
+        resultSnapshot = item.item.resultSnapshot
         wasServerSide = item.item.wasServerSide
         previousAttributes = item.item.previousAttributes
         warnings = item.item.warnings
@@ -345,6 +347,13 @@ extension ItemWork {
     /// Whether the item is a fetch to the cache. A link at its source is followed, and its file is private to the user
     /// (transfers.md section 15).
     var isForCache: Bool { if case .fetchToCache = spec.operation { true } else { false } }
+
+    /// Of a file of a server that was edited in the cache (transfers.md section 19): what the server had when it was read, and
+    /// what to do if that has changed.
+    var edit: (baseline: Snapshot, policy: RemoteChangePolicy)? {
+        guard case .uploadEditedFile(_, _, let baseline, let policy) = spec.operation else { return nil }
+        return (baseline, policy)
+    }
 
     /// Whether the new file is marked as downloaded: what comes from a server, also out of an archive there, to the
     /// Mac. The cache is always marked, whatever the source is and whatever the setting says (security.md section 4.4).

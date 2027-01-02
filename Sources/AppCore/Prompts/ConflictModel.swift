@@ -88,7 +88,9 @@ import Observation
             guard let window else { continue }
             next[job] = window
             let state = transfers.job(job)?.job.state
-            if !aside.contains(job), state != .paused, state != .waitingForConnection {
+            // The banner of its edit session asks, and the row of the job for when no pane shows it.
+            let isAskedElsewhere = conflict.kind == .remoteChanged && chosen == nil
+            if !isAskedElsewhere, !aside.contains(job), state != .paused, state != .waitingForConnection {
                 show.append((window, conflict))
             }
         }

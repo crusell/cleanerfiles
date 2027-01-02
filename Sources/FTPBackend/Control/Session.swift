@@ -64,6 +64,7 @@ actor FTPSession {
     private var password: Secret?
 
     private var isOpen = true
+    var isLost: Bool { !isOpen }
     /// `disconnect` has been called. Unlike a connection that is lost, the session then stays closed.
     private var isDisconnected = false
     /// The server has refused `EPSV`, which is not sent again then.

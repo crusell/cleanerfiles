@@ -85,6 +85,17 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// It is about the data connection and not about the option.
+    @Test func aRefusedTLSSessionIsNoReasonForPlainLIST() async throws {
+        let refused = passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\nD: close\nS: 522 Session reuse required\n"
+        try await play(old, refused + listing("d", "LIST -a", [line(".x", 5)])) { files async throws in
+            await expect(.other(domain: "ftp", code: 522, message: "Session reuse required")) {
+                _ = try await files.entries(path("d"))
+            }
+            #expect(try await files.entries(path("d")).map(\.name.display) == [".x"])
+        }
+    }
+
     /// Some servers take `-a` for the name of a file, and say so before or after the first reply, or not at all. The
     /// names that `LIST` then leaves out count as unknown and not as absent, also while `-a` stays.
     @Test(arguments: [
@@ -260,7 +271,7 @@ struct Unit_FTP_Mapping {
     /// A listing would need a data connection, and the one that the refusal left over can get in its way. `CWD` goes first,
     /// because some servers tell the size of a folder.
     @Test func aRefusedDownloadIsExplainedWithoutAListing() async throws {
-        let refused = passive + "C: RETR /d/a b\nS: 550 Failed\nC: CWD /d/a b\n"
+        let refused = noSize + passive + "C: RETR /d/a b\nS: 550 Failed\nC: CWD /d/a b\n"
         try await play(old, refused + "S: 250 OK\n" + refused + "S: 550 No\nC: SIZE /d/a b\nS: 213 5") { files in
             await expect(.isADirectory(file)) { _ = try await files.openRead(file, offset: 0) }
             await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: 0) }
@@ -271,7 +282,7 @@ struct Unit_FTP_Mapping {
     @Test(arguments: ["C: CWD /d/a b\nS: 450 Busy\n", "C: CWD /d/a b\nS: 550 No\nC: SIZE /d/a b\nS: 501 No\n"])
     func anOddAnswerLeadsToTheListing(_ odd: String) async throws {
         let folder = listing("d", "LIST -a", ["drwxr-xr-x 1 u g 1 Jan  1  2020 a b"])
-        try await play(old, passive + "C: RETR /d/a b\nS: 550 Failed\n" + odd + folder) { files in
+        try await play(old, noSize + passive + "C: RETR /d/a b\nS: 550 Failed\n" + odd + folder) { files in
             await expect(.isADirectory(file)) { _ = try await files.openRead(file, offset: 0) }
         }
     }
@@ -285,7 +296,7 @@ struct Unit_FTP_Mapping {
     func anEmptyListingAfterARefusalIsAskedForAgain(_ refusal: String) async throws {
         let empty = facts(of: "d", [])
         let one = facts(of: "d", ["type=file;size=1; x"])
-        let script = passive + refusal + one + empty + one + empty + empty + empty + one
+        let script = mlst(size: 9) + passive + refusal + one + empty + one + empty + empty + empty + one
         try await play([facts, "REST STREAM"], script) { files async throws in
             let folder = path("d")
             let offset: UInt64 = refusal.contains("REST") ? 1 : 0
@@ -300,7 +311,7 @@ struct Unit_FTP_Mapping {
     /// `LIST -a` does not count as unknown to the server because of it.
     @Test func anEmptyListingAfterARefusalDoesNotChangeTheCommand() async throws {
         let lines = ["-rw-r--r-- 1 u g 1 Jan  1  2020 .x"]
-        let refused = passive + "C: RETR /d/a b\nS: 550 Permission denied\n"
+        let refused = noSize + passive + "C: RETR /d/a b\nS: 550 Permission denied\n"
         let script =
             refused + listing("d", "LIST -a", []) + listing("d", "LIST -a", lines) + listing("d", "LIST -a", lines)
         try await play(old, script) { files async throws in
@@ -313,8 +324,8 @@ struct Unit_FTP_Mapping {
     @Test(arguments: [0, 3] as [UInt64]) func aDownloadWithoutAByteIsCheckedBySize(offset: UInt64) async throws {
         let get =
             passive + (offset > 0 ? "C: REST \(offset)\nS: 350 Go on\n" : "")
-            + "C: RETR /d/a b\nS: 150 Go\nD: close\nS: 226 Done\nC: SIZE /d/a b\n"
-        try await play(old, get + "S: 213 5\n" + get + "S: 213 \(offset)\n" + get + "S: 550 No\n") {
+            + "C: RETR /d/a b\nS: 150 Go\nD: close\nS: 226 Done\n"
+        try await play(old, size(5) + get + size(Int(offset)) + get + noSize + get + noSize) {
             files async throws in
             await expect(.connectionLost) { _ = try await readAll(files.openRead(file, offset: offset)) }
             #expect(try await readAll(files.openRead(file, offset: offset)).isEmpty)
@@ -324,7 +335,7 @@ struct Unit_FTP_Mapping {
     }
 
     @Test func aLateRefusalOfADownload() async throws {
-        let refused = passive + "C: RETR /d/a b\nS: 150 Go\nD: close\n"
+        let refused = noSize + passive + "C: RETR /d/a b\nS: 150 Go\nD: close\n"
         try await play(old, refused + "S: 550 Permission denied") { files in
             await expect(.permissionDenied(file)) { _ = try await files.readAll(file) }
         }
@@ -332,9 +343,35 @@ struct Unit_FTP_Mapping {
 
     @Test func read() async throws {
         let retrieve = "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
-        try await play(old, passive + retrieve + passive + "C: REST 3\nS: 350 OK\n" + retrieve) { files async throws in
+        try await play(
+            old, size(7) + passive + retrieve + size(10) + passive + "C: REST 3\nS: 350 OK\n" + retrieve
+        ) { files async throws in
             #expect(try await files.readAll(file) == Data("hello\r\n".utf8))
             #expect(try await readAll(files.openRead(file, offset: 3)) == Array("hello\r\n".utf8))
+        }
+    }
+
+    /// The data connection of plain FTP can end in order before the file does, and the server says `226` all the same.
+    @Test(arguments: [0, 3]) func aShortDownloadIsALostConnection(offset: Int) async throws {
+        let get =
+            passive + (offset > 0 ? "C: REST \(offset)\nS: 350 Go on\n" : "")
+            + "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
+        // The second time it has grown since the client asked, as a log does. The third time the server does not tell.
+        let script = size(8 + offset) + get + size(6 + offset) + get + noSize + get
+        try await play(old, script) { files async throws in
+            await expect(.connectionLost) { _ = try await readAll(files.openRead(file, offset: UInt64(offset))) }
+            for _ in 1...2 {
+                #expect(try await readAll(files.openRead(file, offset: UInt64(offset))).count == 7)
+            }
+        }
+    }
+
+    /// One command, whichever the server has. Without one nothing is listed for it.
+    @Test(arguments: [([facts, "SIZE"], mlst(size: 7)), (["MFMT"], "")])
+    func theSizeOfADownloadCostsOneCommandAtMost(_ features: [String], _ question: String) async throws {
+        let get = passive + "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
+        try await play(features, question + get) { files async throws in
+            #expect(try await files.readAll(file).count == 7)
         }
     }
 
@@ -346,7 +383,8 @@ struct Unit_FTP_Mapping {
 
     /// ProFTPD.
     @Test func readFromTheEnd() async throws {
-        let refused = passive + "C: REST 5\nS: 350 OK\nC: RETR /d/a b\nS: 554 REST: invalid argument\nC: SIZE /d/a b\n"
+        let refused =
+            size(5) + passive + "C: REST 5\nS: 350 OK\nC: RETR /d/a b\nS: 554 REST: invalid argument\nC: SIZE /d/a b\n"
         try await play(old, refused + "S: 213 5\n" + refused + "S: 213 9") { files async throws in
             #expect(try await readAll(files.openRead(file, offset: 5)).isEmpty)
             await expect(.unsupported(operation: "resume")) { _ = try await files.openRead(file, offset: 5) }
@@ -876,7 +914,7 @@ struct Unit_FTP_Mapping {
         (530, .connectionLost), (552, .quotaExceeded), (451, .other(domain: "ftp", code: 451, message: "Text")),
     ])
     func theErrorOfAReply(_ code: Int, _ error: VFSError) async throws {
-        try await play(old, passive + "C: RETR /d/a b\nS: \(code) Text") { files in
+        try await play(old, noSize + passive + "C: RETR /d/a b\nS: \(code) Text") { files in
             await expect(error) { _ = try await files.openRead(file, offset: 0) }
         }
     }
@@ -906,7 +944,7 @@ struct Unit_FTP_Mapping {
     ])
     func theErrorOfAText(_ text: String, _ error: VFSError) async throws {
         for code in [550, 553] {
-            try await play(old, passive + "C: RETR /d/a b\nS: \(code) /d/a b: \(text)") { files in
+            try await play(old, noSize + passive + "C: RETR /d/a b\nS: \(code) /d/a b: \(text)") { files in
                 await expect(error) { _ = try await files.openRead(file, offset: 0) }
             }
         }
@@ -915,7 +953,8 @@ struct Unit_FTP_Mapping {
     /// The path in the text does not count.
     @Test func aNameThatReadsLikeAReason() async throws {
         let name = path("not found")
-        try await play(old, passive + "C: RETR /not found\nS: 550 /not found: Permission denied") { files in
+        let script = "C: SIZE /not found\nS: 550 No\n" + passive + "C: RETR /not found\n"
+        try await play(old, script + "S: 550 /not found: Permission denied") { files in
             await expect(.permissionDenied(name)) { _ = try await files.openRead(name, offset: 0) }
         }
     }
@@ -928,7 +967,7 @@ struct Unit_FTP_Mapping {
 
     /// The text does not tell, so the client looks.
     @Test func refusalsWithoutAReason() async throws {
-        let read = passive + "C: RETR /d/a b\nS: 550 Failed\n"
+        let read = "C: MLST /d/a b\nS: 550 No\n" + passive + "C: RETR /d/a b\nS: 550 Failed\n"
         let write = passive + "C: STOR /d/a b\nS: 553 Failed\n"
         let isDirectory = "S: 250-Listing\nS:  type=dir; x\nS: 250 End\n"
         let look = "C: MLST /d/a b\n"
@@ -963,6 +1002,28 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// vsftpd, when all its passive ports are taken: it says one line or two and closes the connection. They come together
+    /// here, so the client has read the second one before it knows what the first one means. That is no broken protocol,
+    /// which would not be retried.
+    @Test(
+        arguments: ["C: EPSV\n", "C: EPSV\nS: 500 Unknown command\nC: PASV\n"],
+        ["", "S: 500 OOPS: priv_sock_get_int\n"])
+    func withoutAPassivePortTheServerIsBusy(_ question: String, _ second: String) async throws {
+        try await play(old, noSize + question + "S: 500 OOPS: vsf_sysutil_bind\n" + second + "S: close") { files in
+            await expect(.serverBusy()) { _ = try await files.openRead(file, offset: 0) }
+            await expect(.connectionLost) { _ = try await files.openRead(file, offset: 0) }
+        }
+    }
+
+    /// The process of the server has ended, which says nothing about the command.
+    @Test func vsftpdThatGivesUpIsALostConnection() async throws {
+        try await play(old, noSize + passive + "C: RETR /d/a b\nS: 500 OOPS: child died\nS: close") { files in
+            for _ in 1...2 {
+                await expect(.connectionLost) { _ = try await files.openRead(file, offset: 0) }
+            }
+        }
+    }
+
     @Test func a421EndsTheSession() async throws {
         try await play(old, "C: SIZE /d/a b\nS: 421 Bye\nS: close") { files in
             await expect(.connectionLost) { try await files.createDirectory(file) }
@@ -987,6 +1048,7 @@ private func store(allocates: Bool = false) -> String {
 
 private let noTime = "C: MDTM /d/a b\nS: 550 No\n"
 
+private let noSize = "C: SIZE /d/a b\nS: 550 No\n"
 private func size(_ count: Int) -> String { "C: SIZE /d/a b\nS: 213 \(count)\n" }
 
 private func mlst(size: Int) -> String {

@@ -14,6 +14,12 @@ final class StatusBarView: NSView {
         }
     }
 
+    var edits = PaneEdits() {
+        didSet {
+            if edits != oldValue { show() }
+        }
+    }
+
     /// In place of the summary while a drag is over the pane.
     var drop: DropFeedback? {
         didSet {
@@ -57,7 +63,7 @@ final class StatusBarView: NSView {
     }
 
     private func show() {
-        label.stringValue = drop?.text(locale: locale) ?? statusText(summary, locale: locale)
+        label.stringValue = drop?.text(locale: locale) ?? statusText(summary, edits: edits, locale: locale)
         let isBusy =
             switch summary.state {
             case .loading, .loadingMore, .refreshing, .waitingForService: true

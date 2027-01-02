@@ -46,6 +46,8 @@ final class FakeServer: Sendable {
         /// The session of every request, in order.
         var requests: [Int] = []
         var broken: Set<Int> = []
+        /// Sessions that the backend knows to be lost.
+        var lost: Set<Int> = []
         var pins: [Data?] = []
     }
 
@@ -109,7 +111,9 @@ final class FakeLink: BackendLink {
         }
         guard let id else { throw VFSError.serverBusy() }
         _ = sessions.withLock { $0.insert(id) }
-        return BackendSession(fileSystem: FakeFileSystem(server: server, session: id)) { [self] in await close(id) }
+        return BackendSession(
+            fileSystem: FakeFileSystem(server: server, session: id), close: { [self] in await close(id) },
+            isLost: { [server] in server.state.withLock { $0.lost.contains(id) } })
     }
 
     func waitForLoss() async -> VFSError {

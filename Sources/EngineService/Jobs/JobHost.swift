@@ -64,14 +64,19 @@ final class JobHost: Sendable {
     let submittedPlans = SubmittedPlans()
     private let sessions: any SessionProvider
     private let clock: EngineClock
+    private let cache: @Sendable () -> FileCache?
     private let activeFileSystemsChanged: @Sendable () -> Void
     private let state = Mutex(State())
 
     /// `activeFileSystemsChanged` is called when `fileSystemsOfActiveJobs()` has another answer, from any thread. The
     /// lock of `EngineSession` or `IdleExit` can be held then, so it must return at once.
-    init(sessions: any SessionProvider, clock: EngineClock, activeFileSystemsChanged: @escaping @Sendable () -> Void) {
+    init(
+        sessions: any SessionProvider, clock: EngineClock, cache: @escaping @Sendable () -> FileCache?,
+        activeFileSystemsChanged: @escaping @Sendable () -> Void
+    ) {
         self.sessions = sessions
         self.clock = clock
+        self.cache = cache
         self.activeFileSystemsChanged = activeFileSystemsChanged
     }
 
@@ -119,7 +124,7 @@ final class JobHost: Sendable {
                 directory: directory,
                 engineBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                 systemBootedAt: SystemBoot.date(), sessions: sessions,
-                settings: state.withLock { $0.settings }, clock: clock, performer: SyncPerformer(),
+                settings: state.withLock { $0.settings }, clock: clock, performer: CachePerformer(cache: cache),
                 // The queue must not keep the host.
                 onConflict: { [weak self] in self?.send(.conflictRaised($0)) },
                 onEvent: { [weak self] event in
@@ -129,8 +134,9 @@ final class JobHost: Sendable {
                         self?.endWaits(with: error)
                     case .jobStateChanged(let change):
                         self?.noteState(change.state, of: change.jobID)
-                        // Nobody is asked about a file of the cache.
-                        if !change.state.isActive || change.counters.pendingDecisions > 0 {
+                        // Nobody is asked about a file of the cache. One that the queue shows can be paused there.
+                        let goesOn = change.state.isActive || change.showInQueue && change.state == .paused
+                        if !goesOn || change.counters.pendingDecisions > 0 {
                             self?.state.withLock { $0.downloads[change.jobID] }?.finish()
                         }
                     default: break
@@ -321,7 +327,8 @@ final class JobHost: Sendable {
     // MARK: The cache
 
     /// Downloads a file to the cache as the job `id`. When this returns or throws, nothing of it can write any more. A
-    /// job that is not shown in the queue leaves it then.
+    /// job that is not shown in the queue leaves it then, and so does one that has not ended well: tried again there, it
+    /// would write into the cache when nobody waits for the file.
     func download(_ item: PlannedItem, _ spec: JobSpec, as id: JobID) async throws {
         let (ends, end) = AsyncStream.makeStream(of: Never.self)
         state.withLock { $0.downloads[id] = end }
@@ -346,13 +353,15 @@ final class JobHost: Sendable {
         }
         // Not in this task, which can be cancelled.
         await Task {
+            var leaves = !spec.showInQueue
             if case .failure = result {
+                leaves = true
                 _ = try? await enqueue { queue in
                     try await queue.cancel(id)
                     return .done
                 }()
             }
-            if !spec.showInQueue { _ = try? await enqueueRemoval(of: [id])() }
+            if leaves { _ = try? await enqueueRemoval(of: [id])() }
         }.value
         try result.get()
     }

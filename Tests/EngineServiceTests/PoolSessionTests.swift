@@ -89,6 +89,20 @@ struct Unit_Engine_PoolSessions {
         #expect(harness.states(id) == Self.connected)
     }
 
+    /// FTP ends the session with an error that says nothing of it, such as `serverBusy`.
+    @Test func aSessionThatTheBackendKnowsToBeLostIsNotHandedOutAgain() async throws {
+        let harness = PoolHarness()
+        let id = try await harness.connected()
+        let lease = try await harness.openTransfers(1, id)[0]
+        harness.server.set { $0.lost = [2] }
+        await lease.close()
+        let next = try await harness.openTransfers(1, id)[0]
+        _ = try await next.fileSystem.stat(.root, followSymlinks: false)
+        #expect(harness.server.state.withLock { $0.requests }.last == 3)
+        try await waitUntil { harness.server.state.withLock { $0.closeCalls } == [2] }
+        #expect(harness.states(id) == Self.connected)
+    }
+
     @Test func aSessionThatIsStillReadIsNotHandedOutAgain() async throws {
         let harness = PoolHarness()
         let id = try await harness.connected()
